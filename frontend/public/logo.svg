@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" fill="none">
+  <!-- Right 3D Shadow Extrusion -->
+  <polygon points="736,120 828,176 828,832 736,892" fill="#0F172A"/>
+  <!-- Bottom 3D Shadow Extrusion -->
+  <polygon points="154,792 316,792 344,820 184,820" fill="#0F172A"/>
+  <polygon points="346,818 524,818 552,846 376,846" fill="#0F172A"/>
+  <polygon points="528,856 762,856 828,832 556,884" fill="#0F172A"/>
+
+  <!-- Bar 1 (Left, White Front Face) -->
+  <rect x="138" y="476" width="184" height="316" rx="10" fill="#FFFFFF" stroke="#0F172A" stroke-width="32" stroke-linejoin="round"/>
+
+  <!-- Bar 2 (Middle, Golden Yellow Front Face) -->
+  <rect x="330" y="314" width="200" height="506" rx="10" fill="#FACC15" stroke="#0F172A" stroke-width="32" stroke-linejoin="round"/>
+
+  <!-- Bar 3 (Right, Coral-Red Front Face + Cyan 3D Side Face) -->
+  <polygon points="752,108 824,158 824,806 752,858" fill="#38BDF8" stroke="#0F172A" stroke-width="28" stroke-linejoin="round"/>
+  <rect x="530" y="108" width="222" height="750" rx="10" fill="#F43F5E" stroke="#0F172A" stroke-width="32" stroke-linejoin="round"/>
+</svg>

@@ -1,0 +1,607 @@
+import type { EChartsOption } from "echarts";
+
+export type PaletteId = "minitab" | "okabe-ito" | "viridis" | "monochrome";
+export type AspectPreset = "auto" | "16:9" | "4:3" | "tall";
+
+export interface ReferenceLineSpec {
+  id: string;
+  axis: "x" | "y";
+  value: number;
+  label: string;
+  color?: string;
+}
+
+export interface ChartCustomConfig {
+  title?: string;
+  subtitle?: string;
+  xLabel?: string;
+  yLabel?: string;
+  yMin?: number | null;
+  yMax?: number | null;
+  paletteId?: PaletteId;
+  showDataLabels?: boolean;
+  showVerificationStamp?: boolean;
+  referenceLines?: ReferenceLineSpec[];
+}
+
+export const PALETTE_SETS: Record<PaletteId, { name: string; colors: string[] }> = {
+  minitab: {
+    name: "Classic",
+    colors: ["#2563eb", "#dc2626", "#059669", "#d97706", "#7c3aed", "#0891b2"],
+  },
+  "okabe-ito": {
+    name: "Okabe-Ito (Colorblind-Safe)",
+    colors: ["#0072B2", "#D55E00", "#009E73", "#E69F00", "#CC79A7", "#56B4E9"],
+  },
+  viridis: {
+    name: "Viridis",
+    colors: ["#440154", "#3b528b", "#21918c", "#5ec962", "#d6a818", "#31688e"],
+  },
+  monochrome: {
+    name: "Monochrome",
+    colors: ["#0f172a", "#475569", "#64748b", "#94a3b8", "#334155", "#1e293b"],
+  },
+};
+
+export function computeHorizontalBarHeight(categoryCount: number): number {
+  return Math.max(320, Math.min(960, categoryCount * 34 + 120));
+}
+
+export function computeSmartCategoryAxis(
+  labels: string[],
+  containerWidth: number
+): { rotate: number; interval: number | "auto"; bottomMargin: number } {
+  if (labels.length === 0) return { rotate: 0, interval: "auto", bottomMargin: 36 };
+  const maxLen = Math.max(...labels.map((s) => String(s).length));
+  const avgSlot = containerWidth / Math.max(1, labels.length);
+
+  if (labels.length > 24 || avgSlot < 34) {
+    return {
+      rotate: maxLen > 12 ? 45 : 30,
+      interval: "auto",
+      bottomMargin: maxLen > 12 ? 78 : 54,
+    };
+  }
+  if (maxLen > 12 || avgSlot < maxLen * 7.2) {
+    return {
+      rotate: maxLen > 16 ? 45 : 30,
+      interval: 0,
+      bottomMargin: maxLen > 16 ? 76 : 56,
+    };
+  }
+  return { rotate: 0, interval: "auto", bottomMargin: 36 };
+}
+
+export function computeRightMarginForPills(pillLabels: string[]): number {
+  if (pillLabels.length === 0) return 24;
+  const maxLen = Math.max(...pillLabels.map((s) => s.length));
+  return Math.max(76, Math.min(138, maxLen * 6.5 + 20));
+}
+
+export function computeAspectHeight(
+  preset: AspectPreset,
+  containerWidth: number,
+  autoHeight: number
+): number {
+  const w = Math.max(320, containerWidth || 640);
+  if (preset === "16:9") return Math.max(220, Math.round((w * 9) / 16));
+  if (preset === "4:3") return Math.max(240, Math.round((w * 3) / 4));
+  if (preset === "tall") return Math.max(420, Math.round(w * 0.85));
+  return autoHeight;
+}
+
+/**
+ * Largest-Triangle-Three-Buckets (LTTB) downsampling for >5,000 points
+ * so interactive SVG rendering remains instant while preserving envelope spikes.
+ */
+export function lttbDownsampleXY(
+  xs: number[],
+  ys: number[],
+  threshold = 2000
+): { xs: number[]; ys: number[]; sampled: boolean } {
+  const n = Math.min(xs.length, ys.length);
+  if (n <= threshold || threshold < 3) {
+    return { xs: xs.slice(0, n), ys: ys.slice(0, n), sampled: false };
+  }
+
+  const outX: number[] = [xs[0]];
+  const outY: number[] = [ys[0]];
+  const every = (n - 2) / (threshold - 2);
+  let a = 0;
+
+  for (let i = 0; i < threshold - 2; i += 1) {
+    let avgX = 0;
+    let avgY = 0;
+    const avgRangeStart = Math.floor((i + 1) * every) + 1;
+    const avgRangeEnd = Math.min(n, Math.floor((i + 2) * every) + 1);
+    const avgLen = Math.max(1, avgRangeEnd - avgRangeStart);
+    for (let j = avgRangeStart; j < avgRangeEnd; j += 1) {
+      avgX += xs[j];
+      avgY += ys[j];
+    }
+    avgX /= avgLen;
+    avgY /= avgLen;
+
+    const rangeOffs = Math.floor(i * every) + 1;
+    const rangeTo = Math.min(n - 1, Math.floor((i + 1) * every) + 1);
+    const ptAX = xs[a];
+    const ptAY = ys[a];
+
+    let maxArea = -1;
+    let nextA = rangeOffs;
+    for (let j = rangeOffs; j < rangeTo; j += 1) {
+      const area =
+        Math.abs((ptAX - avgX) * (ys[j] - ptAY) - (ptAX - xs[j]) * (avgY - ptAY)) * 0.5;
+      if (area > maxArea) {
+        maxArea = area;
+        nextA = j;
+      }
+    }
+    outX.push(xs[nextA]);
+    outY.push(ys[nextA]);
+    a = nextA;
+  }
+
+  outX.push(xs[n - 1]);
+  outY.push(ys[n - 1]);
+  return { xs: outX, ys: outY, sampled: true };
+}
+
+export function buildWideDataZoom(pointCount: number, existing?: any): any[] | undefined {
+  if (Array.isArray(existing) && existing.length > 0) return existing;
+  if (pointCount > 60) {
+    return [
+      { type: "inside", xAxisIndex: 0, filterMode: "none" },
+      {
+        type: "slider",
+        xAxisIndex: 0,
+        height: 18,
+        bottom: 6,
+        borderColor: "transparent",
+        handleSize: "85%",
+        showDetail: false,
+      },
+    ];
+  }
+  return [{ type: "inside", xAxisIndex: 0, filterMode: "none" }];
+}
+
+export function applyChartCustomizations(
+  base: EChartsOption,
+  custom: ChartCustomConfig,
+  textColor: string,
+  mutedColor: string
+): EChartsOption {
+  const out: any = { ...base };
+  const palColors = custom.paletteId ? PALETTE_SETS[custom.paletteId].colors : undefined;
+  if (palColors) {
+    out.color = palColors;
+  }
+
+  if (custom.title || custom.subtitle) {
+    const existingTitle = (typeof out.title === "object" && out.title ? out.title : {}) as Record<string, any>;
+    out.title = {
+      ...existingTitle,
+      ...(custom.title ? { text: custom.title } : {}),
+      ...(custom.subtitle ? { subtext: custom.subtitle } : {}),
+    };
+  }
+
+  if (custom.xLabel && out.xAxis) {
+    const applyX = (ax: any) => ({ ...ax, name: custom.xLabel, nameLocation: "middle", nameGap: 26 });
+    out.xAxis = Array.isArray(out.xAxis) ? out.xAxis.map(applyX) : applyX(out.xAxis);
+  }
+
+  if ((custom.yLabel || custom.yMin != null || custom.yMax != null) && out.yAxis) {
+    const applyY = (ax: any, idx: number) =>
+      idx === 0
+        ? {
+            ...ax,
+            ...(custom.yLabel ? { name: custom.yLabel } : {}),
+            ...(custom.yMin != null ? { min: custom.yMin } : {}),
+            ...(custom.yMax != null ? { max: custom.yMax } : {}),
+          }
+        : ax;
+    out.yAxis = Array.isArray(out.yAxis) ? out.yAxis.map(applyY) : applyY(out.yAxis, 0);
+  }
+
+  const refLines = custom.referenceLines ?? [];
+  if (Array.isArray(out.series)) {
+    out.series = out.series.map((s: any, idx: number) => {
+      const nextS = { ...s };
+      if (palColors && s.type !== "custom") {
+        const c = palColors[idx % palColors.length];
+        if (!Array.isArray(s.data) || s.name !== "UCL") {
+          nextS.lineStyle = s.lineStyle ? { ...s.lineStyle, color: c } : undefined;
+          nextS.itemStyle = s.itemStyle && !s.itemStyle.shadowBlur ? { ...s.itemStyle, color: c } : s.itemStyle;
+        }
+      }
+      if (custom.showDataLabels && (s.type === "line" || s.type === "bar" || s.type === "scatter")) {
+        nextS.label = {
+          show: true,
+          position: "top",
+          fontSize: 9.5,
+          color: textColor,
+          formatter: (par: any) => {
+            const v = Array.isArray(par.value) ? par.value[1] : par.value;
+            return typeof v === "number" && Number.isFinite(v) ? Number(v.toFixed(2)).toString() : "";
+          },
+        };
+        nextS.labelLayout = { hideOverlap: true };
+      }
+      if (idx === 0 && refLines.length > 0) {
+        const prevML = nextS.markLine?.data ?? [];
+        const extraML = refLines.map((rl) => ({
+          ...(rl.axis === "x" ? { xAxis: rl.value } : { yAxis: rl.value }),
+          lineStyle: { color: rl.color ?? "#7c3aed", type: "dashed", width: 1.5 },
+          label: {
+            show: true,
+            formatter: rl.label || String(rl.value),
+            backgroundColor: rl.color ?? "#7c3aed",
+            color: "#ffffff",
+            padding: [2, 6],
+            borderRadius: 4,
+            fontSize: 10,
+          },
+        }));
+        nextS.markLine = {
+          silent: true,
+          symbol: ["none", "none"],
+          ...(nextS.markLine ?? {}),
+          data: [...prevML, ...extraML],
+        };
+      }
+      return nextS;
+    });
+  }
+
+  if (custom.subtitle && out.grid && !Array.isArray(out.grid)) {
+    out.grid = { ...out.grid, top: Math.max(Number(out.grid.top ?? 38), 54) };
+  }
+  if (custom.xLabel && out.grid && !Array.isArray(out.grid)) {
+    out.grid = { ...out.grid, bottom: Math.max(Number(out.grid.bottom ?? 34), 46) };
+  }
+  void mutedColor;
+  return out;
+}
+
+/**
+ * Compute tight padded numeric axis bounds (8-12% headroom) around actual values
+ * so charts never collapse around zero when data lives far from origin (e.g. 50.0 or 147.6).
+ */
+export function computeTightBounds(
+  values: (number | null | undefined)[],
+  padRatio = 0.1,
+  zeroFloor = false
+): { min?: number; max?: number } {
+  let lo = Infinity;
+  let hi = -Infinity;
+  for (const v of values) {
+    if (typeof v === "number" && Number.isFinite(v)) {
+      if (v < lo) lo = v;
+      if (v > hi) hi = v;
+    }
+  }
+  if (!Number.isFinite(lo) || !Number.isFinite(hi)) return {};
+  const span = hi - lo;
+  const pad = span > 1e-12 ? span * padRatio : Math.max(Math.abs(lo) * 0.05, 0.5);
+  const niceMin = zeroFloor ? Math.max(0, lo - pad) : lo - pad;
+  const niceMax = hi + pad;
+  return {
+    min: Number(niceMin.toPrecision(6)),
+    max: Number(niceMax.toPrecision(6)),
+  };
+}
+
+export function uniformTickDecimals(step: number): number {
+  if (!Number.isFinite(step) || step <= 0) return 2;
+  const clean = Number(step.toPrecision(10));
+  if (clean >= 1 && Math.abs(clean - Math.round(clean)) < 1e-9) return 0;
+  const s = clean.toString();
+  if (s.includes("e-")) {
+    const [mant, expStr] = s.split("e-");
+    const mantDec = mant.includes(".") ? mant.split(".")[1].length : 0;
+    return Math.min(6, Number(expStr) + mantDec);
+  }
+  const dotIdx = s.indexOf(".");
+  return dotIdx >= 0 ? Math.min(6, s.length - dotIdx - 1) : 0;
+}
+
+export function formatUniformTick(value: number, decimals: number): string {
+  if (!Number.isFinite(value)) return "";
+  const clean = Math.abs(value) < Math.pow(10, -(decimals + 3)) ? 0 : value;
+  if (Math.abs(clean) >= 1e6 || (Math.abs(clean) > 0 && Math.abs(clean) < 1e-4)) {
+    return clean.toExponential(2);
+  }
+  return clean.toFixed(decimals);
+}
+
+/**
+ * Compute tight outer axis bounds + human-clean uniform tick interval and fixed
+ * decimal count so ticks align cleanly (e.g. 146.7, 147.0, ..., 148.5) with
+ * uniform decimal places and no spurious outer ticks.
+ */
+export function computeUniformAxisTicks(
+  rawMin: number,
+  rawMax: number,
+  padRatio = 0.04,
+  targetTicks = 7
+): { min: number; max: number; interval: number; decimals: number } {
+  const span = Math.max(rawMax - rawMin, 1e-9);
+  const pad = span * padRatio;
+  const min = Number((rawMin - pad).toPrecision(10));
+  const max = Number((rawMax + pad).toPrecision(10));
+  const fullSpan = max - min;
+  const baseExp = Math.floor(Math.log10(fullSpan / Math.max(2, targetTicks - 1)));
+
+  let bestStep = Number((fullSpan / Math.max(2, targetTicks - 1)).toPrecision(2));
+  let bestScore = Infinity;
+
+  const mults = [1, 2, 2.5, 3, 5];
+  for (let e = baseExp - 1; e <= baseExp + 1; e += 1) {
+    const mag = 10 ** e;
+    for (const m of mults) {
+      const cand = Number((m * mag).toPrecision(10));
+      if (cand <= 0) continue;
+      const firstT = Math.ceil(min / cand - 1e-9) * cand;
+      const lastT = Math.floor(max / cand + 1e-9) * cand;
+      if (lastT < firstT) continue;
+      const cnt = Math.round((lastT - firstT) / cand) + 1;
+      if (cnt < 4 || cnt > 10) continue;
+      const standardPenalty = m === 3 ? 0.35 : 0;
+      const score = Math.abs(cnt - targetTicks) + standardPenalty;
+      if (score < bestScore) {
+        bestScore = score;
+        bestStep = cand;
+      }
+    }
+  }
+
+  return {
+    min,
+    max,
+    interval: bestStep,
+    decimals: uniformTickDecimals(bestStep),
+  };
+}
+
+/**
+ * Compute padded axis bounds with clean rounding so outer labels never show ugly
+ * fractional extremes (e.g. -48 / 559 around 0..500 data). Sets showMinLabel /
+ * showMaxLabel to false whenever the padded boundary itself does not land on a
+ * clean tick multiple.
+ */
+export function computeCleanAxisSpec(
+  values: (number | null | undefined)[],
+  padRatio = 0.05,
+  zeroFloor = false,
+  targetTicks = 6
+): {
+  min?: number;
+  max?: number;
+  decimals?: number;
+  showMinLabel?: boolean;
+  showMaxLabel?: boolean;
+} {
+  let lo = Infinity;
+  let hi = -Infinity;
+  for (const v of values) {
+    if (typeof v === "number" && Number.isFinite(v)) {
+      if (v < lo) lo = v;
+      if (v > hi) hi = v;
+    }
+  }
+  if (!Number.isFinite(lo) || !Number.isFinite(hi)) return {};
+  const effLo = hi - lo > 1e-12 ? lo : lo - Math.max(Math.abs(lo) * 0.05, 0.5);
+  const effHi = hi - lo > 1e-12 ? hi : hi + Math.max(Math.abs(hi) * 0.05, 0.5);
+  const u = computeUniformAxisTicks(effLo, effHi, padRatio, targetTicks);
+  const minVal = zeroFloor ? Math.max(0, u.min) : u.min;
+  const maxVal = u.max;
+  const isCleanMult = (val: number, step: number) =>
+    step > 0 && Math.abs(val / step - Math.round(val / step)) < 1e-4;
+  return {
+    min: minVal,
+    max: maxVal,
+    decimals: u.decimals,
+    showMinLabel: isCleanMult(minVal, u.interval),
+    showMaxLabel: isCleanMult(maxVal, u.interval),
+  };
+}
+
+/**
+ * Apply Minitab-grade Report Plate typography, inner plot-box frame, crisp axis ticks,
+ * and centered Main Title / Subtitle without colliding with legends or data.
+ */
+export function applyPublicationPlateDefaults(
+  base: EChartsOption,
+  textColor: string,
+  mutedColor: string,
+  isDark: boolean,
+  compact = false,
+  subtitleOverride?: string
+): EChartsOption {
+  const out: any = { ...base };
+  const frameBorder = isDark ? "#334155" : "#CBD5E1";
+  const tickColor = isDark ? "#475569" : "#94A3B8";
+
+  const rawTitle = typeof out.title === "object" && out.title ? (out.title as Record<string, any>) : null;
+  const subText = subtitleOverride ?? rawTitle?.subtext;
+  const hasMainTitle = Boolean(rawTitle?.text);
+  const hasSub = Boolean(subText);
+
+  if (rawTitle || subText) {
+    out.title = {
+      ...(rawTitle ?? {}),
+      ...(subText ? { subtext: subText } : {}),
+      left: "center",
+      top: 6,
+      itemGap: 4,
+      textStyle: {
+        ...(rawTitle?.textStyle ?? {}),
+        fontSize: compact ? 12 : 15,
+        fontWeight: 600,
+        color: textColor,
+      },
+      subtextStyle: {
+        ...(rawTitle?.subtextStyle ?? {}),
+        fontSize: compact ? 10 : 11,
+        fontWeight: 400,
+        color: mutedColor,
+      },
+    };
+  }
+
+  // Place single-chart and pie legends cleanly at the BOTTOM so titles, subtitles,
+  // top axis labels, and upper pie callouts NEVER collide with the legend.
+  const isMultiGrid = Array.isArray(out.grid);
+  const isPieChart =
+    Array.isArray(out.series) && out.series.some((s: any) => s && s.type === "pie");
+  const hasLegendObj = Boolean(
+    out.legend && !Array.isArray(out.legend) && out.legend.show !== false && !isMultiGrid
+  );
+
+  let legendRows = 0;
+  if (hasLegendObj) {
+    const legData = Array.isArray(out.legend.data) ? out.legend.data : [];
+    const totalChars = legData.reduce(
+      (acc: number, d: any) => acc + String(typeof d === "string" ? d : d?.name ?? "").length + 4,
+      0
+    );
+    const shouldScroll = legData.length > 6 || totalChars > 72;
+    legendRows = 1;
+    out.legend = {
+      ...out.legend,
+      left: "center",
+      right: undefined,
+      top: undefined,
+      bottom: compact ? 2 : 4,
+      type: shouldScroll ? "scroll" : out.legend.type ?? "plain",
+      itemWidth: compact ? 11 : 14,
+      itemHeight: compact ? 7 : 8,
+      itemGap: compact ? 10 : 14,
+      textStyle: {
+        fontSize: compact ? 9.5 : 10.5,
+        color: mutedColor,
+        ...(out.legend.textStyle ?? {}),
+      },
+    };
+  }
+
+  // Keep title/subtitle clearance clean at top (no legend crowding top!)
+  const minTop = hasMainTitle
+    ? hasSub
+      ? compact
+        ? 44
+        : 54
+      : compact
+        ? 28
+        : 38
+    : 16;
+
+  // When a pie chart sits in a compact facet card, guarantee radial margin from title & bottom legend
+  if (isPieChart && Array.isArray(out.series)) {
+    out.series = out.series.map((s: any) => {
+      if (s?.type !== "pie") return s;
+      const isDonut = Array.isArray(s.radius);
+      const safeRadius = isDonut
+        ? compact
+          ? ["24%", "44%"]
+          : ["36%", "56%"]
+        : compact
+          ? "46%"
+          : "58%";
+      return {
+        ...s,
+        center: ["50%", compact ? "51%" : "49%"],
+        radius: safeRadius,
+        labelLayout: { hideOverlap: true, ...(s.labelLayout ?? {}) },
+      };
+    });
+  }
+
+  const enhanceGrid = (g: any, isSingle: boolean) => {
+    const rawTop = g?.top;
+    const numericTop = typeof rawTop === "number" ? rawTop : Number.isFinite(Number(rawTop)) ? Number(rawTop) : 0;
+    const resolvedTop = typeof rawTop === "string" && rawTop.includes("%") ? rawTop : Math.max(numericTop, minTop);
+    const rawBottom = g?.bottom;
+    const baseBottom =
+      typeof rawBottom === "number"
+        ? rawBottom
+        : Number.isFinite(Number(rawBottom))
+          ? Number(rawBottom)
+          : 30;
+    const extraLegBottom = legendRows > 0 ? (compact ? 24 : 28) : 0;
+    const resolvedBottom =
+      typeof rawBottom === "string" && rawBottom.includes("%")
+        ? rawBottom
+        : baseBottom + extraLegBottom;
+    return {
+      show: true,
+      borderColor: frameBorder,
+      borderWidth: 1,
+      ...(g ?? {}),
+      ...(isSingle ? { top: resolvedTop, bottom: resolvedBottom } : {}),
+    };
+  };
+
+  if (Array.isArray(out.grid)) {
+    out.grid = out.grid.map((g: any) => enhanceGrid(g, false));
+  } else if (out.grid || out.xAxis || out.yAxis) {
+    out.grid = enhanceGrid(out.grid, true);
+  }
+
+  const enhanceAxis = (ax: any) => {
+    if (!ax || ax.show === false) return ax;
+    const prevFontSize = Number(ax.axisLabel?.fontSize ?? 12);
+    let uniformFormatter = ax.axisLabel?.formatter;
+    let resolvedInterval = ax.interval;
+    if (
+      ax.type === "value" &&
+      !uniformFormatter &&
+      typeof ax.min === "number" &&
+      typeof ax.max === "number" &&
+      Number.isFinite(ax.min) &&
+      Number.isFinite(ax.max) &&
+      ax.max > ax.min
+    ) {
+      if (typeof ax.interval === "number" && ax.interval > 0) {
+        const dec = uniformTickDecimals(ax.interval);
+        uniformFormatter = (v: number) => formatUniformTick(v, dec);
+      } else {
+        const roughStep = computeUniformAxisTicks(ax.min, ax.max, 0, 6);
+        uniformFormatter = (v: number) => formatUniformTick(v, roughStep.decimals);
+      }
+    }
+    return {
+      ...ax,
+      ...(resolvedInterval !== undefined ? { interval: resolvedInterval } : {}),
+      axisLabel: {
+        ...(ax.axisLabel ?? {}),
+        ...(uniformFormatter ? { formatter: uniformFormatter } : {}),
+        fontSize: compact ? Math.min(prevFontSize, 10) : Math.max(prevFontSize, 11.5),
+      },
+      axisLine: {
+        show: true,
+        onZero: false,
+        ...(ax.axisLine ?? {}),
+        lineStyle: { color: tickColor, width: 1, ...(ax.axisLine?.lineStyle ?? {}) },
+      },
+      axisTick: {
+        show: true,
+        inside: false,
+        length: 4,
+        ...(ax.axisTick ?? {}),
+        lineStyle: { color: tickColor, ...(ax.axisTick?.lineStyle ?? {}) },
+      },
+    };
+  };
+
+  if (out.xAxis) {
+    out.xAxis = Array.isArray(out.xAxis) ? out.xAxis.map(enhanceAxis) : enhanceAxis(out.xAxis);
+  }
+  if (out.yAxis) {
+    out.yAxis = Array.isArray(out.yAxis) ? out.yAxis.map(enhanceAxis) : enhanceAxis(out.yAxis);
+  }
+
+  return out;
+}

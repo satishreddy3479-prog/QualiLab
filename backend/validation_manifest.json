@@ -1,0 +1,358 @@
+{
+  "app_name": "QualiLab Desktop",
+  "app_version": "0.1.0",
+  "build_id": "QLB-A5D3378C-20261129",
+  "build_timestamp": "2026-11-29T18:09:31.300033+00:00",
+  "engine_sha256": "a5d3378c1a11f9a99cd3e81288900f63af78e51ddd659cb59febacfe6043cc91",
+  "short_hash": "a5d3378c",
+  "engine_file_count": 43,
+  "tolerance": 0.001,
+  "passed_checks": 238,
+  "total_checks": 238,
+  "reference_cases": {
+    "passed": 73,
+    "total": 73,
+    "tolerance": 0.001,
+    "description": "Hand-calculated textbook reference values (ASTM E2587 / AIAG MSA / Montgomery)"
+  },
+  "nist_strd": {
+    "datasets_passed": 31,
+    "datasets_total": 31,
+    "certified_values": 117,
+    "groups": [
+      "Linear regression",
+      "One-way ANOVA",
+      "Univariate"
+    ],
+    "results": [
+      {
+        "dataset": "PiDigits",
+        "group": "Univariate",
+        "difficulty": "Lower",
+        "threshold": 9.0,
+        "min_lre": 15.0,
+        "passed": true,
+        "error": null
+      },
+      {
+        "dataset": "Lottery",
+        "group": "Univariate",
+        "difficulty": "Lower",
+        "threshold": 9.0,
+        "min_lre": 15.0,
+        "passed": true,
+        "error": null
+      },
+      {
+        "dataset": "Lew",
+        "group": "Univariate",
+        "difficulty": "Lower",
+        "threshold": 9.0,
+        "min_lre": 15.0,
+        "passed": true,
+        "error": null
+      },
+      {
+        "dataset": "Mavro",
+        "group": "Univariate",
+        "difficulty": "Lower",
+        "threshold": 9.0,
+        "min_lre": 13.1,
+        "passed": true,
+        "error": null
+      },
+      {
+        "dataset": "Michelso",
+        "group": "Univariate",
+        "difficulty": "Lower",
+        "threshold": 9.0,
+        "min_lre": 13.8,
+        "passed": true,
+        "error": null
+      },
+      {
+        "dataset": "NumAcc1",
+        "group": "Univariate",
+        "difficulty": "Lower",
+        "threshold": 9.0,
+        "min_lre": 15.0,
+        "passed": true,
+        "error": null
+      },
+      {
+        "dataset": "NumAcc2",
+        "group": "Univariate",
+        "difficulty": "Average",
+        "threshold": 8.0,
+        "min_lre": 15.0,
+        "passed": true,
+        "error": null
+      },
+      {
+        "dataset": "NumAcc3",
+        "group": "Univariate",
+        "difficulty": "Average",
+        "threshold": 8.0,
+        "min_lre": 9.5,
+        "passed": true,
+        "error": null
+      },
+      {
+        "dataset": "NumAcc4",
+        "group": "Univariate",
+        "difficulty": "Higher",
+        "threshold": 6.0,
+        "min_lre": 8.3,
+        "passed": true,
+        "error": null
+      },
+      {
+        "dataset": "SiRstv",
+        "group": "One-way ANOVA",
+        "difficulty": "Lower",
+        "threshold": 9.0,
+        "min_lre": 13.1,
+        "passed": true,
+        "error": null
+      },
+      {
+        "dataset": "SmLs01",
+        "group": "One-way ANOVA",
+        "difficulty": "Lower",
+        "threshold": 9.0,
+        "min_lre": 15.0,
+        "passed": true,
+        "error": null
+      },
+      {
+        "dataset": "SmLs02",
+        "group": "One-way ANOVA",
+        "difficulty": "Lower",
+        "threshold": 9.0,
+        "min_lre": 15.0,
+        "passed": true,
+        "error": null
+      },
+      {
+        "dataset": "SmLs03",
+        "group": "One-way ANOVA",
+        "difficulty": "Lower",
+        "threshold": 9.0,
+        "min_lre": 15.0,
+        "passed": true,
+        "error": null
+      },
+      {
+        "dataset": "AtmWtAg",
+        "group": "One-way ANOVA",
+        "difficulty": "Average",
+        "threshold": 8.0,
+        "min_lre": 10.2,
+        "passed": true,
+        "error": null
+      },
+      {
+        "dataset": "SmLs04",
+        "group": "One-way ANOVA",
+        "difficulty": "Average",
+        "threshold": 8.0,
+        "min_lre": 10.1,
+        "passed": true,
+        "error": null
+      },
+      {
+        "dataset": "SmLs05",
+        "group": "One-way ANOVA",
+        "difficulty": "Average",
+        "threshold": 8.0,
+        "min_lre": 9.9,
+        "passed": true,
+        "error": null
+      },
+      {
+        "dataset": "SmLs06",
+        "group": "One-way ANOVA",
+        "difficulty": "Average",
+        "threshold": 8.0,
+        "min_lre": 9.9,
+        "passed": true,
+        "error": null
+      },
+      {
+        "dataset": "SmLs07",
+        "group": "One-way ANOVA",
+        "difficulty": "Higher",
+        "threshold": 3.5,
+        "min_lre": 4.0,
+        "passed": true,
+        "error": null
+      },
+      {
+        "dataset": "SmLs08",
+        "group": "One-way ANOVA",
+        "difficulty": "Higher",
+        "threshold": 3.5,
+        "min_lre": 3.9,
+        "passed": true,
+        "error": null
+      },
+      {
+        "dataset": "SmLs09",
+        "group": "One-way ANOVA",
+        "difficulty": "Higher",
+        "threshold": 3.5,
+        "min_lre": 3.9,
+        "passed": true,
+        "error": null
+      },
+      {
+        "dataset": "Norris",
+        "group": "Linear regression",
+        "difficulty": "Lower",
+        "threshold": 9.0,
+        "min_lre": 13.7,
+        "passed": true,
+        "error": null
+      },
+      {
+        "dataset": "Pontius",
+        "group": "Linear regression",
+        "difficulty": "Lower",
+        "threshold": 9.0,
+        "min_lre": 12.8,
+        "passed": true,
+        "error": null
+      },
+      {
+        "dataset": "NoInt1",
+        "group": "Linear regression",
+        "difficulty": "Average",
+        "threshold": 8.0,
+        "min_lre": 14.7,
+        "passed": true,
+        "error": null
+      },
+      {
+        "dataset": "NoInt2",
+        "group": "Linear regression",
+        "difficulty": "Average",
+        "threshold": 8.0,
+        "min_lre": 15.0,
+        "passed": true,
+        "error": null
+      },
+      {
+        "dataset": "Filip",
+        "group": "Linear regression",
+        "difficulty": "Higher",
+        "threshold": 6.0,
+        "min_lre": 7.2,
+        "passed": true,
+        "error": null
+      },
+      {
+        "dataset": "Longley",
+        "group": "Linear regression",
+        "difficulty": "Higher",
+        "threshold": 6.0,
+        "min_lre": 11.1,
+        "passed": true,
+        "error": null
+      },
+      {
+        "dataset": "Wampler1",
+        "group": "Linear regression",
+        "difficulty": "Higher",
+        "threshold": 6.0,
+        "min_lre": 10.0,
+        "passed": true,
+        "error": null
+      },
+      {
+        "dataset": "Wampler2",
+        "group": "Linear regression",
+        "difficulty": "Higher",
+        "threshold": 6.0,
+        "min_lre": 12.9,
+        "passed": true,
+        "error": null
+      },
+      {
+        "dataset": "Wampler3",
+        "group": "Linear regression",
+        "difficulty": "Higher",
+        "threshold": 6.0,
+        "min_lre": 10.6,
+        "passed": true,
+        "error": null
+      },
+      {
+        "dataset": "Wampler4",
+        "group": "Linear regression",
+        "difficulty": "Higher",
+        "threshold": 6.0,
+        "min_lre": 8.1,
+        "passed": true,
+        "error": null
+      },
+      {
+        "dataset": "Wampler5",
+        "group": "Linear regression",
+        "difficulty": "Higher",
+        "threshold": 6.0,
+        "min_lre": 6.1,
+        "passed": true,
+        "error": null
+      }
+    ]
+  },
+  "pytest_suite": {
+    "passed": 134,
+    "failed": 0,
+    "skipped": 0
+  },
+  "standards": [
+    "NIST StRD: 31/31 datasets passed (Linear regression, One-way ANOVA, Univariate; LRE thresholds by difficulty)",
+    "73/73 hand-calculated reference cases (tolerance 0.001)",
+    "Control-chart constants checked against ASTM E2587 tables",
+    "Methods follow AIAG MSA 4th Ed. and Montgomery (Introduction to SQC)"
+  ],
+  "method_specs": {
+    "descriptive": "Sample Variance ddof=1; Quartiles: Weibull (n+1)p; Skewness & Excess Kurtosis: unbiased G1/G2",
+    "graphical-summary": "Unbiased Sample StDev (ddof=1); Anderson-Darling Normality (Stephens 1974); CI for Mean/StDev/Median",
+    "one-sample-t": "Exact Student's t Quantiles & CDF; ddof=1 StDev; Two-Sided & One-Sided t-Intervals",
+    "two-sample-t": "Welch-Satterthwaite Unequal-Variance t (default) & Pooled Equal-Variance t",
+    "paired-t": "Paired Difference 1-Sample t on (X1 - X2) with ddof=1",
+    "variance-2sample": "Bonett (2006) Distribution-Free Test + Levene (Median) + Exact F Variance Ratio",
+    "one-way-anova": "Balanced/Unbalanced OLS SS; Welch ANOVA; Tukey-Kramer / Fisher LSD / Dunnett / Games-Howell / Hsu",
+    "glm": "Type III Adjusted SS (Sum-Zero Contrasts); Exact Leverage h_ii & PRESS / R-sq(pred)",
+    "nested-anova": "Type III Nested SS with Expected Mean Squares & max(0, VarComp) Clamping",
+    "manova": "Wilks' Lambda, Pillai's Trace, Lawley-Hotelling Trace & Roy's Largest Root via QR/Eigen",
+    "regression": "Column-Scaled QR Decomposition; Exact PRESS = Sum(e_i/(1-h_ii))^2; VIF; Profile Box-Cox",
+    "fitted-line": "Column-Scaled QR Polynomial Fit (Deg 1-3); Exact t Confidence & Prediction Bands",
+    "binary-logistic": "IRLS Maximum Likelihood; Exact Mann-Whitney ROC AUC; Complete-Separation Guard",
+    "ordinal-logistic": "Cumulative Link MLE (Logit/Probit/CLogLog); Somers' D Concordance; Separation Guard",
+    "nominal-logistic": "Multinomial Logit MLE; Reference-Level Odds Ratios & LRT; Separation Guard",
+    "orthogonal-regression": "Deming / Total Least Squares via scipy.odr with Error Variance Ratio Delta = Var(Y)/Var(X)",
+    "pls-regression": "NIPALS Partial Least Squares with LOO / 10-Fold Cross-Validated PRESS Component Selection",
+    "imr-chart": "Within-StDev: MR-bar / d2 (d2 = 1.128) or Med-MR/d4 or MSSD; 8 Western Electric / Nelson Rules",
+    "xbar-r-chart": "Subgroup Within-StDev: R-bar / d2(n); Exact Gamma c4 & Tippett-Integral d2/d3 (ASTM E2587)",
+    "xbar-s-chart": "Subgroup Within-StDev: S-bar / c4(n) or Pooled S / c4(df+1); Exact B3/B4/A3 Limits",
+    "capability-normal": "Within StDev: Pooled S / c4(df+1) for subgroups (Rbar/Sbar optional), MR-bar/d2 for individuals; Overall StDev (ddof=1); Cp, Cpk, Pp, Ppk, Cpm, Z.bench; Bissell/Chi2 CIs; Box-Cox & Johnson",
+    "capability-nonnormal": "MLE Parametric Fit (Weibull/Lognormal/Gamma/Logistic); ISO 22514 0.135%/50%/99.865% percentile Cpk/Ppk",
+    "capability-sixpack": "Integrated Xbar/I-MR, R/S, Last 25 Subgroups, Histogram + Normal Curves, AD Probability & Capability Plot",
+    "gage-rr": "AIAG MSA 4th Ed. Crossed ANOVA; Interaction Pruning (alpha=0.05); max(0, VarComp); %SV = 6*sigma",
+    "gage-rr-nested": "AIAG Nested Destructive Gage R&R ANOVA: Part(Operator) + Repeatability with max(0, VarComp)",
+    "gage-linearity-bias": "OLS Bias Regression vs Reference Value; Individual-Level Bias t-Tests",
+    "rel-weibull": "Right-Censored Weibull MLE (BFGS) + Fisher Information CIs + Kaplan-Meier Survival Step Curve",
+    "rel-cox": "Cox Proportional Hazards Partial Likelihood (Breslow / Efron Ties) & Harrell's C-Index",
+    "rel-probit": "Binomial Probit MLE with Exact Fieller Fiducial Percentile Confidence Intervals",
+    "doe-analyze": "Coded [-1,+1] Factorial/RSM OLS; PRESS R-sq(pred); Lenth's PSE for Saturated Designs; Desirability Optimizer",
+    "doe-analyze-mixture": "No-Intercept Scheffe Canonical Polynomial Regression + SLSQP Simplex Optimizer",
+    "ts-arima": "State-Space SARIMAX Exact MLE (Enforced Stationarity/Invertibility) + Modified Ljung-Box Q",
+    "mv-pca": "Spectral Eigen-Decomposition (Correlation/Covariance) with Deterministic Largest-Magnitude Sign Orientation",
+    "mv-factor": "PC / Joreskog ML Factor Extraction with Kaiser-Normalized Varimax/Quartimax Rotation",
+    "mv-correspondence": "Contingency Pearson Residual SVD with Deterministic Left-Singular Sign Orientation",
+    "default": "Deterministic IEEE-754 numerical engine (SciPy / statsmodels / NumPy)"
+  }
+}

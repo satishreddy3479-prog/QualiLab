@@ -1,0 +1,1261 @@
+import React, { useEffect, useMemo, useState } from "react";
+import { WorksheetColumn } from "../types/minitab";
+import {
+  ContourGridResponse,
+  CorrelogramResponse,
+  fetchContourGrid,
+  fetchCorrelogram,
+  fetchProbDistPlot,
+  fetchProbPlotSuite,
+  fetchStemAndLeaf,
+  ProbDistPlotResponse,
+  ProbPlotSuiteResponse,
+  StemAndLeafResponse,
+} from "../utils/api";
+import { GraphBuilderChart, GraphBuilderSpec, GraphBuilderType } from "./GraphBuilderChart";
+import type { ChartVariation, IvViewOptions } from "../utils/chartStatsHelper";
+
+interface GraphBuilderDialogProps {
+  isOpen: boolean;
+  initialType?: GraphBuilderType | null;
+  onClose: () => void;
+  columns: WorksheetColumn[];
+  onAddOutput: (title: string, spec: GraphBuilderSpec) => void;
+}
+
+export const GRAPH_MENU_GROUPS: {
+  group: string;
+  items: { id: GraphBuilderType; label: string; hint: string }[];
+}[] = [
+  {
+    group: "Scatter & Multivariate",
+    items: [
+      { id: "scatter", label: "Scatterplot", hint: "Simple, With Groups, Regression (Linear/Quad/Cubic/LOESS)" },
+      { id: "binned-scatter", label: "Binned Scatterplot", hint: "2D density heatmap for large datasets" },
+      { id: "matrix-plot", label: "Matrix Plot", hint: "All-pairs N×N scatter matrix & Pearson r" },
+      { id: "correlogram", label: "Correlogram", hint: "Correlation matrix with r, stars & clustering" },
+      { id: "bubble", label: "Bubble Plot", hint: "X vs Y scaled by 3rd numeric Size variable" },
+      { id: "marginal-plot", label: "Marginal Plot", hint: "Scatterplot + top X & right Y histograms" },
+    ],
+  },
+  {
+    group: "Distribution",
+    items: [
+      { id: "histogram", label: "Histogram", hint: "One/Multiple Y's • Simple / Grouped • Fit Curve" },
+      { id: "dotplot", label: "Dotplot", hint: "One/Multiple Y's • Simple / With Groups (1–4 cols)" },
+      { id: "stem-and-leaf", label: "Stem-and-Leaf", hint: "Visual bars + monospace depth table" },
+      { id: "probability-plot", label: "Probability Plot", hint: "Single / Multiple Y's / Grouped + AD normality test" },
+      { id: "ecdf", label: "Empirical CDF", hint: "Single / Multiple Y's / Grouped ECDF + Normal CDF" },
+      { id: "prob-dist", label: "Probability Distribution Plot", hint: "Interactive PDF/PMF with shaded tail areas" },
+    ],
+  },
+  {
+    group: "Group Comparison",
+    items: [
+      { id: "boxplot", label: "Boxplot", hint: "One/Multiple Y's • Simple / With Groups (1–4 cols)" },
+      { id: "interval", label: "Interval Plot", hint: "One/Multiple Y's • Simple / Grouped 95% CI" },
+      { id: "individual-value", label: "Individual Value Plot", hint: "One/Multiple Y's • Beeswarm + 1–4 Group Cols" },
+      { id: "line-summary", label: "Line Plot", hint: "Mean / Median / Sum across X & Group levels" },
+      { id: "parallel-coords", label: "Parallel Coordinates Plot", hint: "Multi-variable normalized/raw profiles" },
+    ],
+  },
+  {
+    group: "Categorical & Matrix",
+    items: [
+      { id: "bar", label: "Bar Chart", hint: "Counts (Simple/Clustered/Stacked) or Table Values" },
+      { id: "pareto", label: "Pareto Chart", hint: "Single or Multi-Pareto (BY Variable) + 95% Combine" },
+      { id: "heatmap", label: "Heatmap", hint: "2D matrix with Viridis / Coolwarm / Accent" },
+      { id: "pie", label: "Pie Chart", hint: "Counts of Unique Values or Values from a Table" },
+    ],
+  },
+  {
+    group: "Time Series",
+    items: [
+      { id: "time-series", label: "Time Series Plot", hint: "Simple / Multiple Y's / Grouped with DataZoom" },
+      { id: "area-graph", label: "Area Graph", hint: "Simple / Multiple Y's / Stacked cumulative area" },
+    ],
+  },
+  {
+    group: "3D & Surface",
+    items: [
+      { id: "contour-plot", label: "Contour Plot", hint: "Interpolated 2D (X, Y, Z) contour map" },
+      { id: "scatter-3d", label: "3D Scatterplot", hint: "Interactive drag-to-rotate 3D scatter" },
+      { id: "surface-3d", label: "3D Surface Plot", hint: "Interactive drag-to-rotate shaded 3D mesh" },
+    ],
+  },
+];
+
+const FLAT_CHART_TYPES = GRAPH_MENU_GROUPS.flatMap((g) => g.items);
+
+interface VariationCardDef {
+  id: ChartVariation;
+  title: string;
+  sub: string;
+}
+
+const Y_GROUP_VARIATIONS: VariationCardDef[] = [
+  { id: "one-y-simple", title: "One Y • Simple", sub: "1 Y column" },
+  { id: "one-y-grouped", title: "One Y • With Groups", sub: "1–4 categorical cols" },
+  { id: "multi-y-simple", title: "Multiple Y's • Simple", sub: "2+ Y columns" },
+  { id: "multi-y-grouped", title: "Multiple Y's • Grouped", sub: "Multiple Y + groups" },
+];
+
+const SCATTER_VARIATIONS: VariationCardDef[] = [
+  { id: "scatter-simple", title: "Simple", sub: "X vs Y points" },
+  { id: "scatter-groups", title: "With Groups", sub: "Colored by group" },
+  { id: "scatter-regression", title: "With Regression", sub: "Fitted curve + CI" },
+  { id: "scatter-reg-groups", title: "Reg & Groups", sub: "Per-group fits" },
+];
+
+const BAR_VARIATIONS: VariationCardDef[] = [
+  { id: "counts-simple", title: "Counts • Simple", sub: "Unique value counts" },
+  { id: "counts-clustered", title: "Counts • Clustered", sub: "Clustered by group" },
+  { id: "counts-stacked", title: "Counts • Stacked", sub: "Stacked bars" },
+  { id: "values-table", title: "Values from Table", sub: "Use numeric Y" },
+];
+
+const PIE_VARIATIONS: VariationCardDef[] = [
+  { id: "counts-simple", title: "Counts of Values", sub: "Tallies of X" },
+  { id: "values-table", title: "Values from Table", sub: "Categories + Y vals" },
+];
+
+const PARETO_VARIATIONS: VariationCardDef[] = [
+  { id: "pareto-single", title: "Single Pareto", sub: "Overall ranked counts" },
+  { id: "pareto-by", title: "Multi-Pareto (BY)", sub: "Split across BY col" },
+];
+
+function getVariationsForChart(ct: GraphBuilderType): VariationCardDef[] {
+  if (
+    ct === "individual-value" ||
+    ct === "boxplot" ||
+    ct === "interval" ||
+    ct === "histogram" ||
+    ct === "dotplot" ||
+    ct === "probability-plot" ||
+    ct === "ecdf" ||
+    ct === "time-series" ||
+    ct === "area-graph"
+  ) {
+    return Y_GROUP_VARIATIONS;
+  }
+  if (ct === "scatter") return SCATTER_VARIATIONS;
+  if (ct === "bar") return BAR_VARIATIONS;
+  if (ct === "pie") return PIE_VARIATIONS;
+  if (ct === "pareto") return PARETO_VARIATIONS;
+  return [];
+}
+
+function defaultVariationForChart(ct: GraphBuilderType): ChartVariation | undefined {
+  if (ct === "scatter") return "scatter-regression";
+  if (ct === "bar") return "counts-clustered";
+  if (ct === "pie") return "counts-simple";
+  if (ct === "pareto") return "pareto-single";
+  if (getVariationsForChart(ct).length > 0) return "one-y-simple";
+  return undefined;
+}
+
+function formatColTag(c: WorksheetColumn): string {
+  const tag = c.type === "date" ? "Date" : c.type === "text" ? "Text" : "Num";
+  return `${c.id}: ${c.name} [${tag}]`;
+}
+
+function parseNumericCell(raw: string | undefined): number | null {
+  if (raw === undefined) return null;
+  const s = raw.trim();
+  if (!s || s === "*" || s === "NA" || s === "N/A" || s === "#N/A") return null;
+  const cleaned = s.replace(/[$₹€,]/g, "").replace(/%$/, "");
+  const n = Number(cleaned);
+  return Number.isFinite(n) ? n : null;
+}
+
+export const GraphBuilderDialog: React.FC<GraphBuilderDialogProps> = ({
+  isOpen,
+  initialType,
+  onClose,
+  columns,
+  onAddOutput,
+}) => {
+  const populatedCols = useMemo(
+    () => columns.filter((c) => c.values.some((v) => v.trim() !== "")),
+    [columns]
+  );
+  const numericCols = useMemo(
+    () => populatedCols.filter((c) => c.type === "numeric" || c.values.some((v) => parseNumericCell(v) !== null)),
+    [populatedCols]
+  );
+
+  const [chartType, setChartType] = useState<GraphBuilderType>(initialType || "scatter");
+  const [variation, setVariation] = useState<ChartVariation | undefined>(() =>
+    defaultVariationForChart(initialType || "scatter")
+  );
+  const [xColId, setXColId] = useState<string>("");
+  const [yColIds, setYColIds] = useState<string[]>([]);
+  const [zColId, setZColId] = useState<string>("");
+  const [groupColIds, setGroupColIds] = useState<string[]>([""]);
+  const [panelColId, setPanelColId] = useState<string>("");
+  const [sizeColId, setSizeColId] = useState<string>("");
+
+  const [trendline, setTrendline] = useState<"none" | "ols" | "loess">("ols");
+  const [polyOrder, setPolyOrder] = useState<1 | 2 | 3>(1);
+  const [showCi, setShowCi] = useState<boolean>(true);
+  const [fitDist, setFitDist] = useState<"none" | "normal" | "lognormal" | "weibull">("normal");
+  const [probPlotDist, setProbPlotDist] = useState<"normal" | "weibull" | "lognormal" | "exponential">("normal");
+  const [showDensity, setShowDensity] = useState<boolean>(true);
+  const [barMode, setBarMode] = useState<"simple" | "clustered" | "stacked" | "stacked100">("clustered");
+  const [summaryFn, setSummaryFn] = useState<"count" | "mean" | "median" | "sum">("mean");
+  const [heatmapGradient, setHeatmapGradient] = useState<"viridis" | "coolwarm" | "accent">("viridis");
+  const [pieDonut, setPieDonut] = useState<boolean>(false);
+  const [pieGroupSmall, setPieGroupSmall] = useState<boolean>(true);
+  const [areaStacked, setAreaStacked] = useState<boolean>(false);
+  const [parallelNormalize, setParallelNormalize] = useState<boolean>(true);
+  const [ivPoints, setIvPoints] = useState<boolean>(true);
+  const [ivMeanSym, setIvMeanSym] = useState<boolean>(false);
+  const [ivMedianSym, setIvMedianSym] = useState<boolean>(false);
+  const [ivConnectMeans, setIvConnectMeans] = useState<boolean>(false);
+  const [ivCenterBar, setIvCenterBar] = useState<boolean>(true);
+  const [ivShowCi, setIvShowCi] = useState<boolean>(false);
+  const [ivStat, setIvStat] = useState<"mean" | "median">("mean");
+  const [paretoFreqColId, setParetoFreqColId] = useState<string>("");
+  const [paretoByColId, setParetoByColId] = useState<string>("");
+  const [paretoCombinePct, setParetoCombinePct] = useState<string>("95");
+  const [clusterCorrelogram, setClusterCorrelogram] = useState<boolean>(true);
+  const [bins, setBins] = useState<number>(14);
+  const [binMode, setBinMode] = useState<"midpoint" | "cutpoint">("midpoint");
+  const [histScale, setHistScale] = useState<"frequency" | "percent" | "density">("frequency");
+  const [customTitle, setCustomTitle] = useState<string>("");
+
+  // Probability Distribution Plot controls
+  const [distKind, setDistKind] = useState<"normal" | "t" | "chi2" | "f" | "weibull" | "binomial" | "poisson">("normal");
+  const [distP1, setDistP1] = useState<string>("0");
+  const [distP2, setDistP2] = useState<string>("1");
+  const [shadeMode, setShadeMode] = useState<"x" | "probability">("probability");
+  const [tail, setTail] = useState<"left" | "right" | "both" | "middle">("right");
+  const [probVal, setProbVal] = useState<string>("0.05");
+  const [x1Val, setX1Val] = useState<string>("1.96");
+  const [x2Val, setX2Val] = useState<string>("-1.96");
+
+  // Backend payloads
+  const [stemLeafData, setStemLeafData] = useState<StemAndLeafResponse | null>(null);
+  const [probPlotData, setProbPlotData] = useState<ProbPlotSuiteResponse | null>(null);
+  const [probDistData, setProbDistData] = useState<ProbDistPlotResponse | null>(null);
+  const [contourData, setContourData] = useState<ContourGridResponse | null>(null);
+  const [correlogramData, setCorrelogramData] = useState<CorrelogramResponse | null>(null);
+  const [apiError, setApiError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (isOpen && initialType) {
+      setChartType(initialType);
+      setVariation(defaultVariationForChart(initialType));
+      setApiError(null);
+    }
+  }, [isOpen, initialType]);
+
+  // Set sensible default parameter values when distribution switches
+  useEffect(() => {
+    if (distKind === "normal") { setDistP1("0"); setDistP2("1"); setX1Val("1.96"); setX2Val("-1.96"); }
+    else if (distKind === "t") { setDistP1("10"); setX1Val("2.228"); setX2Val("-2.228"); }
+    else if (distKind === "chi2") { setDistP1("5"); setX1Val("11.07"); setX2Val("1.15"); }
+    else if (distKind === "f") { setDistP1("3"); setDistP2("20"); setX1Val("3.10"); setX2Val("0.20"); }
+    else if (distKind === "weibull") { setDistP1("2"); setDistP2("10"); setX1Val("12"); setX2Val("4"); }
+    else if (distKind === "binomial") { setDistP1("20"); setDistP2("0.3"); setX1Val("9"); setX2Val("3"); }
+    else if (distKind === "poisson") { setDistP1("5"); setX1Val("8"); setX2Val("2"); }
+  }, [distKind]);
+
+  const requiresNumericX =
+    chartType === "scatter" ||
+    chartType === "binned-scatter" ||
+    chartType === "bubble" ||
+    chartType === "marginal-plot" ||
+    chartType === "contour-plot" ||
+    chartType === "scatter-3d" ||
+    chartType === "surface-3d";
+
+  const effectiveX = useMemo(() => {
+    if (requiresNumericX) {
+      if (numericCols.some((c) => c.id === xColId)) return xColId;
+      return numericCols[0]?.id || "";
+    }
+    if (populatedCols.some((c) => c.id === xColId)) return xColId;
+    return populatedCols[0]?.id || "";
+  }, [populatedCols, numericCols, xColId, requiresNumericX]);
+
+  const effectiveY = useMemo(() => {
+    const valid = yColIds.filter((id) => populatedCols.some((c) => c.id === id));
+    if (valid.length > 0) return valid;
+    if (
+      chartType === "matrix-plot" ||
+      chartType === "correlogram" ||
+      chartType === "parallel-coords"
+    ) {
+      return numericCols.slice(0, Math.min(4, numericCols.length)).map((c) => c.id);
+    }
+    if (numericCols.length > 1) return [numericCols[1].id];
+    if (numericCols.length === 1) return [numericCols[0].id];
+    return [];
+  }, [yColIds, populatedCols, numericCols, chartType]);
+
+  const effectiveZ = useMemo(() => {
+    if (numericCols.some((c) => c.id === zColId)) return zColId;
+    return numericCols[2]?.id ?? numericCols[numericCols.length - 1]?.id ?? "";
+  }, [numericCols, zColId]);
+
+  const colMap = useMemo(() => {
+    const m = new Map<string, WorksheetColumn>();
+    populatedCols.forEach((c) => m.set(c.id, c));
+    return m;
+  }, [populatedCols]);
+
+  // Fetch exact backend statistical calculations when needed
+  useEffect(() => {
+    if (!isOpen) return;
+    let cancelled = false;
+    setApiError(null);
+
+    const run = async () => {
+      try {
+        if (chartType === "prob-dist") {
+          const p1 = Number(distP1);
+          const p2 = Number(distP2);
+          const probNum = Number(probVal);
+          const x1Num = Number(x1Val);
+          const x2Num = Number(x2Val);
+          const needsP2 =
+            distKind === "normal" ||
+            distKind === "f" ||
+            distKind === "weibull" ||
+            distKind === "binomial";
+          const needsX2 = tail === "both" || tail === "middle";
+          if (
+            !distP1.trim() ||
+            !Number.isFinite(p1) ||
+            (needsP2 && (!distP2.trim() || !Number.isFinite(p2))) ||
+            (shadeMode === "probability" && (!probVal.trim() || !Number.isFinite(probNum))) ||
+            (shadeMode === "x" &&
+              (!x1Val.trim() ||
+                !Number.isFinite(x1Num) ||
+                (needsX2 && (!x2Val.trim() || !Number.isFinite(x2Num)))))
+          ) {
+            return;
+          }
+          const params: Record<string, number> =
+            distKind === "normal"
+              ? { mean: p1, stdev: p2 }
+              : distKind === "t" || distKind === "chi2"
+                ? { df: p1 }
+                : distKind === "f"
+                  ? { dfn: p1, dfd: p2 }
+                  : distKind === "weibull"
+                    ? { shape: p1, scale: p2 }
+                    : distKind === "binomial"
+                      ? { n: p1, p: p2 }
+                      : { mean: p1 };
+          const res = await fetchProbDistPlot({
+            distribution: distKind,
+            params,
+            shade_mode: shadeMode,
+            tail,
+            prob: Number.isFinite(probNum) ? probNum : 0.05,
+            x1: Number.isFinite(x1Num) ? x1Num : 0,
+            x2: Number.isFinite(x2Num) ? x2Num : 0,
+          });
+          if (!cancelled) setProbDistData(res);
+          return;
+        }
+
+        const primaryYCol = colMap.get(effectiveY[0] || "");
+        if (chartType === "stem-and-leaf" && primaryYCol) {
+          const res = await fetchStemAndLeaf(primaryYCol.values, primaryYCol.name || primaryYCol.id);
+          if (!cancelled) setStemLeafData(res);
+          return;
+        }
+        if (chartType === "probability-plot" && primaryYCol) {
+          const res = await fetchProbPlotSuite(
+            primaryYCol.values,
+            primaryYCol.name || primaryYCol.id,
+            probPlotDist
+          );
+          if (!cancelled) setProbPlotData(res);
+          return;
+        }
+        if (chartType === "correlogram" && effectiveY.length >= 2) {
+          const colsPayload = effectiveY
+            .map((id) => colMap.get(id))
+            .filter((c): c is WorksheetColumn => Boolean(c))
+            .map((c) => ({ name: c.name || c.id, values: c.values }));
+          const res = await fetchCorrelogram(colsPayload, clusterCorrelogram);
+          if (!cancelled) setCorrelogramData(res);
+          return;
+        }
+        if ((chartType === "contour-plot" || chartType === "surface-3d") && effectiveY[0] && effectiveZ) {
+          const xCol = colMap.get(effectiveX);
+          const yCol = colMap.get(effectiveY[0]);
+          const zCol = colMap.get(effectiveZ);
+          if (xCol && yCol && zCol) {
+            const res = await fetchContourGrid(xCol.values, yCol.values, zCol.values, 26, "tps");
+            if (!cancelled) setContourData(res);
+          }
+        }
+      } catch (err) {
+        if (!cancelled) setApiError(err instanceof Error ? err.message : String(err));
+      }
+    };
+
+    const timer = setTimeout(run, 80);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [
+    isOpen,
+    chartType,
+    distKind,
+    distP1,
+    distP2,
+    shadeMode,
+    tail,
+    probVal,
+    x1Val,
+    x2Val,
+    effectiveX,
+    effectiveY,
+    effectiveZ,
+    probPlotDist,
+    clusterCorrelogram,
+    colMap,
+  ]);
+
+  const spec = useMemo<GraphBuilderSpec>(() => {
+    const xCol = colMap.get(effectiveX);
+    const zCol = colMap.get(effectiveZ);
+    const activeGroupCols = groupColIds
+      .map((id) => colMap.get(id))
+      .filter((c): c is WorksheetColumn => Boolean(c));
+    const panelCol = colMap.get(panelColId);
+    const sizeCol = colMap.get(sizeColId);
+    const paretoFreqCol = colMap.get(paretoFreqColId);
+    const paretoByCol = colMap.get(paretoByColId);
+
+    const maxRows = Math.max(
+      xCol?.values.length ?? 0,
+      ...effectiveY.map((id) => colMap.get(id)?.values.length ?? 0),
+      zCol?.values.length ?? 0,
+      ...activeGroupCols.map((gc) => gc.values.length),
+      panelCol?.values.length ?? 0,
+      paretoByCol?.values.length ?? 0
+    );
+
+    const trimmedLen = (() => {
+      let last = -1;
+      for (let i = 0; i < maxRows; i += 1) {
+        const hasX = xCol ? (xCol.values[i] ?? "").trim() !== "" : false;
+        const hasY = effectiveY.some((id) => (colMap.get(id)?.values[i] ?? "").trim() !== "");
+        if (hasX || hasY) last = i;
+      }
+      return last + 1;
+    })();
+
+    const numericXChart =
+      chartType === "scatter" ||
+      chartType === "binned-scatter" ||
+      chartType === "bubble" ||
+      chartType === "marginal-plot" ||
+      chartType === "contour-plot" ||
+      chartType === "scatter-3d" ||
+      chartType === "surface-3d";
+
+    const xValues = Array.from({ length: trimmedLen }, (_, i) => {
+      if (!xCol) return i + 1;
+      const raw = (xCol.values[i] ?? "").trim();
+      if (!raw || raw === "*") return null;
+      return numericXChart ? parseNumericCell(raw) : raw;
+    });
+
+    const activeVariation = variation ?? defaultVariationForChart(chartType);
+    const isCountOnlyChart =
+      chartType === "pareto" ||
+      (chartType === "pie" && activeVariation !== "values-table") ||
+      (chartType === "bar" && Boolean(activeVariation?.startsWith("counts-")));
+    const wantValuesTable =
+      (chartType === "bar" || chartType === "pie") && activeVariation === "values-table";
+    const ySeries =
+      isCountOnlyChart
+        ? []
+        : (wantValuesTable ? effectiveY.slice(0, 1) : effectiveY).map((id) => {
+            const col = colMap.get(id);
+            return {
+              name: col ? col.name || col.id : id,
+              values: Array.from({ length: trimmedLen }, (_, i) =>
+                parseNumericCell(col?.values[i])
+              ),
+            };
+          });
+    const paretoCounts =
+      chartType === "pareto" && paretoFreqCol
+        ? Array.from({ length: trimmedLen }, (_, i) => parseNumericCell(paretoFreqCol.values[i]))
+        : undefined;
+
+    const zValues = zCol
+      ? Array.from({ length: trimmedLen }, (_, i) => parseNumericCell(zCol.values[i]))
+      : undefined;
+
+    const groupColsPayload = activeGroupCols.map((gc) => ({
+      name: gc.name || gc.id,
+      values: Array.from({ length: trimmedLen }, (_, i) => (gc.values[i] ?? "").trim()),
+    }));
+
+    const ivView: IvViewOptions = {
+      showPoints: ivPoints,
+      showMeanSymbol: ivMeanSym,
+      showMedianSymbol: ivMedianSym,
+      connectMeans: ivConnectMeans,
+      showCenterBar: ivCenterBar,
+      showCi: ivShowCi,
+    };
+
+    const parsedCombine = Number(paretoCombinePct);
+    const showGroupLabel =
+      activeGroupCols.length > 0 &&
+      (activeVariation === "one-y-grouped" ||
+        activeVariation === "multi-y-grouped" ||
+        activeVariation === "scatter-groups" ||
+        activeVariation === "scatter-reg-groups");
+
+    const typeMeta = FLAT_CHART_TYPES.find((c) => c.id === chartType);
+    const yTitleList =
+      activeVariation === "one-y-simple" || activeVariation === "one-y-grouped"
+        ? ySeries.slice(0, 1).map((s) => s.name)
+        : ySeries.map((s) => s.name);
+    const defaultTitle =
+      customTitle.trim() ||
+      (chartType === "prob-dist"
+        ? `Probability Distribution Plot (${distKind.toUpperCase()})`
+        : chartType === "pareto"
+          ? `Pareto Chart of ${xCol?.name || xCol?.id || "Defects"}${activeVariation === "pareto-by" && paretoByCol ? ` by ${paretoByCol.name || paretoByCol.id}` : ""}`
+          : `${typeMeta?.label || "Chart"} of ${yTitleList.join(", ") || xCol?.name || xCol?.id || "Worksheet"}${showGroupLabel ? ` by ${activeGroupCols.map((g) => g.name).join(", ")}` : ""}`);
+
+    return {
+      chartType,
+      variation: activeVariation,
+      title: defaultTitle,
+      xLabel: xCol ? xCol.name || xCol.id : "Index",
+      yLabel: yTitleList.length === 1 ? yTitleList[0] : "Value",
+      zLabel: zCol ? zCol.name || zCol.id : "Z",
+      xValues,
+      ySeries,
+      zValues,
+      groups: groupColsPayload[0]?.values,
+      groupCols: groupColsPayload.length > 0 ? groupColsPayload : undefined,
+      ivView,
+      polyOrder,
+      paretoCounts,
+      paretoByValues: paretoByCol
+        ? Array.from({ length: trimmedLen }, (_, i) => (paretoByCol.values[i] ?? "").trim())
+        : undefined,
+      paretoByName: paretoByCol ? paretoByCol.name || paretoByCol.id : undefined,
+      paretoCombinePct:
+        paretoCombinePct.trim() !== "" && Number.isFinite(parsedCombine) && parsedCombine > 0 && parsedCombine < 100
+          ? parsedCombine
+          : null,
+      panels: panelCol ? Array.from({ length: trimmedLen }, (_, i) => (panelCol.values[i] ?? "").trim()) : undefined,
+      sizes: sizeCol ? Array.from({ length: trimmedLen }, (_, i) => parseNumericCell(sizeCol.values[i])) : undefined,
+      trendline,
+      showCi,
+      showDensity,
+      fitDist,
+      probDistType: probPlotDist,
+      barMode,
+      summaryFn,
+      heatmapGradient,
+      pieDonut,
+      pieGroupSmall,
+      areaStacked,
+      parallelNormalize,
+      ivShowCi,
+      ivStat,
+      bins,
+      binMode,
+      histScale,
+      stemLeafData: chartType === "stem-and-leaf" ? stemLeafData : undefined,
+      probPlotData: chartType === "probability-plot" ? probPlotData : undefined,
+      probDistData: chartType === "prob-dist" ? probDistData : undefined,
+      contourData: chartType === "contour-plot" || chartType === "surface-3d" ? contourData : undefined,
+      correlogramData: chartType === "correlogram" ? correlogramData : undefined,
+    };
+  }, [
+    colMap,
+    effectiveX,
+    effectiveY,
+    effectiveZ,
+    groupColIds,
+    variation,
+    panelColId,
+    sizeColId,
+    paretoFreqColId,
+    paretoByColId,
+    paretoCombinePct,
+    chartType,
+    distKind,
+    trendline,
+    polyOrder,
+    showCi,
+    showDensity,
+    fitDist,
+    probPlotDist,
+    barMode,
+    summaryFn,
+    heatmapGradient,
+    pieDonut,
+    pieGroupSmall,
+    areaStacked,
+    parallelNormalize,
+    ivPoints,
+    ivMeanSym,
+    ivMedianSym,
+    ivConnectMeans,
+    ivCenterBar,
+    ivShowCi,
+    ivStat,
+    bins,
+    binMode,
+    histScale,
+    customTitle,
+    stemLeafData,
+    probPlotData,
+    probDistData,
+    contourData,
+    correlogramData,
+  ]);
+
+  if (!isOpen) return null;
+
+  const variationCards = getVariationsForChart(chartType);
+  const activeVariation = variation ?? defaultVariationForChart(chartType);
+  const isGroupedVariation =
+    activeVariation === "one-y-grouped" ||
+    activeVariation === "multi-y-grouped" ||
+    activeVariation === "scatter-groups" ||
+    activeVariation === "scatter-reg-groups" ||
+    activeVariation === "counts-clustered" ||
+    activeVariation === "counts-stacked" ||
+    activeVariation === "counts-stacked100";
+  const isMultiYMode =
+    activeVariation === "multi-y-simple" ||
+    activeVariation === "multi-y-grouped" ||
+    chartType === "matrix-plot" ||
+    chartType === "correlogram" ||
+    chartType === "parallel-coords" ||
+    (chartType === "line-summary" && variation !== "one-y-simple");
+
+  const toggleYCol = (id: string) => {
+    setYColIds((prev) => {
+      const base = prev.length > 0 ? prev : effectiveY;
+      if (isMultiYMode) {
+        return base.includes(id)
+          ? base.length > 1
+            ? base.filter((x) => x !== id)
+            : base
+          : [...base, id];
+      }
+      // In One-Y mode: clicking a different column switches to it, OR clicking a 2nd col while Holding/clicking switches cleanly if desired
+      if (base.includes(id) && base.length === 1) return base;
+      return [id];
+    });
+  };
+
+  const handleSelectVariation = (nextVar: ChartVariation) => {
+    setVariation(nextVar);
+    if (
+      (nextVar === "multi-y-simple" || nextVar === "multi-y-grouped") &&
+      effectiveY.length < 2 &&
+      numericCols.length >= 2
+    ) {
+      const second = numericCols.find((c) => !effectiveY.includes(c.id))?.id;
+      if (second) setYColIds([...effectiveY, second]);
+    } else if (nextVar === "one-y-simple" || nextVar === "one-y-grouped") {
+      if (effectiveY.length > 1) setYColIds([effectiveY[0]]);
+    }
+    if (
+      (nextVar === "one-y-grouped" ||
+        nextVar === "multi-y-grouped" ||
+        nextVar === "scatter-groups" ||
+        nextVar === "scatter-reg-groups" ||
+        nextVar === "counts-clustered" ||
+        nextVar === "counts-stacked") &&
+      groupColIds.every((g) => !g)
+    ) {
+      const firstCat = populatedCols.find((c) => c.type !== "numeric") ?? populatedCols[0];
+      if (firstCat) setGroupColIds([firstCat.id]);
+    }
+    if (nextVar === "scatter-regression") setTrendline((t) => (t === "none" ? "ols" : t));
+    if (nextVar === "counts-simple") setBarMode("simple");
+    if (nextVar === "counts-clustered") setBarMode("clustered");
+    if (nextVar === "counts-stacked") setBarMode("stacked");
+    if (nextVar === "pareto-by" && !paretoByColId) {
+      const firstCat = populatedCols.find((c) => c.id !== effectiveX && c.type !== "numeric") ?? populatedCols[1] ?? populatedCols[0];
+      if (firstCat) setParetoByColId(firstCat.id);
+    }
+  };
+
+  const needsNoWorksheet = chartType === "prob-dist";
+  const needsZ = chartType === "contour-plot" || chartType === "scatter-3d" || chartType === "surface-3d";
+  const needsX =
+    chartType === "scatter" ||
+    chartType === "binned-scatter" ||
+    chartType === "bubble" ||
+    chartType === "marginal-plot" ||
+    chartType === "line-summary" ||
+    chartType === "bar" ||
+    chartType === "heatmap" ||
+    chartType === "pie" ||
+    chartType === "pareto" ||
+    chartType === "time-series" ||
+    chartType === "area-graph" ||
+    needsZ;
+
+  return (
+    <div className="modal-backdrop" onClick={onClose}>
+      <div className="modal-dialog graph-builder-dialog" onClick={(e) => e.stopPropagation()}>
+        <div className="modal-header">
+          <div>
+            <h3>Graph Suite &amp; Interactive Builder</h3>
+            <p className="muted-sub">25 Minitab-grade statistical charts • multi-Y &amp; 1–4 level grouping • live preview</p>
+          </div>
+          <button className="btn btn-sm" onClick={onClose}>Close</button>
+        </div>
+
+        <div className="gb-layout">
+          <div className="gb-controls">
+            <div className="gb-section-label">1. Select Graph ({FLAT_CHART_TYPES.length} plots)</div>
+            <div className="form-group">
+              <select
+                className="form-control"
+                value={chartType}
+                onChange={(e) => {
+                  const next = e.target.value as GraphBuilderType;
+                  setChartType(next);
+                  setVariation(defaultVariationForChart(next));
+                }}
+              >
+                {GRAPH_MENU_GROUPS.map((grp) => (
+                  <optgroup key={grp.group} label={grp.group}>
+                    {grp.items.map((it) => (
+                      <option key={it.id} value={it.id}>{it.label}</option>
+                    ))}
+                  </optgroup>
+                ))}
+              </select>
+              <span className="muted-sub" style={{ fontSize: 10.5 }}>
+                {FLAT_CHART_TYPES.find((c) => c.id === chartType)?.hint}
+              </span>
+            </div>
+
+            {variationCards.length > 0 && (
+              <div className="form-group">
+                <label>Plot Variation</label>
+                <div className="gb-var-grid">
+                  {variationCards.map((vc) => (
+                    <button
+                      key={vc.id}
+                      type="button"
+                      className={`gb-var-btn ${activeVariation === vc.id ? "active" : ""}`}
+                      onClick={() => handleSelectVariation(vc.id)}
+                    >
+                      <span>{vc.title}</span>
+                      <small>{vc.sub}</small>
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {chartType === "prob-dist" ? (
+              <>
+                <div className="gb-section-label">2. Distribution &amp; Parameters</div>
+                <div className="form-group">
+                  <label>Distribution</label>
+                  <select className="form-control" value={distKind} onChange={(e) => setDistKind(e.target.value as any)}>
+                    <option value="normal">Normal (Mean, StDev)</option>
+                    <option value="t">Student's t (DF)</option>
+                    <option value="chi2">Chi-Square (DF)</option>
+                    <option value="f">F Distribution (Num DF, Den DF)</option>
+                    <option value="weibull">Weibull (Shape, Scale)</option>
+                    <option value="binomial">Binomial (Trials n, Prob p)</option>
+                    <option value="poisson">Poisson (Mean λ)</option>
+                  </select>
+                </div>
+                <div className="gb-row-2">
+                  <div className="form-group">
+                    <label>
+                      {distKind === "normal" ? "Mean (μ)" : distKind === "t" || distKind === "chi2" ? "DF" : distKind === "f" ? "Num DF" : distKind === "weibull" ? "Shape" : distKind === "binomial" ? "Trials (n)" : "Mean (λ)"}
+                    </label>
+                    <input className="form-control" value={distP1} onChange={(e) => setDistP1(e.target.value)} />
+                  </div>
+                  {(distKind === "normal" || distKind === "f" || distKind === "weibull" || distKind === "binomial") && (
+                    <div className="form-group">
+                      <label>
+                        {distKind === "normal" ? "StDev (σ)" : distKind === "f" ? "Den DF" : distKind === "weibull" ? "Scale" : "Event Prob (p)"}
+                      </label>
+                      <input className="form-control" value={distP2} onChange={(e) => setDistP2(e.target.value)} />
+                    </div>
+                  )}
+                </div>
+                <div className="gb-row-2">
+                  <div className="form-group">
+                    <label>Specify By</label>
+                    <select className="form-control" value={shadeMode} onChange={(e) => setShadeMode(e.target.value as any)}>
+                      <option value="probability">Probability</option>
+                      <option value="x">X Value(s)</option>
+                    </select>
+                  </div>
+                  <div className="form-group">
+                    <label>Shaded Area</label>
+                    <select className="form-control" value={tail} onChange={(e) => setTail(e.target.value as any)}>
+                      <option value="right">Right Tail</option>
+                      <option value="left">Left Tail</option>
+                      <option value="both">Both Tails</option>
+                      <option value="middle">Middle Area</option>
+                    </select>
+                  </div>
+                </div>
+                {shadeMode === "probability" ? (
+                  <div className="form-group">
+                    <label>Probability (0 &lt; p &lt; 1)</label>
+                    <input className="form-control" value={probVal} onChange={(e) => setProbVal(e.target.value)} />
+                  </div>
+                ) : (
+                  <div className="gb-row-2">
+                    <div className="form-group">
+                      <label>{tail === "both" || tail === "middle" ? "X₁ Value" : "X Value"}</label>
+                      <input className="form-control" value={x1Val} onChange={(e) => setX1Val(e.target.value)} />
+                    </div>
+                    {(tail === "both" || tail === "middle") && (
+                      <div className="form-group">
+                        <label>X₂ Value</label>
+                        <input className="form-control" value={x2Val} onChange={(e) => setX2Val(e.target.value)} />
+                      </div>
+                    )}
+                  </div>
+                )}
+              </>
+            ) : (
+              <>
+                <div className="gb-section-label">2. Variable Mapping</div>
+                {needsX && (
+                  <div className="form-group">
+                    <label>{chartType === "pie" || chartType === "pareto" || chartType === "bar" ? "Category / Defect Variable (X)" : "X Variable"}</label>
+                    <select className="form-control" value={effectiveX} onChange={(e) => setXColId(e.target.value)}>
+                      <option value="">-- Row Index --</option>
+                      {populatedCols.map((c) => (
+                        <option key={c.id} value={c.id}>{formatColTag(c)}</option>
+                      ))}
+                    </select>
+                  </div>
+                )}
+
+                {chartType === "pareto" ? (
+                  <>
+                    <div className="form-group">
+                      <label>Frequencies in (Optional)</label>
+                      <select className="form-control" value={paretoFreqColId} onChange={(e) => setParetoFreqColId(e.target.value)}>
+                        <option value="">None (Raw Defect Rows)</option>
+                        {numericCols.map((c) => (
+                          <option key={c.id} value={c.id}>{formatColTag(c)}</option>
+                        ))}
+                      </select>
+                    </div>
+                    {activeVariation === "pareto-by" && (
+                      <div className="form-group">
+                        <label>BY Variable (Split Multi-Pareto)</label>
+                        <select className="form-control" value={paretoByColId} onChange={(e) => setParetoByColId(e.target.value)}>
+                          <option value="">-- Select BY Column --</option>
+                          {populatedCols.map((c) => (
+                            <option key={c.id} value={c.id}>{formatColTag(c)}</option>
+                          ))}
+                        </select>
+                      </div>
+                    )}
+                    <div className="form-group">
+                      <label>Combine remaining defects after % (blank = none)</label>
+                      <input className="form-control" value={paretoCombinePct} onChange={(e) => setParetoCombinePct(e.target.value)} placeholder="e.g. 95" />
+                    </div>
+                  </>
+                ) : (
+                  (chartType !== "pie" && !(chartType === "bar" && activeVariation?.startsWith("counts-"))) ||
+                  ((chartType === "pie" || chartType === "bar") && activeVariation === "values-table")
+                ) && (
+                  <div className="form-group">
+                    <label>
+                      {activeVariation === "values-table"
+                        ? "Summary Value Variable (Y)"
+                        : isMultiYMode
+                          ? "Graph Variables / Y's (Multi-select)"
+                          : "Graph Variable (Y)"}
+                    </label>
+                    <div className="gb-col-pills">
+                      {numericCols.map((c) => {
+                        const active = effectiveY.includes(c.id);
+                        return (
+                          <button
+                            key={c.id}
+                            type="button"
+                            className={`gb-col-pill ${active ? "active" : ""}`}
+                            onClick={() => toggleYCol(c.id)}
+                          >
+                            {c.id}: {c.name}
+                          </button>
+                        );
+                      })}
+                      {numericCols.length === 0 && <span className="muted-sub">No numeric columns found</span>}
+                    </div>
+                  </div>
+                )}
+
+                {needsZ && (
+                  <div className="form-group">
+                    <label>Z Variable (Response / Elevation)</label>
+                    <select className="form-control" value={effectiveZ} onChange={(e) => setZColId(e.target.value)}>
+                      {numericCols.map((c) => (
+                        <option key={c.id} value={c.id}>{formatColTag(c)}</option>
+                      ))}
+                    </select>
+                  </div>
+                )}
+
+                {chartType !== "pareto" && chartType !== "pie" && (
+                  <div className="form-group">
+                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                      <label>
+                        {isGroupedVariation
+                          ? "Categorical Grouping Vars (1–4, outermost first)"
+                          : "Group / Color Variable (Optional)"}
+                      </label>
+                      {groupColIds.length < 4 && (
+                        <button
+                          type="button"
+                          className="btn btn-xs"
+                          onClick={() => setGroupColIds((p) => [...p, ""])}
+                        >
+                          + Level
+                        </button>
+                      )}
+                    </div>
+                    <div className="gb-group-list">
+                      {groupColIds.map((gid, idx) => (
+                        <div key={idx} className="gb-group-row">
+                          <span className="gb-group-badge">G{idx + 1}</span>
+                          <select
+                            className="form-control"
+                            value={gid}
+                            onChange={(e) => {
+                              const val = e.target.value;
+                              setGroupColIds((prev) => prev.map((x, i) => (i === idx ? val : x)));
+                              if (val && activeVariation === "one-y-simple") setVariation("one-y-grouped");
+                              if (val && activeVariation === "multi-y-simple") setVariation("multi-y-grouped");
+                              if (val && activeVariation === "scatter-simple") setVariation("scatter-groups");
+                            }}
+                          >
+                            <option value="">None</option>
+                            {populatedCols.map((c) => (
+                              <option key={c.id} value={c.id}>{formatColTag(c)}</option>
+                            ))}
+                          </select>
+                          {groupColIds.length > 1 && (
+                            <button
+                              type="button"
+                              className="btn btn-xs"
+                              onClick={() => setGroupColIds((prev) => prev.filter((_, i) => i !== idx))}
+                              title="Remove grouping level"
+                            >
+                              ×
+                            </button>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                <div className="form-group">
+                  <label>Panel / Facet Variable (By Panel)</label>
+                  <select className="form-control" value={panelColId} onChange={(e) => setPanelColId(e.target.value)}>
+                    <option value="">None</option>
+                    {populatedCols.map((c) => (
+                      <option key={c.id} value={c.id}>{formatColTag(c)}</option>
+                    ))}
+                  </select>
+                </div>
+
+                {chartType === "bubble" && (
+                  <div className="form-group">
+                    <label>Bubble Size Variable</label>
+                    <select className="form-control" value={sizeColId} onChange={(e) => setSizeColId(e.target.value)}>
+                      <option value="">Uniform Size</option>
+                      {numericCols.map((c) => (
+                        <option key={c.id} value={c.id}>{formatColTag(c)}</option>
+                      ))}
+                    </select>
+                  </div>
+                )}
+              </>
+            )}
+
+            <div className="gb-section-label">3. Data View &amp; Plot Options</div>
+            <div className="form-group">
+              <label>Chart Title</label>
+              <input
+                type="text"
+                className="form-control"
+                value={customTitle}
+                onChange={(e) => setCustomTitle(e.target.value)}
+                placeholder="Auto-generated title"
+              />
+            </div>
+
+            {(chartType === "scatter" || chartType === "bubble" || chartType === "matrix-plot") && (
+              <>
+                <div className="gb-row-2">
+                  <div className="form-group">
+                    <label>Fit / Smooth</label>
+                    <select className="form-control" value={trendline} onChange={(e) => setTrendline(e.target.value as any)}>
+                      <option value="none">None</option>
+                      <option value="ols">Regression Fit</option>
+                      <option value="loess">LOESS Smooth</option>
+                    </select>
+                  </div>
+                  {trendline === "ols" && chartType === "scatter" && (
+                    <div className="form-group">
+                      <label>Polynomial Model</label>
+                      <select className="form-control" value={polyOrder} onChange={(e) => setPolyOrder(Number(e.target.value) as 1 | 2 | 3)}>
+                        <option value={1}>Linear</option>
+                        <option value={2}>Quadratic</option>
+                        <option value={3}>Cubic</option>
+                      </select>
+                    </div>
+                  )}
+                </div>
+                {trendline === "ols" && polyOrder === 1 && chartType !== "matrix-plot" && (
+                  <label className="gb-check-label">
+                    <input type="checkbox" checked={showCi} onChange={(e) => setShowCi(e.target.checked)} />
+                    95% CI Band
+                  </label>
+                )}
+              </>
+            )}
+
+            {chartType === "histogram" && (
+              <>
+                <div className="gb-row-2">
+                  <div className="form-group">
+                    <label>Bins</label>
+                    <input type="number" min={3} max={60} className="form-control" value={bins} onChange={(e) => setBins(Math.max(3, Math.min(60, Number(e.target.value) || 12)))} />
+                  </div>
+                  <div className="form-group">
+                    <label>Density Curve</label>
+                    <select className="form-control" value={fitDist} onChange={(e) => setFitDist(e.target.value as any)}>
+                      <option value="normal">Normal</option>
+                      <option value="lognormal">Lognormal</option>
+                      <option value="weibull">Weibull</option>
+                      <option value="none">None</option>
+                    </select>
+                  </div>
+                </div>
+                <div className="gb-row-2">
+                  <div className="form-group">
+                    <label>Interval Type</label>
+                    <select className="form-control" value={binMode} onChange={(e) => setBinMode(e.target.value as any)}>
+                      <option value="midpoint">Midpoint</option>
+                      <option value="cutpoint">Cutpoint</option>
+                    </select>
+                  </div>
+                  <div className="form-group">
+                    <label>Y Scale</label>
+                    <select className="form-control" value={histScale} onChange={(e) => setHistScale(e.target.value as any)}>
+                      <option value="frequency">Frequency</option>
+                      <option value="percent">Percent (%)</option>
+                      <option value="density">Density</option>
+                    </select>
+                  </div>
+                </div>
+              </>
+            )}
+
+            {(chartType === "binned-scatter" || chartType === "dotplot") && (
+              <div className="form-group">
+                <label>Bin Count</label>
+                <input type="number" min={6} max={36} className="form-control" value={bins} onChange={(e) => setBins(Math.max(6, Math.min(36, Number(e.target.value) || 16)))} />
+              </div>
+            )}
+
+            {chartType === "probability-plot" && (
+              <div className="form-group">
+                <label>Distribution</label>
+                <select className="form-control" value={probPlotDist} onChange={(e) => setProbPlotDist(e.target.value as any)}>
+                  <option value="normal">Normal</option>
+                  <option value="weibull">Weibull</option>
+                  <option value="lognormal">Lognormal</option>
+                  <option value="exponential">Exponential</option>
+                </select>
+              </div>
+            )}
+
+            {chartType === "ecdf" && (
+              <label className="gb-check-label">
+                <input type="checkbox" checked={showDensity} onChange={(e) => setShowDensity(e.target.checked)} />
+                Overlay Theoretical Normal CDF
+              </label>
+            )}
+
+            {(chartType === "individual-value" || chartType === "interval" || chartType === "boxplot") && (
+              <div className="form-group">
+                <label>Data View Display</label>
+                <div className="gb-data-view-grid">
+                  {chartType === "individual-value" && (
+                    <label className="gb-check-label">
+                      <input type="checkbox" checked={ivPoints} onChange={(e) => setIvPoints(e.target.checked)} />
+                      Individual Symbols
+                    </label>
+                  )}
+                  {chartType === "individual-value" && (
+                    <label className="gb-check-label">
+                      <input type="checkbox" checked={ivCenterBar} onChange={(e) => setIvCenterBar(e.target.checked)} />
+                      Center Bar
+                    </label>
+                  )}
+                  {chartType === "individual-value" && (
+                    <label className="gb-check-label">
+                      <input type="checkbox" checked={ivMeanSym} onChange={(e) => setIvMeanSym(e.target.checked)} />
+                      Mean Symbol
+                    </label>
+                  )}
+                  {chartType === "individual-value" && (
+                    <label className="gb-check-label">
+                      <input type="checkbox" checked={ivMedianSym} onChange={(e) => setIvMedianSym(e.target.checked)} />
+                      Median Symbol
+                    </label>
+                  )}
+                  <label className="gb-check-label">
+                    <input type="checkbox" checked={ivConnectMeans} onChange={(e) => setIvConnectMeans(e.target.checked)} />
+                    Mean Connect Line
+                  </label>
+                  {chartType === "individual-value" && (
+                    <label className="gb-check-label">
+                      <input type="checkbox" checked={ivShowCi} onChange={(e) => setIvShowCi(e.target.checked)} />
+                      95% CI Bars
+                    </label>
+                  )}
+                </div>
+                {chartType === "individual-value" && ivCenterBar && (
+                  <div className="form-group" style={{ marginTop: 4 }}>
+                    <label>Center Statistic</label>
+                    <select className="form-control" value={ivStat} onChange={(e) => setIvStat(e.target.value as any)}>
+                      <option value="mean">Mean</option>
+                      <option value="median">Median</option>
+                    </select>
+                  </div>
+                )}
+              </div>
+            )}
+
+            {(chartType === "bar" || chartType === "line-summary") && (
+              <div className="gb-row-2">
+                {chartType === "bar" && (
+                  <div className="form-group">
+                    <label>Bar Layout</label>
+                    <select className="form-control" value={barMode} onChange={(e) => setBarMode(e.target.value as any)}>
+                      <option value="clustered">Clustered</option>
+                      <option value="stacked">Stacked</option>
+                      <option value="stacked100">100% Stacked</option>
+                      <option value="simple">Simple</option>
+                    </select>
+                  </div>
+                )}
+                <div className="form-group">
+                  <label>Summary Function</label>
+                  <select className="form-control" value={summaryFn} onChange={(e) => setSummaryFn(e.target.value as any)}>
+                    <option value="mean">Mean</option>
+                    <option value="median">Median</option>
+                    <option value="sum">Sum</option>
+                    <option value="count">Count</option>
+                  </select>
+                </div>
+              </div>
+            )}
+
+            {chartType === "heatmap" && (
+              <div className="form-group">
+                <label>Color Gradient</label>
+                <select className="form-control" value={heatmapGradient} onChange={(e) => setHeatmapGradient(e.target.value as any)}>
+                  <option value="viridis">Viridis</option>
+                  <option value="coolwarm">Coolwarm</option>
+                  <option value="accent">Theme Accent</option>
+                </select>
+              </div>
+            )}
+
+            {chartType === "pie" && (
+              <div className="gb-row-2">
+                <label className="gb-check-label">
+                  <input type="checkbox" checked={pieDonut} onChange={(e) => setPieDonut(e.target.checked)} />
+                  Donut Style
+                </label>
+                <label className="gb-check-label">
+                  <input type="checkbox" checked={pieGroupSmall} onChange={(e) => setPieGroupSmall(e.target.checked)} />
+                  Group &lt;2% Other
+                </label>
+              </div>
+            )}
+
+            {chartType === "area-graph" && (
+              <label className="gb-check-label">
+                <input type="checkbox" checked={areaStacked} onChange={(e) => setAreaStacked(e.target.checked)} />
+                Stacked Cumulative Areas
+              </label>
+            )}
+
+            {chartType === "parallel-coords" && (
+              <label className="gb-check-label">
+                <input type="checkbox" checked={parallelNormalize} onChange={(e) => setParallelNormalize(e.target.checked)} />
+                Normalize Axes [0–1]
+              </label>
+            )}
+
+            {chartType === "correlogram" && (
+              <label className="gb-check-label">
+                <input type="checkbox" checked={clusterCorrelogram} onChange={(e) => setClusterCorrelogram(e.target.checked)} />
+                Hierarchical Variable Ordering
+              </label>
+            )}
+          </div>
+
+          <div className="gb-preview">
+            <div className="gb-preview-header">
+              <span>Live Interactive Preview</span>
+              <span className="muted-sub">Use the chart gear icon to customize labels, bounds &amp; palette</span>
+            </div>
+            {apiError && <div className="error-banner">{apiError}</div>}
+            {!needsNoWorksheet && populatedCols.length === 0 ? (
+              <div className="empty-state">Load or paste data into the worksheet first.</div>
+            ) : (
+              <GraphBuilderChart spec={spec} />
+            )}
+          </div>
+        </div>
+
+        <div className="modal-footer">
+          <button type="button" className="btn" onClick={onClose}>Cancel</button>
+          <button
+            type="button"
+            className="btn btn-primary"
+            disabled={!needsNoWorksheet && populatedCols.length === 0}
+            onClick={() => {
+              onAddOutput(spec.title, spec);
+              onClose();
+            }}
+          >
+            Add to Session Output
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+};

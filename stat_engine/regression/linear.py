@@ -1,0 +1,478 @@
+"""OLS Simple and Multiple Linear Regression with Minitab Terms, Stepwise, Box-Cox, WLS, and Diagnostics."""
+
+from __future__ import annotations
+
+import itertools
+import math
+from typing import Any, Literal, Sequence
+
+import numpy as np
+from scipy import stats
+
+from stat_engine.core.validation import ValidationError, is_missing
+
+
+def _solve_wls_stats(
+    design: np.ndarray,
+    y: np.ndarray,
+    w_sqrt: np.ndarray,
+    fit_intercept: bool,
+) -> tuple[np.ndarray, np.ndarray, np.ndarray, float, np.ndarray, np.ndarray, np.ndarray]:
+    """Compute OLS/WLS beta, y_hat, residuals, sse, se_beta, xtx_inv, p_vals via column-scaled QR."""
+    n, p = design.shape
+    xw = design * w_sqrt[:, None]
+    yw = y * w_sqrt
+    # Scale columns by L2 norm first, so that the rank test is not fooled by predictors on very
+    # different scales (e.g. x and x^10), then test rank on the scaled matrix.
+    col_norms = np.linalg.norm(xw, axis=0)
+    if np.any(col_norms == 0.0):
+        raise ValidationError("A term is identically zero; remove it from the model.")
+    xw_scaled = xw / col_norms[None, :]
+    rank = int(np.linalg.matrix_rank(xw_scaled))
+    if rank < p:
+        raise ValidationError(
+            "The terms are too highly correlated to estimate separately (exact or near-exact collinearity). "
+            "Remove a term, or center/scale the predictors (for polynomials, use coded or centered x)."
+        )
+    q_mat, r_mat = np.linalg.qr(xw_scaled, mode="reduced")
+    if float(np.linalg.cond(xw_scaled)) > 1e14:
+        raise ValidationError(
+            "Severe ill-conditioning / near-collinearity detected (condition number > 1e14); "
+            "model cannot be reliably estimated without centering/orthogonal polynomials."
+        )
+    if float(np.min(np.abs(np.diag(r_mat)))) < 1e-12:
+        raise ValidationError("Design matrix is nearly singular (extreme multicollinearity among terms).")
+
+    beta_scaled = np.linalg.solve(r_mat, q_mat.T @ yw)
+    # One step of iterative refinement on the residual recovers digits lost to ill-conditioning
+    beta_scaled = beta_scaled + np.linalg.solve(r_mat, q_mat.T @ (yw - xw_scaled @ beta_scaled))
+    beta = beta_scaled / col_norms
+    r_inv = np.linalg.solve(r_mat, np.eye(p, dtype=np.float64))
+    inv_scaled = r_inv @ r_inv.T
+    xtx_inv = (inv_scaled / col_norms[:, None]) / col_norms[None, :]
+
+    y_hat = design @ beta
+    residuals = y - y_hat
+    weighted_res = residuals * w_sqrt
+    sse = float(np.sum(weighted_res**2))
+    df_err = max(1, n - p)
+    mse = sse / df_err
+    se_beta = np.sqrt(np.maximum(np.diag(xtx_inv) * mse, 0.0))
+    t_vals = np.where(se_beta > 0.0, beta / np.where(se_beta > 0.0, se_beta, 1.0), 0.0)
+    p_vals = 2.0 * stats.t.sf(np.abs(t_vals), df_err)
+    return beta, y_hat, residuals, sse, se_beta, xtx_inv, p_vals
+
+
+def _info_criterion(n: int, p: int, sse: float, kind: str) -> float:
+    sse_s = max(sse, 1e-18)
+    if kind == "bic":
+        return n * math.log(sse_s / n) + p * math.log(n)
+    # AICc (Minitab default information criterion)
+    aic = n * math.log(sse_s / n) + 2.0 * p
+    denom = max(1, n - p - 1)
+    return aic + (2.0 * p * (p + 1)) / denom
+
+
+def _run_stepwise(
+    candidate_cols: list[np.ndarray],
+    candidate_names: list[str],
+    candidate_parents: list[set[int]],
+    y: np.ndarray,
+    w_sqrt: np.ndarray,
+    fit_intercept: bool,
+    method: str,
+    alpha_enter: float,
+    alpha_remove: float,
+    criterion: str,
+    enforce_hierarchy: bool,
+) -> tuple[list[int], list[dict[str, Any]]]:
+    n = y.size
+    m = len(candidate_cols)
+    if m == 0:
+        return [], []
+    const_col = [np.ones(n, dtype=np.float64)] if fit_intercept else []
+    offset = 1 if fit_intercept else 0
+
+    def _fit_subset(idxs: list[int]) -> tuple[float, np.ndarray, float]:
+        cols = const_col + [candidate_cols[i] for i in idxs]
+        if not cols:
+            return float(np.sum((y * w_sqrt) ** 2)), np.array([]), float("inf")
+        mat = np.column_stack(cols)
+        _, _, _, sse, _, _, p_vals = _solve_wls_stats(mat, y, w_sqrt, fit_intercept)
+        ic = _info_criterion(n, mat.shape[1] + 1, sse, criterion)
+        return sse, p_vals[offset:], ic
+
+    active: list[int] = list(range(m)) if method == "backward" else []
+    history: list[dict[str, Any]] = []
+    max_steps = max(4, m * 3)
+
+    for step_idx in range(1, max_steps + 1):
+        changed = False
+        # Forward add check
+        if method in ("forward", "stepwise"):
+            avail = [
+                i for i in range(m)
+                if i not in active and (not enforce_hierarchy or candidate_parents[i].issubset(set(active)))
+            ]
+            best_i = None
+            best_metric = float("inf")
+            _, _, cur_ic = _fit_subset(active)
+            for i in avail:
+                try:
+                    _, p_sub, ic_cand = _fit_subset(active + [i])
+                except ValidationError:
+                    continue
+                p_new = float(p_sub[-1])
+                score = p_new if criterion == "pvalue" else ic_cand
+                if score < best_metric:
+                    best_metric = score
+                    best_i = i
+                    best_p = p_new
+                    best_ic = ic_cand
+            if best_i is not None:
+                accept = (best_p <= alpha_enter) if criterion == "pvalue" else (best_ic < cur_ic - 1e-6)
+                if accept:
+                    active.append(best_i)
+                    changed = True
+                    history.append({
+                        "step": step_idx,
+                        "action": "Add",
+                        "term": candidate_names[best_i],
+                        "p_value": best_p,
+                        "ic": best_ic,
+                    })
+
+        # Backward removal check
+        if method in ("backward", "stepwise") and active:
+            if not (method == "stepwise" and changed and criterion != "pvalue"):
+                try:
+                    _, p_cur, cur_ic = _fit_subset(active)
+                except ValidationError:
+                    p_cur = np.array([])
+                    cur_ic = float("inf")
+                worst_pos = None
+                worst_score = -float("inf")
+                worst_p = 0.0
+                best_drop_ic = cur_ic
+                for pos, idx in enumerate(active):
+                    if enforce_hierarchy and any(idx in candidate_parents[other] for other in active if other != idx):
+                        continue
+                    if criterion == "pvalue":
+                        pval = float(p_cur[pos])
+                        if pval > worst_score:
+                            worst_score = pval
+                            worst_pos = pos
+                            worst_p = pval
+                    else:
+                        rem = [active[j] for j in range(len(active)) if j != pos]
+                        try:
+                            _, _, ic_rem = _fit_subset(rem)
+                        except ValidationError:
+                            continue
+                        if cur_ic - ic_rem > worst_score:
+                            worst_score = cur_ic - ic_rem
+                            worst_pos = pos
+                            best_drop_ic = ic_rem
+                drop = False
+                if worst_pos is not None:
+                    drop = (worst_p > alpha_remove) if criterion == "pvalue" else (best_drop_ic < cur_ic - 1e-6)
+                if drop and worst_pos is not None:
+                    removed = active.pop(worst_pos)
+                    changed = True
+                    history.append({
+                        "step": step_idx,
+                        "action": "Remove",
+                        "term": candidate_names[removed],
+                        "p_value": worst_p if criterion == "pvalue" else None,
+                        "ic": best_drop_ic,
+                    })
+
+        if not changed:
+            break
+
+    if not active and m > 0:
+        # Keep strongest single main-effect term if empty under strict alpha
+        best_single = min(range(m), key=lambda i: float(_fit_subset([i])[1][0]))
+        active = [best_single]
+    return sorted(active), history
+
+
+def fit_linear_regression(
+    response: Sequence[Any],
+    predictors: Sequence[Sequence[Any]],
+    response_name: str = "Y",
+    predictor_names: Sequence[str] | None = None,
+    include_interactions: bool = False,
+    include_squares: bool = False,
+    enforce_hierarchy: bool = True,
+    stepwise_method: Literal["none", "stepwise", "forward", "backward"] = "none",
+    alpha_enter: float = 0.15,
+    alpha_remove: float = 0.15,
+    stepwise_criterion: Literal["pvalue", "aicc", "bic"] = "pvalue",
+    weights: Sequence[Any] | None = None,
+    confidence: float = 0.95,
+    fit_intercept: bool = True,
+    boxcox_mode: Literal["none", "optimal", "lambda_0", "lambda_0.5", "custom"] = "none",
+    boxcox_lambda: float | None = None,
+) -> dict[str, Any]:
+    """Fit OLS/WLS regression with Terms, Stepwise, Box-Cox, ANOVA, VIF, PRESS, and diagnostics."""
+    k = len(predictors)
+    if k == 0:
+        raise ValidationError("Select at least 1 predictor column.")
+    if predictor_names is None:
+        predictor_names = [f"X{i+1}" for i in range(k)]
+    if len(predictor_names) != k:
+        raise ValidationError("predictor_names length must match predictors.")
+
+    n_raw = len(response)
+    for name, col in zip(predictor_names, predictors):
+        if len(col) != n_raw:
+            raise ValidationError(f"Predictor '{name}' length ({len(col)}) != response length ({n_raw}).")
+    if weights is not None and len(weights) != n_raw:
+        raise ValidationError("Weights column length must match response length.")
+
+    # Listwise deletion on missing values; reject non-numeric values
+    y_list: list[float] = []
+    x_rows: list[list[float]] = []
+    w_list: list[float] = []
+    valid_row_indices: list[int] = []
+    n_missing = 0
+    for row_idx in range(n_raw):
+        ry = response[row_idx]
+        rxs = [col[row_idx] for col in predictors]
+        rw = weights[row_idx] if weights is not None else 1.0
+        if is_missing(ry) or any(is_missing(v) for v in rxs) or (weights is not None and is_missing(rw)):
+            n_missing += 1
+            continue
+        try:
+            yf = float(ry)
+            wf = float(rw) if weights is not None else 1.0
+        except (TypeError, ValueError) as exc:
+            raise ValidationError(f"Response '{response_name}' row {row_idx+1} is non-numeric ('{ry}').") from exc
+        if not math.isfinite(yf) or not math.isfinite(wf) or wf <= 0.0:
+            raise ValidationError(f"Response/Weight row {row_idx+1} must be finite (and weights > 0).")
+        row_nums: list[float] = []
+        for pname, rx in zip(predictor_names, rxs):
+            try:
+                xf = float(rx)
+            except (TypeError, ValueError) as exc:
+                raise ValidationError(f"Predictor '{pname}' row {row_idx+1} is non-numeric ('{rx}').") from exc
+            if not math.isfinite(xf):
+                raise ValidationError(f"Predictor '{pname}' row {row_idx+1} is not finite.")
+            row_nums.append(xf)
+        y_list.append(yf)
+        x_rows.append(row_nums)
+        w_list.append(wf)
+        valid_row_indices.append(row_idx)
+
+    y_raw_arr = np.asarray(y_list, dtype=np.float64)
+    x_base = np.asarray(x_rows, dtype=np.float64)
+    w_arr = np.asarray(w_list, dtype=np.float64)
+    w_sqrt = np.sqrt(w_arr)
+    n = int(y_raw_arr.size)
+
+    # Candidate model terms (linear + optional squares + optional 2-way interactions)
+    cand_cols: list[np.ndarray] = [x_base[:, j] for j in range(k)]
+    cand_names: list[str] = list(predictor_names)
+    cand_parents: list[set[int]] = [set() for _ in range(k)]
+
+    if include_squares:
+        for j in range(k):
+            cand_cols.append(x_base[:, j] ** 2)
+            cand_names.append(f"{predictor_names[j]}*{predictor_names[j]}")
+            cand_parents.append({j})
+
+    if include_interactions and k >= 2:
+        for i, j in itertools.combinations(range(k), 2):
+            cand_cols.append(x_base[:, i] * x_base[:, j])
+            cand_names.append(f"{predictor_names[i]}*{predictor_names[j]}")
+            cand_parents.append({i, j})
+
+    # Optional Box-Cox transformation on Y
+    y = y_raw_arr
+    boxcox_info: dict[str, Any] | None = None
+    if boxcox_mode != "none":
+        if np.any(y_raw_arr <= 0.0):
+            raise ValidationError("Box-Cox response transformation requires strictly positive response values (> 0).")
+        if boxcox_mode == "lambda_0":
+            lmbda = 0.0
+            y = np.log(y_raw_arr)
+        elif boxcox_mode == "lambda_0.5":
+            lmbda = 0.5
+            y = stats.boxcox(y_raw_arr, lmbda=0.5)
+        elif boxcox_mode == "custom" and boxcox_lambda is not None:
+            lmbda = float(boxcox_lambda)
+            y = stats.boxcox(y_raw_arr, lmbda=lmbda)
+        else:
+            # Estimate optimal Box-Cox lambda on Y using full design matrix residuals
+            full_mat = np.column_stack(([np.ones(n)] if fit_intercept else []) + cand_cols)
+            _, lmbda_raw = stats.boxcox(y_raw_arr)
+            # Refine via profile log-likelihood using geometric mean normalized Box-Cox over [-2, 2]
+            gm = float(np.exp(np.mean(np.log(y_raw_arr))))
+            best_ll = -float("inf")
+            best_l = float(lmbda_raw)
+            for l_try in np.linspace(-2.0, 2.0, 41):
+                l_val = float(round(l_try, 2))
+                yt = np.log(y_raw_arr) * gm if abs(l_val) < 1e-9 else ((y_raw_arr**l_val - 1.0) / (l_val * (gm ** (l_val - 1.0))))
+                try:
+                    b_try, _, _, _ = np.linalg.lstsq(full_mat * w_sqrt[:, None], yt * w_sqrt, rcond=None)
+                    res_try = (yt - full_mat @ b_try) * w_sqrt
+                    sse_t = max(1e-18, float(np.sum(res_try**2)))
+                    ll_t = -0.5 * n * math.log(sse_t / n)
+                    if ll_t > best_ll:
+                        best_ll = ll_t
+                        best_l = l_val
+                except Exception:
+                    continue
+            lmbda = best_l
+            y = np.log(y_raw_arr) if abs(lmbda) < 1e-9 else stats.boxcox(y_raw_arr, lmbda=lmbda)
+        boxcox_info = {"mode": boxcox_mode, "lambda": float(lmbda)}
+
+    # Optional Stepwise selection
+    stepwise_history: list[dict[str, Any]] = []
+    if stepwise_method != "none":
+        active_idxs, stepwise_history = _run_stepwise(
+            cand_cols,
+            cand_names,
+            cand_parents,
+            y,
+            w_sqrt,
+            fit_intercept,
+            stepwise_method,
+            alpha_enter,
+            alpha_remove,
+            stepwise_criterion,
+            enforce_hierarchy,
+        )
+    else:
+        active_idxs = list(range(len(cand_cols)))
+
+    active_names = [cand_names[i] for i in active_idxs]
+    x_mat = np.column_stack([cand_cols[i] for i in active_idxs])
+    k_act = x_mat.shape[1]
+    p = k_act + (1 if fit_intercept else 0)
+    if n <= p:
+        raise ValidationError(f"Need at least {p + 1} complete observations to fit {k_act} terms; got {n}.")
+
+    design = np.column_stack([np.ones(n, dtype=np.float64), x_mat]) if fit_intercept else x_mat
+    beta, y_hat, residuals, ss_error, se_beta, xtx_inv, p_vals = _solve_wls_stats(
+        design, y, w_sqrt, fit_intercept
+    )
+
+    # Total SS: corrected for the mean when the model has a constant; uncorrected (sum of y^2)
+    # for a model through the origin, as in Minitab and the NIST StRD certified values.
+    if weights is not None:
+        y_mean = float(np.sum(w_arr * y) / np.sum(w_arr))
+        y_ref = y_mean if fit_intercept else 0.0
+        ss_total = float(np.sum(w_arr * ((y - y_ref) ** 2)))
+    else:
+        y_mean = float(np.mean(y))
+        y_ref = y_mean if fit_intercept else 0.0
+        ss_total = float(np.sum((y - y_ref) ** 2))
+    ss_reg = max(0.0, ss_total - ss_error)
+
+    df_reg = k_act
+    df_err = n - p
+    df_tot = n - (1 if fit_intercept else 0)
+    ms_reg = ss_reg / max(1, df_reg)
+    ms_err = ss_error / df_err
+    s = math.sqrt(ms_err)
+
+    f_reg = (ms_reg / ms_err) if ms_err > 0.0 else None
+    p_reg = float(stats.f.sf(f_reg, df_reg, df_err)) if f_reg is not None else None
+
+    r_sq = (ss_reg / ss_total) * 100.0 if ss_total > 0.0 else 0.0
+    r_sq_adj = (1.0 - (ms_err / (ss_total / max(1, df_tot)))) * 100.0 if ss_total > 0.0 else 0.0
+
+    # Leverage h_ii, PRESS, Cook's Distance
+    xw = design * w_sqrt[:, None]
+    leverage = np.einsum("ij,jk,ik->i", xw, xtx_inv, xw)
+    press_terms = np.where(leverage < 1.0 - 1e-12, (residuals * w_sqrt) / (1.0 - leverage), residuals * w_sqrt)
+    press = float(np.sum(press_terms**2))
+    r_sq_pred = max(0.0, (1.0 - press / ss_total) * 100.0) if ss_total > 0.0 else 0.0
+
+    # VIFs
+    vifs: list[float | None] = ([None] if fit_intercept else [])
+    if k_act == 1:
+        vifs.append(1.0)
+    else:
+        for j in range(k_act):
+            target_col = x_mat[:, j]
+            other_cols = np.delete(x_mat, j, axis=1)
+            sub_design = np.column_stack([np.ones(n), other_cols]) if fit_intercept else other_cols
+            sub_beta, _, _, _ = np.linalg.lstsq(sub_design, target_col, rcond=None)
+            sub_res = target_col - sub_design @ sub_beta
+            sub_tot = float(np.sum((target_col - np.mean(target_col)) ** 2)) if fit_intercept else float(np.sum(target_col**2))
+            sub_r2 = 1.0 - (float(np.sum(sub_res**2)) / sub_tot) if sub_tot > 0 else 1.0
+            vif: float | None = (1.0 / (1.0 - sub_r2)) if sub_r2 < 1.0 - 1e-12 else None
+            vifs.append(vif)
+
+    term_names = (["Constant"] if fit_intercept else []) + active_names
+    t_crit = float(stats.t.ppf(1.0 - (1.0 - confidence) / 2.0, df_err))
+    coef_table = []
+    for idx, term in enumerate(term_names):
+        b = float(beta[idx])
+        se = float(se_beta[idx])
+        t_val = (b / se) if se > 0.0 else None
+        p_val = float(p_vals[idx]) if t_val is not None else None
+        coef_table.append({
+            "term": term,
+            "coef": b,
+            "se_coef": se,
+            "ci_low": b - t_crit * se,
+            "ci_high": b + t_crit * se,
+            "t_value": t_val,
+            "p_value": p_val,
+            "vif": vifs[idx],
+        })
+
+    # Standardized residuals & Cook's distance
+    denom = s * np.sqrt(np.maximum(1.0 - leverage, 1e-12))
+    std_residuals = (residuals * w_sqrt) / denom
+    cook_d = (std_residuals**2 / p) * (leverage / np.maximum(1.0 - leverage, 1e-12))
+
+    # Row-aligned storage vectors (matching n_raw length so worksheet storage aligns cleanly!)
+    def _align(vec: np.ndarray) -> list[float | None]:
+        out: list[float | None] = [None] * n_raw
+        for pos, r_i in enumerate(valid_row_indices):
+            out[r_i] = float(vec[pos])
+        return out
+
+    return {
+        "response": response_name,
+        "predictors": active_names,
+        "n": n,
+        "n_missing": n_missing,
+        "confidence": confidence,
+        "weighted": weights is not None,
+        "fit_intercept": fit_intercept,
+        "boxcox_info": boxcox_info,
+        "stepwise_method": stepwise_method,
+        "stepwise_history": stepwise_history,
+        "model_summary": {
+            "s": s,
+            "r_sq": r_sq,
+            "r_sq_adj": r_sq_adj,
+            "r_sq_pred": r_sq_pred,
+        },
+        "coefficients": coef_table,
+        "anova_table": [
+            {"source": "Regression", "df": df_reg, "ss": ss_reg, "ms": ms_reg, "f_value": f_reg, "p_value": p_reg},
+            {"source": "Error", "df": df_err, "ss": ss_error, "ms": ms_err, "f_value": None, "p_value": None},
+            {"source": "Total", "df": df_tot, "ss": ss_total, "ms": None, "f_value": None, "p_value": None},
+        ],
+        "diagnostics": {
+            "fitted": y_hat.tolist(),
+            "residuals": residuals.tolist(),
+            "std_residuals": std_residuals.tolist(),
+            "leverage": leverage.tolist(),
+            "cook_distance": cook_d.tolist(),
+            "observed_y": y.tolist(),
+            "x_first": x_mat[:, 0].tolist() if k_act == 1 else None,
+            "raw_fitted": _align(y_hat),
+            "raw_residuals": _align(residuals),
+            "raw_std_residuals": _align(std_residuals),
+            "raw_leverage": _align(leverage),
+            "raw_cook_distance": _align(cook_d),
+        },
+    }

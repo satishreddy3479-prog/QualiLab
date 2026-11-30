@@ -1,0 +1,2173 @@
+import React, { useEffect, useMemo, useRef, useState } from "react";
+import {
+  Activity,
+  ArrowRight,
+  BarChart2,
+  BookOpen,
+  CheckCircle2,
+  Database,
+  FileSpreadsheet,
+  FileText,
+  FlaskConical,
+  FolderOpen,
+  Lock,
+  Maximize2,
+  Minimize2,
+  Monitor,
+  Moon,
+  Palette,
+  PanelLeft,
+  Pin,
+  Save,
+  Search,
+  ShieldCheck,
+  Sparkles,
+  Sun,
+  Target,
+  TrendingUp,
+  Unlock,
+} from "lucide-react";
+import { useValidationStatus } from "./utils/chartVerification";
+import { AnalysisDialog } from "./components/AnalysisDialog";
+import { CommandPalette, PaletteAction } from "./components/CommandPalette";
+import { ExportDialog } from "./components/ExportDialog";
+import { GraphBuilderDialog, GRAPH_MENU_GROUPS } from "./components/GraphBuilderDialog";
+import type { GraphBuilderType } from "./components/GraphBuilderChart";
+import { ImportPreviewDialog } from "./components/ImportPreviewDialog";
+import { OutputCard } from "./components/OutputCard";
+import { WorksheetGrid } from "./components/WorksheetGrid";
+import { WorksheetToolDialog } from "./components/WorksheetToolDialog";
+import {
+  AnalysisToolId,
+  OutputItem,
+  StudyLockMetadata,
+  Worksheet,
+  WorksheetColumn,
+  WorksheetToolId,
+} from "./types/minitab";
+import { ImportedColSpec } from "./utils/api";
+import { buildRawAuditSnapshot, downloadBackendFile, downloadBlob } from "./utils/exportReport";
+import { StoredColumnEntry, applyStoredColumnsToWorksheet } from "./utils/worksheetStorage";
+import { CategoryMiniIcon, ToolMiniIcon } from "./components/MenuIcons";
+
+type ThemeMode = "light" | "dark" | "system";
+type AccentPreset = "indigo" | "emerald" | "cyan" | "coral";
+
+const ACCENT_PRESETS: { id: AccentPreset; label: string; lightHex: string; darkHex: string }[] = [
+  { id: "indigo", label: "Royal Indigo", lightHex: "#4F46E5", darkHex: "#818CF8" },
+  { id: "emerald", label: "Emerald Lab", lightHex: "#059669", darkHex: "#34D399" },
+  { id: "cyan", label: "Ocean Cyan", lightHex: "#0284C7", darkHex: "#38BDF8" },
+  { id: "coral", label: "Sunset Coral", lightHex: "#E11D48", darkHex: "#FB7185" },
+];
+
+function createEmptyWorksheet(index: number): Worksheet {
+  const columns: WorksheetColumn[] = Array.from({ length: 12 }).map((_, i) => ({
+    id: `C${i + 1}`,
+    name: "",
+    type: "numeric",
+    values: Array(25).fill(""),
+  }));
+  return {
+    id: `ws-${Date.now()}-${index}`,
+    name: `Worksheet ${index}`,
+    columns,
+  };
+}
+
+type StatMenuItem =
+  | { label: string; kind: "tool"; id: AnalysisToolId }
+  | { label: string; kind: "ws"; id: WorksheetToolId }
+  | { kind: "divider" };
+
+const STAT_CATEGORIES: { name: string; items: StatMenuItem[] }[] = [
+  {
+    name: "Basic Statistics",
+    items: [
+      { label: "Display Descriptive Statistics...", kind: "tool", id: "descriptive" },
+      { label: "Graphical Summary...", kind: "tool", id: "graphical-summary" },
+      { kind: "divider" },
+      { label: "1-Sample Z...", kind: "tool", id: "one-sample-z" },
+      { label: "1-Sample t...", kind: "tool", id: "one-sample-t" },
+      { label: "2-Sample t...", kind: "tool", id: "two-sample-t" },
+      { label: "Paired t...", kind: "tool", id: "paired-t" },
+      { label: "1-Proportion...", kind: "tool", id: "one-proportion" },
+      { label: "2-Proportions...", kind: "tool", id: "two-proportion" },
+      { label: "1-Sample Poisson Rate...", kind: "tool", id: "poisson-rate-1sample" },
+      { label: "2-Sample Poisson Rate...", kind: "tool", id: "poisson-rate-2sample" },
+      { label: "1 Variance...", kind: "tool", id: "variance-1sample" },
+      { label: "2 Variances...", kind: "tool", id: "variance-2sample" },
+      { kind: "divider" },
+      { label: "Correlation...", kind: "tool", id: "correlation" },
+      { label: "Normality Test (Probability Plot)...", kind: "tool", id: "probability-plot" },
+      { label: "Outlier Test (Grubbs')...", kind: "tool", id: "grubbs-outlier" },
+      { label: "Goodness-of-Fit Test for Poisson...", kind: "tool", id: "poisson-gof" },
+    ],
+  },
+  {
+    name: "Regression",
+    items: [
+      { label: "Fitted Line Plot...", kind: "tool", id: "fitted-line" },
+      { label: "Regression (Fit OLS Model / VIF)...", kind: "tool", id: "regression" },
+      { label: "Orthogonal Regression (Deming / TLS)...", kind: "tool", id: "orthogonal-regression" },
+      { label: "Partial Least Squares (PLS)...", kind: "tool", id: "pls-regression" },
+      { kind: "divider" },
+      { label: "Binary Logistic Regression...", kind: "tool", id: "binary-logistic" },
+      { label: "Ordinal Logistic Regression...", kind: "tool", id: "ordinal-logistic" },
+      { label: "Nominal Logistic Regression...", kind: "tool", id: "nominal-logistic" },
+      { label: "Poisson Regression...", kind: "tool", id: "poisson-regression" },
+    ],
+  },
+  {
+    name: "ANOVA",
+    items: [
+      { label: "One-Way ANOVA (Tukey)...", kind: "tool", id: "one-way-anova" },
+      { label: "Two-Way ANOVA (Balanced)...", kind: "tool", id: "two-way-anova" },
+      { label: "General Linear Model (GLM Type III)...", kind: "tool", id: "glm" },
+      { label: "Fully Nested ANOVA...", kind: "tool", id: "nested-anova" },
+      { label: "General MANOVA (Wilks / Pillai)...", kind: "tool", id: "manova" },
+      { label: "Test for Equal Variances...", kind: "tool", id: "equal-variances" },
+    ],
+  },
+  {
+    name: "DOE",
+    items: [
+      { label: "Create 2-Level Factorial / Fractional Design...", kind: "ws", id: "doe-create-factorial" },
+      { label: "Create Response Surface Design (CCD/BB)...", kind: "ws", id: "doe-create-rsm" },
+      { label: "Analyze Factorial / RSM & Optimizer...", kind: "tool", id: "doe-analyze" },
+      { kind: "divider" },
+      { label: "Create Taguchi Orthogonal Array...", kind: "ws", id: "doe-create-taguchi" },
+      { label: "Analyze Taguchi Design (S/N Ratio)...", kind: "tool", id: "taguchi-analyze" },
+      { kind: "divider" },
+      { label: "Create Mixture Design (Simplex)...", kind: "ws", id: "doe-create-mixture" },
+      { label: "Analyze Mixture Design (Scheffé)...", kind: "tool", id: "doe-analyze-mixture" },
+      { label: "Create Constrained D-Optimal Design...", kind: "ws", id: "doe-create-optimal" },
+    ],
+  },
+  {
+    name: "Control Charts",
+    items: [
+      { label: "Xbar-R Chart...", kind: "tool", id: "xbar-r-chart" },
+      { label: "Xbar-S Chart...", kind: "tool", id: "xbar-s-chart" },
+      { label: "I-MR Chart...", kind: "tool", id: "imr-chart" },
+      { kind: "divider" },
+      { label: "P Chart...", kind: "tool", id: "p-chart" },
+      { label: "NP Chart...", kind: "tool", id: "np-chart" },
+      { label: "C Chart...", kind: "tool", id: "c-chart" },
+      { label: "U Chart...", kind: "tool", id: "u-chart" },
+      { label: "Laney P' / U' Chart...", kind: "tool", id: "laney-attribute" },
+      { kind: "divider" },
+      { label: "EWMA Chart...", kind: "tool", id: "ewma-chart" },
+      { label: "CUSUM Chart...", kind: "tool", id: "cusum-chart" },
+      { label: "Rare Event Chart (G / T)...", kind: "tool", id: "rare-event-chart" },
+      { kind: "divider" },
+      { label: "Hotelling T² Multivariate Chart...", kind: "tool", id: "hotelling-t2" },
+    ],
+  },
+  {
+    name: "Quality Tools",
+    items: [
+      { label: "Run Chart...", kind: "tool", id: "run-chart" },
+      { label: "Pareto Chart...", kind: "tool", id: "pareto-chart" },
+      { label: "Individual Distribution Identification...", kind: "tool", id: "identify-dist" },
+      { kind: "divider" },
+      { label: "Capability Analysis (Normal)...", kind: "tool", id: "capability-normal" },
+      { label: "Capability Analysis (Nonnormal)...", kind: "tool", id: "capability-nonnormal" },
+      { label: "Capability Sixpack (Normal)...", kind: "tool", id: "capability-sixpack" },
+      { label: "Tolerance Intervals (Normal/Nonnormal)...", kind: "tool", id: "tolerance-interval" },
+      { kind: "divider" },
+      { label: "Type 1 Gage Study...", kind: "tool", id: "type1-gage" },
+      { label: "Gage Linearity and Bias Study...", kind: "tool", id: "gage-linearity-bias" },
+      { label: "Gage R&R Study (Crossed ANOVA)...", kind: "tool", id: "gage-rr" },
+      { label: "Gage R&R Study (Nested ANOVA)...", kind: "tool", id: "gage-rr-nested" },
+      { label: "Attribute Agreement Analysis...", kind: "tool", id: "attribute-agreement" },
+      { label: "Acceptance Sampling by Attributes...", kind: "tool", id: "acceptance-sampling" },
+    ],
+  },
+  {
+    name: "Reliability/Survival",
+    items: [
+      { label: "Distribution Analysis (Weibull Right-Censored)...", kind: "tool", id: "rel-weibull" },
+      { label: "Warranty Analysis...", kind: "tool", id: "rel-warranty" },
+      { kind: "divider" },
+      { label: "Accelerated Life Testing...", kind: "tool", id: "rel-alt" },
+      { label: "Regression with Life Data...", kind: "tool", id: "rel-life-regression" },
+      { label: "Cox Regression...", kind: "tool", id: "rel-cox" },
+      { label: "Probit Analysis...", kind: "tool", id: "rel-probit" },
+    ],
+  },
+  {
+    name: "Multivariate",
+    items: [
+      { label: "Principal Components...", kind: "tool", id: "mv-pca" },
+      { label: "Factor Analysis (PC / ML)...", kind: "tool", id: "mv-factor" },
+      { label: "Cluster Variables (Hierarchical)...", kind: "tool", id: "mv-var-cluster" },
+      { label: "Cluster K-Means...", kind: "tool", id: "mv-kmeans" },
+      { label: "Discriminant Analysis (LDA / QDA)...", kind: "tool", id: "mv-discriminant" },
+      { label: "Simple Correspondence Analysis...", kind: "tool", id: "mv-correspondence" },
+    ],
+  },
+  {
+    name: "Time Series",
+    items: [
+      { label: "Trend Analysis...", kind: "tool", id: "ts-trend" },
+      { label: "Decomposition...", kind: "tool", id: "ts-decomposition" },
+      { label: "Moving Average...", kind: "tool", id: "ts-moving-avg" },
+      { label: "Single Exp Smoothing...", kind: "tool", id: "ts-single-exp" },
+      { label: "Double Exp Smoothing...", kind: "tool", id: "ts-double-exp" },
+      { label: "Winters' Method...", kind: "tool", id: "ts-winters" },
+      { kind: "divider" },
+      { label: "Autocorrelation & Partial Autocorrelation...", kind: "tool", id: "ts-acf-pacf" },
+      { label: "Cross Correlation (CCF)...", kind: "tool", id: "ts-ccf" },
+      { label: "Augmented Dickey-Fuller Test...", kind: "tool", id: "ts-adf" },
+      { label: "ARIMA / SARIMA...", kind: "tool", id: "ts-arima" },
+    ],
+  },
+  {
+    name: "Tables",
+    items: [
+      { label: "Tally Individual Variables...", kind: "tool", id: "tally" },
+      { label: "Chi-Square Test for Association...", kind: "tool", id: "chi-square" },
+      { label: "Chi-Square Goodness-of-Fit (One Variable)...", kind: "tool", id: "chi-square-gof" },
+    ],
+  },
+  {
+    name: "Nonparametrics",
+    items: [
+      { label: "1-Sample Sign...", kind: "tool", id: "sign-test" },
+      { label: "1-Sample Wilcoxon...", kind: "tool", id: "wilcoxon" },
+      { label: "Mann-Whitney...", kind: "tool", id: "mann-whitney" },
+      { label: "Kruskal-Wallis...", kind: "tool", id: "kruskal-wallis" },
+      { label: "Mood's Median Test...", kind: "tool", id: "moods-median" },
+      { label: "Friedman...", kind: "tool", id: "friedman" },
+      { label: "Runs Test...", kind: "tool", id: "runs-test" },
+    ],
+  },
+  {
+    name: "Equivalence Tests",
+    items: [
+      { label: "1-Sample...", kind: "tool", id: "equiv-1sample" },
+      { label: "2-Sample...", kind: "tool", id: "equiv-2sample" },
+      { label: "Paired...", kind: "tool", id: "equiv-paired" },
+      { label: "2x2 Crossover Design...", kind: "tool", id: "equiv-crossover-2x2" },
+    ],
+  },
+  {
+    name: "Power and Sample Size",
+    items: [
+      { label: "Sample Size for Estimation...", kind: "tool", id: "power-estimation" },
+      { label: "Power & Sample Size (Z, t, Prop, ANOVA)...", kind: "tool", id: "power-calculate" },
+    ],
+  },
+];
+
+type MenuKey = "File" | "Data" | "Calc" | "Stat" | "Graph" | "View" | "Help" | null;
+
+export const App: React.FC = () => {
+  const [worksheets, setWorksheets] = useState<Worksheet[]>(() => [createEmptyWorksheet(1)]);
+  const [activeWsId, setActiveWsId] = useState<string>("");
+  const [outputs, setOutputs] = useState<OutputItem[]>([]);
+  const [activeOutputId, setActiveOutputId] = useState<string | null>(null);
+  const [openMenu, setOpenMenu] = useState<MenuKey>(null);
+  const [statSubmenu, setStatSubmenu] = useState<string | null>("Basic Statistics");
+  const [activeTool, setActiveTool] = useState<AnalysisToolId | null>(null);
+  const [activeWsTool, setActiveWsTool] = useState<WorksheetToolId | null>(null);
+  const [showExportDialog, setShowExportDialog] = useState<boolean>(false);
+  const [showGraphBuilder, setShowGraphBuilder] = useState<boolean>(false);
+  const [graphInitialType, setGraphInitialType] = useState<GraphBuilderType | null>(null);
+  const [showCommandPalette, setShowCommandPalette] = useState<boolean>(false);
+  const [pendingImportFile, setPendingImportFile] = useState<File | null>(null);
+  const [wsHistory, setWsHistory] = useState<
+    Record<string, { past: Worksheet[]; future: Worksheet[] }>
+  >({});
+  const [showClosePrompt, setShowClosePrompt] = useState<boolean>(false);
+  const [pinnedIds, setPinnedIds] = useState<string[]>([]);
+  const [reportMeta, setReportMeta] = useState<{
+    reportTitle: string;
+    author: string;
+    projectNotes: string;
+  }>({
+    reportTitle: "Quality & Statistical Process Analysis Report",
+    author: "",
+    projectNotes: "",
+  });
+  const [isDirty, setIsDirty] = useState<boolean>(false);
+  const [showNavigator, setShowNavigator] = useState<boolean>(true);
+  const [navWidth, setNavWidth] = useState<number>(240);
+  const [outputPct, setOutputPct] = useState<number>(56);
+  const [themeMode, setThemeMode] = useState<ThemeMode>(() => {
+    const saved = localStorage.getItem("qualilab-theme-mode") ?? localStorage.getItem("qualilab-theme");
+    return saved === "dark" || saved === "system" ? saved : "light";
+  });
+  const [accentPreset, setAccentPreset] = useState<AccentPreset>(() => {
+    const saved = localStorage.getItem("qualilab-accent");
+    return saved === "emerald" || saved === "cyan" || saved === "coral" ? saved : "indigo";
+  });
+  const [systemDark, setSystemDark] = useState<boolean>(() =>
+    typeof window !== "undefined" && window.matchMedia?.("(prefers-color-scheme: dark)").matches
+  );
+  const [showThemePicker, setShowThemePicker] = useState<boolean>(false);
+  const [statusMsg, setStatusMsg] = useState<string>(
+    "Ready — Enter, paste, or import CSV/Excel data."
+  );
+  const [deletedWsUndo, setDeletedWsUndo] = useState<{ ws: Worksheet; idx: number } | null>(null);
+  const [engineReady, setEngineReady] = useState<boolean>(true);
+  const [showEngineCert, setShowEngineCert] = useState<boolean>(false);
+  const [validationExporting, setValidationExporting] = useState<boolean>(false);
+  const [studyLock, setStudyLock] = useState<StudyLockMetadata>({
+    locked: false,
+    analystName: "",
+    partNumber: "",
+    lockedAtUtc: "",
+  });
+  const [showStudyLockModal, setShowStudyLockModal] = useState<boolean>(false);
+  const [lockAnalystDraft, setLockAnalystDraft] = useState<string>("");
+  const [lockPartDraft, setLockPartDraft] = useState<string>("");
+  const validationStatus = useValidationStatus();
+
+  const guardStudyLock = (actionDesc = "modify this study"): boolean => {
+    if (!studyLock.locked) return false;
+    setStatusMsg(
+      `Study is locked (Read-Only) for ${studyLock.partNumber || "sign-off"}. Unlock via File > Finalize / Lock Study to ${actionDesc}.`
+    );
+    return true;
+  };
+
+  const openStudyLockDialog = () => {
+    setOpenMenu(null);
+    setLockAnalystDraft(studyLock.analystName || reportMeta.author || "");
+    setLockPartDraft(studyLock.partNumber || "");
+    setShowStudyLockModal(true);
+  };
+
+  const handleExportValidationPackage = async (format: "pdf" | "json") => {
+    setOpenMenu(null);
+    setValidationExporting(true);
+    setStatusMsg(`Generating IATF/QMS Validation Certificate (${format.toUpperCase()})...`);
+    try {
+      const res = await downloadBackendFile(
+        "/api/export/validation-package",
+        { format },
+        `qualilab-iatf-validation-certificate.${format}`
+      );
+      setStatusMsg(
+        res.saved
+          ? `Saved IATF/QMS Validation Package to ${res.path}`
+          : "Validation Package export cancelled."
+      );
+    } catch (err) {
+      setStatusMsg(err instanceof Error ? err.message : "Failed to export Validation Package.");
+    } finally {
+      setValidationExporting(false);
+    }
+  };
+
+  useEffect(() => {
+    let active = true;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const poll = async () => {
+      try {
+        const res = await fetch("/api/health");
+        const data = await res.json().catch(() => ({}));
+        if (!active) return;
+        if (data?.status === "ok") {
+          setEngineReady(true);
+        } else {
+          setEngineReady(false);
+          timer = setTimeout(poll, 220);
+        }
+      } catch {
+        if (!active) return;
+        setEngineReady(false);
+        timer = setTimeout(poll, 250);
+      }
+    };
+    void poll();
+    return () => {
+      active = false;
+      if (timer) clearTimeout(timer);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!window.matchMedia) return;
+    const mq = window.matchMedia("(prefers-color-scheme: dark)");
+    const listener = (e: MediaQueryListEvent) => setSystemDark(e.matches);
+    mq.addEventListener("change", listener);
+    return () => mq.removeEventListener("change", listener);
+  }, []);
+
+  const theme: "light" | "dark" =
+    themeMode === "system" ? (systemDark ? "dark" : "light") : themeMode;
+
+  useEffect(() => {
+    document.documentElement.setAttribute("data-theme", theme);
+    document.documentElement.setAttribute("data-accent", accentPreset);
+    localStorage.setItem("qualilab-theme-mode", themeMode);
+    localStorage.setItem("qualilab-theme", theme);
+    localStorage.setItem("qualilab-accent", accentPreset);
+  }, [theme, themeMode, accentPreset]);
+
+  const rightStackRef = useRef<HTMLDivElement | null>(null);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const projectInputRef = useRef<HTMLInputElement | null>(null);
+
+  const activeWs = worksheets.find((w) => w.id === activeWsId) ?? worksheets[0];
+
+  useEffect(() => {
+    if (!activeWsId && worksheets.length > 0) {
+      setActiveWsId(worksheets[0].id);
+    }
+  }, [activeWsId, worksheets]);
+
+  useEffect(() => {
+    const close = () => {
+      setOpenMenu(null);
+      setShowThemePicker(false);
+    };
+    window.addEventListener("click", close);
+    return () => window.removeEventListener("click", close);
+  }, []);
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        setOpenMenu(null);
+        setShowCommandPalette((cur) => !cur);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, []);
+
+  useEffect(() => {
+    window.pywebview?.api?.set_dirty?.(isDirty);
+    const onBeforeUnload = (e: BeforeUnloadEvent) => {
+      if (isDirty && !window.pywebview) {
+        e.preventDefault();
+        e.returnValue = "";
+      }
+    };
+    window.addEventListener("beforeunload", onBeforeUnload);
+    return () => window.removeEventListener("beforeunload", onBeforeUnload);
+  }, [isDirty]);
+
+  useEffect(() => {
+    window.__qualilabOnCloseRequest = () => {
+      setShowClosePrompt(true);
+    };
+    return () => {
+      delete window.__qualilabOnCloseRequest;
+    };
+  }, []);
+
+  const handleUpdateWorksheet = (updated: Worksheet, recordHistory = true) => {
+    if (guardStudyLock("edit worksheet data")) return;
+    setWorksheets((prev) => {
+      const current = prev.find((w) => w.id === updated.id);
+      if (recordHistory && current) {
+        setWsHistory((hPrev) => {
+          const entry = hPrev[updated.id] ?? { past: [], future: [] };
+          const nextPast = [...entry.past, current].slice(-40);
+          return { ...hPrev, [updated.id]: { past: nextPast, future: [] } };
+        });
+      }
+      return prev.map((w) => (w.id === updated.id ? updated : w));
+    });
+    setIsDirty(true);
+  };
+
+  const handleUndoWs = () => {
+    if (guardStudyLock("undo worksheet edits")) return;
+    const entry = wsHistory[activeWs.id];
+    if (!entry || entry.past.length === 0) return;
+    const prevSnapshot = entry.past[entry.past.length - 1];
+    const nextPast = entry.past.slice(0, -1);
+    setWsHistory((hPrev) => ({
+      ...hPrev,
+      [activeWs.id]: { past: nextPast, future: [activeWs, ...entry.future].slice(0, 40) },
+    }));
+    setWorksheets((prev) => prev.map((w) => (w.id === activeWs.id ? prevSnapshot : w)));
+    setStatusMsg(`Undid change on ${activeWs.name}.`);
+  };
+
+  const handleRedoWs = () => {
+    if (guardStudyLock("redo worksheet edits")) return;
+    const entry = wsHistory[activeWs.id];
+    if (!entry || entry.future.length === 0) return;
+    const nextSnapshot = entry.future[0];
+    const nextFuture = entry.future.slice(1);
+    setWsHistory((hPrev) => ({
+      ...hPrev,
+      [activeWs.id]: { past: [...entry.past, activeWs].slice(-40), future: nextFuture },
+    }));
+    setWorksheets((prev) => prev.map((w) => (w.id === activeWs.id ? nextSnapshot : w)));
+    setStatusMsg(`Redid change on ${activeWs.name}.`);
+  };
+
+  const handleAddWorksheet = () => {
+    if (guardStudyLock("add worksheets")) return;
+    const used = new Set(worksheets.map((w) => w.name.trim()));
+    let num = 1;
+    while (used.has(`Worksheet ${num}`)) num += 1;
+    const ws = createEmptyWorksheet(num);
+    setWorksheets((prev) => [...prev, ws]);
+    setActiveWsId(ws.id);
+    setIsDirty(true);
+    setStatusMsg(`Added ${ws.name}.`);
+  };
+
+  const handleRenameWorksheet = (id: string, name: string) => {
+    if (guardStudyLock("rename worksheets")) return;
+    const trimmed = name.trim();
+    if (!trimmed) return;
+    setWorksheets((prev) => prev.map((w) => (w.id === id ? { ...w, name: trimmed } : w)));
+    setIsDirty(true);
+    setStatusMsg(`Renamed worksheet to "${trimmed}".`);
+  };
+
+  const handleDuplicateWorksheet = (id: string) => {
+    if (guardStudyLock("duplicate worksheets")) return;
+    const idx = worksheets.findIndex((w) => w.id === id);
+    if (idx < 0) return;
+    const src = worksheets[idx];
+    const used = new Set(worksheets.map((w) => w.name.trim()));
+    let copyName = `${src.name} (Copy)`;
+    let cNum = 2;
+    while (used.has(copyName)) {
+      copyName = `${src.name} (Copy ${cNum})`;
+      cNum += 1;
+    }
+    const dup: Worksheet = {
+      ...src,
+      id: `ws-${Date.now()}-${Math.random().toString(16).slice(2, 6)}`,
+      name: copyName,
+      columns: src.columns.map((c) => ({ ...c, values: [...c.values] })),
+      colWidths: src.colWidths ? { ...src.colWidths } : undefined,
+      colDecimals: src.colDecimals ? { ...src.colDecimals } : undefined,
+    };
+    setWorksheets((prev) => {
+      const next = [...prev];
+      next.splice(idx + 1, 0, dup);
+      return next;
+    });
+    setActiveWsId(dup.id);
+    setIsDirty(true);
+    setStatusMsg(`Duplicated "${src.name}" as "${copyName}".`);
+  };
+
+  const handleMoveWorksheet = (id: string, direction: "left" | "right") => {
+    if (guardStudyLock("reorder worksheets")) return;
+    setWorksheets((prev) => {
+      const idx = prev.findIndex((w) => w.id === id);
+      if (idx < 0) return prev;
+      const targetIdx = direction === "left" ? idx - 1 : idx + 1;
+      if (targetIdx < 0 || targetIdx >= prev.length) return prev;
+      const next = [...prev];
+      const [item] = next.splice(idx, 1);
+      next.splice(targetIdx, 0, item);
+      return next;
+    });
+    setIsDirty(true);
+  };
+
+  const handleDeleteWorksheet = (id: string) => {
+    if (guardStudyLock("delete worksheets")) return;
+    if (worksheets.length <= 1) {
+      setStatusMsg("At least one worksheet must remain open — use Clear Active Worksheet instead.");
+      return;
+    }
+    const idx = worksheets.findIndex((w) => w.id === id);
+    if (idx < 0) return;
+    const target = worksheets[idx];
+    const remaining = worksheets.filter((w) => w.id !== id);
+    setWorksheets(remaining);
+    if (activeWs.id === id) {
+      const fallback = remaining[Math.min(idx, remaining.length - 1)];
+      setActiveWsId(fallback.id);
+    }
+    setWsHistory((prev) => {
+      if (!(id in prev)) return prev;
+      const copy = { ...prev };
+      delete copy[id];
+      return copy;
+    });
+    setDeletedWsUndo({ ws: target, idx });
+    setIsDirty(true);
+    setStatusMsg(`Deleted "${target.name}".`);
+  };
+
+  const handleUndoDeleteWorksheet = () => {
+    if (!deletedWsUndo) return;
+    const { ws, idx } = deletedWsUndo;
+    setWorksheets((prev) => {
+      const next = [...prev];
+      next.splice(Math.min(idx, next.length), 0, ws);
+      return next;
+    });
+    setActiveWsId(ws.id);
+    setDeletedWsUndo(null);
+    setIsDirty(true);
+    setStatusMsg(`Restored "${ws.name}".`);
+  };
+
+  const handleAddPopulatedWorksheet = (
+    name: string,
+    cols: { name: string; type: "numeric" | "text"; values: unknown[] }[]
+  ) => {
+    if (guardStudyLock("add datasets")) return;
+    const ws: Worksheet = {
+      id: `ws-${Date.now()}-${Math.random().toString(16).slice(2, 6)}`,
+      name,
+      columns: cols.map((c, idx) => ({
+        id: `C${idx + 1}`,
+        name: c.name,
+        type: c.type,
+        values: c.values.map((v) => String(v ?? "")),
+      })),
+    };
+    setWorksheets((prev) => [...prev, ws]);
+    setActiveWsId(ws.id);
+    setIsDirty(true);
+  };
+
+  const handleImportData = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    e.target.value = "";
+    if (guardStudyLock("import external data")) return;
+    setPendingImportFile(file);
+  };
+
+  const handleConfirmImportSheets = (sheets: { name: string; cols: ImportedColSpec[] }[]) => {
+    if (guardStudyLock("import external sheets")) return;
+    const created: Worksheet[] = sheets.map((s) => ({
+      id: `ws-${Date.now()}-${Math.random().toString(16).slice(2, 6)}`,
+      name: s.name,
+      columns: s.cols.map((c) => ({
+        id: c.id,
+        name: c.name,
+        type: c.type,
+        values: c.values.map((v) => String(v ?? "")),
+      })),
+    }));
+    if (created.length > 0) {
+      setWorksheets((prev) => [...prev, ...created]);
+      setActiveWsId(created[0].id);
+      setIsDirty(true);
+    }
+  };
+
+  const handleSaveProject = async (): Promise<boolean> => {
+    try {
+      const payload = {
+        version: 2,
+        worksheets,
+        activeWsId: activeWs.id,
+        outputs,
+        pinnedIds,
+        reportMeta,
+        studyLock,
+        themeMode,
+        accentPreset,
+      };
+      const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
+      const res = await downloadBlob(blob, "qualilab-project.qlab");
+      if (res.saved) {
+        setIsDirty(false);
+        setStatusMsg(`Saved portable project to ${res.path}`);
+        return true;
+      }
+      setStatusMsg("Project save cancelled.");
+      return false;
+    } catch (err) {
+      setStatusMsg(err instanceof Error ? err.message : "Failed to save project.");
+      return false;
+    }
+  };
+
+  const handleOpenProject = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    e.target.value = "";
+    try {
+      const text = await file.text();
+      const parsed = JSON.parse(text);
+      if (!Array.isArray(parsed.worksheets) || parsed.worksheets.length === 0) {
+        throw new Error("Invalid project file: missing worksheets.");
+      }
+      setWorksheets(parsed.worksheets);
+      const nextWsId =
+        typeof parsed.activeWsId === "string" &&
+        parsed.worksheets.some((w: Worksheet) => w.id === parsed.activeWsId)
+          ? parsed.activeWsId
+          : parsed.worksheets[0].id;
+      setActiveWsId(nextWsId);
+      setOutputs(Array.isArray(parsed.outputs) ? parsed.outputs : []);
+      setPinnedIds(Array.isArray(parsed.pinnedIds) ? parsed.pinnedIds : []);
+      if (parsed.reportMeta && typeof parsed.reportMeta === "object") {
+        setReportMeta({
+          reportTitle: String(parsed.reportMeta.reportTitle ?? "Quality & Statistical Process Analysis Report"),
+          author: String(parsed.reportMeta.author ?? ""),
+          projectNotes: String(parsed.reportMeta.projectNotes ?? ""),
+        });
+      }
+      if (parsed.studyLock && typeof parsed.studyLock === "object") {
+        setStudyLock({
+          locked: Boolean(parsed.studyLock.locked),
+          analystName: String(parsed.studyLock.analystName ?? ""),
+          partNumber: String(parsed.studyLock.partNumber ?? ""),
+          lockedAtUtc: String(parsed.studyLock.lockedAtUtc ?? ""),
+        });
+      } else {
+        setStudyLock({ locked: false, analystName: "", partNumber: "", lockedAtUtc: "" });
+      }
+      if (parsed.themeMode === "light" || parsed.themeMode === "dark" || parsed.themeMode === "system") {
+        setThemeMode(parsed.themeMode);
+      }
+      if (
+        parsed.accentPreset === "indigo" ||
+        parsed.accentPreset === "emerald" ||
+        parsed.accentPreset === "cyan" ||
+        parsed.accentPreset === "coral"
+      ) {
+        setAccentPreset(parsed.accentPreset);
+      }
+      setIsDirty(false);
+      setStatusMsg(
+        parsed.studyLock?.locked
+          ? `Opened finalized (Read-Only) project ${file.name} — locked by ${parsed.studyLock.analystName || "Analyst"}.`
+          : `Opened project ${file.name}.`
+      );
+    } catch (err) {
+      setStatusMsg(err instanceof Error ? err.message : "Failed to open project.");
+    }
+  };
+
+  const handleStoreColumns = (entries: StoredColumnEntry[]) => {
+    if (guardStudyLock("store calculated columns")) return;
+    const { nextWorksheet, storedNames } = applyStoredColumnsToWorksheet(activeWs, entries);
+    if (storedNames.length > 0) {
+      handleUpdateWorksheet(nextWorksheet);
+      setStatusMsg(`Stored ${storedNames.length} column(s): ${storedNames.join(", ")}`);
+    }
+  };
+
+  const handleResult = (
+    title: string,
+    toolId: AnalysisToolId,
+    payload: Record<string, unknown>
+  ) => {
+    const rawAudit = buildRawAuditSnapshot(activeWs, payload);
+    const item: OutputItem = {
+      id: `out-${Date.now()}-${Math.random().toString(16).slice(2, 6)}`,
+      title,
+      toolId,
+      worksheetId: activeWs.id,
+      worksheetName: activeWs.name,
+      timestamp: new Date().toLocaleTimeString(),
+      payload,
+      rawAudit,
+    };
+    setOutputs((prev) => [...prev, item]);
+    setActiveOutputId(item.id);
+    setIsDirty(true);
+    setStatusMsg(`Completed: ${title}`);
+    setTimeout(() => {
+      document.getElementById(`output-${item.id}`)?.scrollIntoView({ behavior: "smooth" });
+    }, 60);
+  };
+
+  const openTool = (id: AnalysisToolId) => {
+    setOpenMenu(null);
+    setActiveTool(id);
+  };
+
+  const openWsTool = (id: WorksheetToolId) => {
+    setOpenMenu(null);
+    if (guardStudyLock("modify worksheet data")) return;
+    setActiveWsTool(id);
+  };
+
+  const startResizeNav = (e: React.MouseEvent) => {
+    e.preventDefault();
+    const startX = e.clientX;
+    const startW = navWidth;
+    const onMove = (ev: MouseEvent) => {
+      setNavWidth(Math.min(420, Math.max(170, startW + (ev.clientX - startX))));
+    };
+    const onUp = () => {
+      window.removeEventListener("mousemove", onMove);
+      window.removeEventListener("mouseup", onUp);
+    };
+    window.addEventListener("mousemove", onMove);
+    window.addEventListener("mouseup", onUp);
+  };
+
+  const startResizeOutput = (e: React.MouseEvent) => {
+    e.preventDefault();
+    const container = rightStackRef.current;
+    if (!container) return;
+    const rect = container.getBoundingClientRect();
+    const onMove = (ev: MouseEvent) => {
+      const pct = ((ev.clientY - rect.top) / rect.height) * 100;
+      setOutputPct(Math.min(88, Math.max(14, pct)));
+    };
+    const onUp = () => {
+      window.removeEventListener("mousemove", onMove);
+      window.removeEventListener("mouseup", onUp);
+    };
+    window.addEventListener("mousemove", onMove);
+    window.addEventListener("mouseup", onUp);
+  };
+
+  const openGraph = (type?: GraphBuilderType) => {
+    setOpenMenu(null);
+    setGraphInitialType(type ?? null);
+    setShowGraphBuilder(true);
+  };
+
+  const handleUpdateOutputNotes = (id: string, notes: string) => {
+    if (guardStudyLock("edit analyst notes")) return;
+    setOutputs((prev) => prev.map((o) => (o.id === id ? { ...o, notes } : o)));
+    setIsDirty(true);
+  };
+
+  const handleLoadSampleDataset = () => {
+    if (guardStudyLock("load a sample dataset")) return;
+    const sampleDia = [
+      "50.02", "49.98", "50.05", "50.01", "49.97",
+      "50.03", "50.00", "50.04", "49.99", "50.02",
+      "50.01", "50.06", "49.96", "50.00", "50.03",
+      "50.04", "49.99", "50.01", "50.02", "49.98",
+      "50.05", "50.03", "50.00", "50.01", "49.99",
+      "50.02", "50.04", "50.01", "49.97", "50.03",
+    ];
+    const sampleBatch = sampleDia.map((_, i) => `Batch ${Math.floor(i / 5) + 1}`);
+    const sampleShift = sampleDia.map((_, i) => (i < 15 ? "Shift A" : "Shift B"));
+    const sampleTemp = sampleDia.map((_, i) => String(185 + (i % 6) * 4));
+    const samplePart = sampleDia.map((_, i) => `Part ${(i % 5) + 1}`);
+    const sampleOp = sampleDia.map((_, i) => (Math.floor(i / 5) % 2 === 0 ? "Operator 1" : "Operator 2"));
+    const sampleGage = [
+      "10.02", "10.18", "10.45", "9.89", "10.31",
+      "10.04", "10.20", "10.43", "9.91", "10.29",
+      "10.01", "10.17", "10.46", "9.88", "10.32",
+      "10.05", "10.21", "10.44", "9.90", "10.30",
+      "10.03", "10.19", "10.47", "9.92", "10.28",
+      "10.02", "10.18", "10.45", "9.89", "10.31",
+    ];
+    handleAddPopulatedWorksheet("Sample Six Sigma Data", [
+      { name: "Diameter_mm", type: "numeric", values: sampleDia },
+      { name: "Subgroup_ID", type: "text", values: sampleBatch },
+      { name: "Shift", type: "text", values: sampleShift },
+      { name: "Temp_C", type: "numeric", values: sampleTemp },
+      { name: "Part", type: "text", values: samplePart },
+      { name: "Operator", type: "text", values: sampleOp },
+      { name: "Gage_Value", type: "numeric", values: sampleGage },
+    ]);
+    setStatusMsg("Loaded Sample Six Sigma Data (30 rows × 7 columns) — ready for Capability, SPC, Regression, or Gage R&R.");
+  };
+
+  const handleTogglePin = (id: string) => {
+    setPinnedIds((prev) =>
+      prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]
+    );
+    setIsDirty(true);
+  };
+
+  const paletteActions: PaletteAction[] = useMemo(() => {
+    const list: PaletteAction[] = [];
+    for (const cat of STAT_CATEGORIES) {
+      for (const item of cat.items) {
+        if (item.kind === "divider") continue;
+        list.push({
+          id: `${cat.name}-${item.id}`,
+          label: item.label.replace(/\.\.\.$/, ""),
+          category: `Stat • ${cat.name}`,
+          iconKey: item.id,
+          keywords: `${cat.name} ${item.id}`,
+          run: () => (item.kind === "tool" ? openTool(item.id) : openWsTool(item.id)),
+        });
+      }
+    }
+    const extra: PaletteAction[] = [
+      { id: "graph-builder", label: "Graph Builder (Interactive)...", category: "Graph", iconKey: "graph-builder", keywords: "graph builder scatter bubble boxplot histogram pareto line bar heatmap facet", run: () => openGraph("scatter") },
+      ...GRAPH_MENU_GROUPS.flatMap((grp) =>
+        grp.items.map((it) => ({
+          id: `graph-${it.id}`,
+          label: `${it.label}...`,
+          category: `Graph • ${grp.group}`,
+          iconKey: it.id,
+          keywords: `${grp.group} ${it.hint} ${it.id}`,
+          run: () => openGraph(it.id),
+        }))
+      ),
+      { id: "graph-pareto", label: "Pareto Chart (Quality)", category: "Graph • Quality", iconKey: "pareto-chart", keywords: "pareto defects cumulative", run: () => openTool("pareto-chart") },
+      { id: "data-stack", label: "Stack Columns", category: "Data", iconKey: "data-stack", run: () => openWsTool("data-stack") },
+      { id: "data-unstack", label: "Unstack Columns", category: "Data", iconKey: "data-unstack", run: () => openWsTool("data-unstack") },
+      { id: "data-sort", label: "Sort Worksheet (Multi-Level)", category: "Data", iconKey: "data-sort", keywords: "sort asc desc", run: () => openWsTool("data-sort") },
+      { id: "data-subset", label: "Subset / Filter Worksheet", category: "Data", iconKey: "data-subset", keywords: "filter where condition", run: () => openWsTool("data-subset") },
+      { id: "data-split", label: "Split Worksheet by Group", category: "Data", iconKey: "data-split", keywords: "group tabs", run: () => openWsTool("data-split") },
+      { id: "data-recode", label: "Recode Values", category: "Data", iconKey: "data-recode", keywords: "replace map text numeric", run: () => openWsTool("data-recode") },
+      { id: "calc-pat", label: "Make Patterned Data", category: "Calc", iconKey: "calc-patterned", run: () => openWsTool("calc-patterned") },
+      { id: "calc-rand", label: "Random Data Generator", category: "Calc", iconKey: "calc-random", run: () => openWsTool("calc-random") },
+      { id: "calc-expr", label: "Calculator (Column Expression)", category: "Calc", iconKey: "calc-expression", run: () => openWsTool("calc-expression") },
+      { id: "ws-import", label: "Import CSV / Excel / Minitab File", category: "File", iconKey: "file-ws", keywords: "xlsx csv mtp mwx mpx mtw mpj minitab open data", run: () => { if (!guardStudyLock("import external data")) fileInputRef.current?.click(); } },
+      { id: "ws-save", label: "Save Portable Project (.qlab)", category: "File", iconKey: "file-save", keywords: "save project qprj", run: () => void handleSaveProject() },
+      { id: "ws-lock", label: studyLock.locked ? "Manage Study Lock (Read-Only)..." : "Finalize / Lock Study (Read-Only)...", category: "File", iconKey: "file-save", keywords: "lock finalize ppap iatf read only sign off", run: () => openStudyLockDialog() },
+      { id: "ws-report", label: "Open Executive Report Studio (PDF / Excel / Word)", category: "File", iconKey: "file-export", keywords: "pdf export docx xlsx report", run: () => setShowExportDialog(true) },
+      { id: "help-iatf-pdf", label: "Export IATF/QMS Validation Package (PDF)...", category: "Help", iconKey: "file-export", keywords: "iatf 16949 qms validation certificate nist pdf", run: () => void handleExportValidationPackage("pdf") },
+      { id: "help-iatf-json", label: "Export IATF/QMS Validation Package (JSON)...", category: "Help", iconKey: "file-export", keywords: "iatf 16949 qms validation certificate nist json", run: () => void handleExportValidationPackage("json") },
+      { id: "ws-theme", label: `Switch to ${theme === "light" ? "Night (Midnight Observatory)" : "Day (Daylight Studio)"} Theme`, category: "View", iconKey: "view-theme", keywords: "theme mode dark light day night", run: () => setThemeMode(theme === "light" ? "dark" : "light") },
+    ];
+    return [...list, ...extra];
+  }, [theme, worksheets, outputs, pinnedIds, reportMeta, studyLock]);
+
+  const populatedRowCount = Math.max(
+    0,
+    ...activeWs.columns.map((c) => {
+      let end = c.values.length;
+      while (end > 0 && c.values[end - 1].trim() === "") end -= 1;
+      return end;
+    })
+  );
+
+  return (
+    <div className="app-shell">
+      <input
+        ref={fileInputRef}
+        type="file"
+        accept=".csv,.tsv,.txt,.xlsx,.xls,.mtp,.mwx,.mpx,.mtw,.mpj"
+        style={{ display: "none" }}
+        onChange={handleImportData}
+      />
+      <input
+        ref={projectInputRef}
+        type="file"
+        accept=".qlab,.qprj,.json"
+        style={{ display: "none" }}
+        onChange={handleOpenProject}
+      />
+
+      {/* Row 1: Studio Menu Bar & Global Chrome */}
+      <div className="menu-bar no-print" onClick={(e) => e.stopPropagation()}>
+        {(["File", "Data", "Calc", "Stat", "Graph", "View", "Help"] as const).map((menu) => (
+          <div className="menu-item-wrap" key={menu}>
+            <button
+              className={`menu-trigger ${openMenu === menu ? "active" : ""}`}
+              onClick={() => setOpenMenu((cur) => (cur === menu ? null : menu))}
+            >
+              {menu}
+            </button>
+
+            {openMenu === menu && menu === "File" && (
+              <div className="menu-dropdown">
+                <button
+                  className="menu-entry"
+                  onClick={() => {
+                    const ws = createEmptyWorksheet(1);
+                    setWorksheets([ws]);
+                    setActiveWsId(ws.id);
+                    setOutputs([]);
+                    setPinnedIds([]);
+                    setStudyLock({ locked: false, analystName: "", partNumber: "", lockedAtUtc: "" });
+                    setIsDirty(false);
+                    setOpenMenu(null);
+                    setStatusMsg("Created new blank project.");
+                  }}
+                >
+                  <span className="menu-item-content">
+                    <span className="menu-icon-slot"><ToolMiniIcon id="file-new" category="File" /></span>
+                    <span>New Project</span>
+                  </span>
+                </button>
+                <button
+                  className="menu-entry"
+                  onClick={() => {
+                    setOpenMenu(null);
+                    projectInputRef.current?.click();
+                  }}
+                >
+                  <span className="menu-item-content">
+                    <span className="menu-icon-slot"><ToolMiniIcon id="file-open" category="File" /></span>
+                    <span>Open Project (.qlab / .qprj)...</span>
+                  </span>
+                </button>
+                <button
+                  className="menu-entry"
+                  onClick={() => {
+                    setOpenMenu(null);
+                    handleSaveProject();
+                  }}
+                >
+                  <span className="menu-item-content">
+                    <span className="menu-icon-slot"><ToolMiniIcon id="file-save" category="File" /></span>
+                    <span>Save Project (.qlab)</span>
+                  </span>
+                </button>
+                <div className="menu-divider" />
+                <button
+                  className="menu-entry"
+                  onClick={() => {
+                    setOpenMenu(null);
+                    if (guardStudyLock("import a worksheet")) return;
+                    fileInputRef.current?.click();
+                  }}
+                >
+                  <span className="menu-item-content">
+                    <span className="menu-icon-slot"><ToolMiniIcon id="file-ws" category="File" /></span>
+                    <span>Open Worksheet (CSV / Excel / Minitab)...</span>
+                  </span>
+                </button>
+                <div className="menu-divider" />
+                <button
+                  className="menu-entry"
+                  onClick={openStudyLockDialog}
+                >
+                  <span className="menu-item-content">
+                    <span className="menu-icon-slot">
+                      {studyLock.locked ? <Lock size={13} /> : <Unlock size={13} />}
+                    </span>
+                    <span>
+                      {studyLock.locked
+                        ? "Study Lock / Sign-Off (Locked)..."
+                        : "Finalize / Lock Study (Read-Only)..."}
+                    </span>
+                  </span>
+                </button>
+                <button
+                  className="menu-entry"
+                  onClick={() => {
+                    setOpenMenu(null);
+                    setShowExportDialog(true);
+                  }}
+                >
+                  <span className="menu-item-content">
+                    <span className="menu-icon-slot"><ToolMiniIcon id="file-export" category="File" /></span>
+                    <span>Export Report (Word / Excel / HTML / PDF)...</span>
+                  </span>
+                </button>
+              </div>
+            )}
+
+            {openMenu === menu && menu === "Data" && (
+              <div className="menu-dropdown">
+                <button className="menu-entry" onClick={() => openWsTool("data-stack")}>
+                  <span className="menu-item-content">
+                    <span className="menu-icon-slot"><ToolMiniIcon id="data-stack" category="Data" /></span>
+                    <span>Stack Columns...</span>
+                  </span>
+                </button>
+                <button className="menu-entry" onClick={() => openWsTool("data-unstack")}>
+                  <span className="menu-item-content">
+                    <span className="menu-icon-slot"><ToolMiniIcon id="data-unstack" category="Data" /></span>
+                    <span>Unstack Columns...</span>
+                  </span>
+                </button>
+                <button className="menu-entry" onClick={() => openWsTool("data-sort")}>
+                  <span className="menu-item-content">
+                    <span className="menu-icon-slot"><ToolMiniIcon id="data-sort" category="Data" /></span>
+                    <span>Sort Worksheet (Multi-Level)...</span>
+                  </span>
+                </button>
+                <button className="menu-entry" onClick={() => openWsTool("data-subset")}>
+                  <span className="menu-item-content">
+                    <span className="menu-icon-slot"><ToolMiniIcon id="data-subset" category="Data" /></span>
+                    <span>Subset / Filter Worksheet...</span>
+                  </span>
+                </button>
+                <button className="menu-entry" onClick={() => openWsTool("data-split")}>
+                  <span className="menu-item-content">
+                    <span className="menu-icon-slot"><ToolMiniIcon id="data-split" category="Data" /></span>
+                    <span>Split Worksheet by Group...</span>
+                  </span>
+                </button>
+                <button className="menu-entry" onClick={() => openWsTool("data-recode")}>
+                  <span className="menu-item-content">
+                    <span className="menu-icon-slot"><ToolMiniIcon id="data-recode" category="Data" /></span>
+                    <span>Recode Values...</span>
+                  </span>
+                </button>
+                <div className="menu-divider" />
+                <button
+                  className="menu-entry"
+                  onClick={() => {
+                    handleAddWorksheet();
+                    setOpenMenu(null);
+                  }}
+                >
+                  <span className="menu-item-content">
+                    <span className="menu-icon-slot"><ToolMiniIcon id="data-new-ws" category="Data" /></span>
+                    <span>New Blank Worksheet</span>
+                  </span>
+                </button>
+                <button
+                  className="menu-entry"
+                  onClick={() => {
+                    const cleared = createEmptyWorksheet(1);
+                    cleared.id = activeWs.id;
+                    cleared.name = activeWs.name;
+                    handleUpdateWorksheet(cleared);
+                    setOpenMenu(null);
+                    setStatusMsg(`Cleared ${activeWs.name}.`);
+                  }}
+                >
+                  <span className="menu-item-content">
+                    <span className="menu-icon-slot"><ToolMiniIcon id="data-clear-ws" category="Data" /></span>
+                    <span>Clear Active Worksheet</span>
+                  </span>
+                </button>
+                <button
+                  className="menu-entry"
+                  disabled={worksheets.length <= 1}
+                  onClick={() => {
+                    handleDeleteWorksheet(activeWs.id);
+                    setOpenMenu(null);
+                  }}
+                >
+                  <span className="menu-item-content">
+                    <span className="menu-icon-slot"><ToolMiniIcon id="data-delete-ws" category="Data" /></span>
+                    <span>Delete Active Worksheet</span>
+                  </span>
+                </button>
+              </div>
+            )}
+
+            {openMenu === menu && menu === "Calc" && (
+              <div className="menu-dropdown">
+                <button className="menu-entry" onClick={() => openWsTool("calc-expression")}>
+                  <span className="menu-item-content">
+                    <span className="menu-icon-slot"><ToolMiniIcon id="calc-expression" category="Calc" /></span>
+                    <span>Calculator (Column Formula)...</span>
+                  </span>
+                </button>
+                <button className="menu-entry" onClick={() => openWsTool("calc-patterned")}>
+                  <span className="menu-item-content">
+                    <span className="menu-icon-slot"><ToolMiniIcon id="calc-patterned" category="Calc" /></span>
+                    <span>Make Patterned Data...</span>
+                  </span>
+                </button>
+                <button className="menu-entry" onClick={() => openWsTool("calc-random")}>
+                  <span className="menu-item-content">
+                    <span className="menu-icon-slot"><ToolMiniIcon id="calc-random" category="Calc" /></span>
+                    <span>Random Data...</span>
+                  </span>
+                </button>
+              </div>
+            )}
+
+            {openMenu === menu && menu === "Stat" && (
+              <div className="menu-dropdown" style={{ minWidth: 228 }}>
+                {STAT_CATEGORIES.map((cat) => (
+                  <div
+                    key={cat.name}
+                    className="menu-sub-wrap"
+                    onMouseEnter={() => setStatSubmenu(cat.name)}
+                  >
+                    <button
+                      className="menu-entry"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setStatSubmenu(cat.name);
+                      }}
+                    >
+                      <span className="menu-item-content">
+                        <span className="menu-icon-slot">
+                          <CategoryMiniIcon category={cat.name} />
+                        </span>
+                        <span>{cat.name}</span>
+                      </span>
+                      <span className="menu-arrow">▶</span>
+                    </button>
+                    {statSubmenu === cat.name && (
+                      <div className="menu-submenu">
+                        {cat.items.map((item, idx) =>
+                          item.kind === "divider" ? (
+                            <div key={idx} className="menu-divider" />
+                          ) : (
+                            <button
+                              key={item.id}
+                              className="menu-entry"
+                              onClick={() =>
+                                item.kind === "tool" ? openTool(item.id) : openWsTool(item.id)
+                              }
+                            >
+                              <span className="menu-item-content">
+                                <span className="menu-icon-slot">
+                                  <ToolMiniIcon id={item.id} category={cat.name} />
+                                </span>
+                                <span>{item.label}</span>
+                              </span>
+                            </button>
+                          )
+                        )}
+                      </div>
+                    )}
+                  </div>
+                ))}
+              </div>
+            )}
+
+            {openMenu === menu && menu === "Graph" && (
+              <div className="menu-dropdown graph-menu-dropdown" style={{ minWidth: 270 }}>
+                <button className="menu-entry" onClick={() => openGraph("scatter")}>
+                  <span className="menu-item-content" style={{ fontWeight: 600 }}>
+                    <span className="menu-icon-slot">
+                      <ToolMiniIcon id="graph-builder" category="Graph" />
+                    </span>
+                    <span>Graph Builder (Interactive)...</span>
+                  </span>
+                </button>
+                {GRAPH_MENU_GROUPS.map((grp) => (
+                  <React.Fragment key={grp.group}>
+                    <div className="menu-divider" />
+                    <div className="graph-menu-section-hdr">
+                      <span className="menu-icon-slot">
+                        <CategoryMiniIcon category={grp.group} />
+                      </span>
+                      <span>{grp.group}</span>
+                    </div>
+                    {grp.items.map((it) => (
+                      <button key={it.id} className="menu-entry" onClick={() => openGraph(it.id)}>
+                        <span className="menu-item-content">
+                          <span className="menu-icon-slot">
+                            <ToolMiniIcon id={it.id} category={grp.group} />
+                          </span>
+                          <span>{it.label}...</span>
+                        </span>
+                      </button>
+                    ))}
+                  </React.Fragment>
+                ))}
+              </div>
+            )}
+
+            {openMenu === menu && menu === "View" && (
+              <div className="menu-dropdown">
+                <button
+                  className="menu-entry"
+                  onClick={() => {
+                    setThemeMode(theme === "light" ? "dark" : "light");
+                    setOpenMenu(null);
+                  }}
+                >
+                  <span className="menu-item-content">
+                    <span className="menu-icon-slot"><ToolMiniIcon id="view-theme" category="View" /></span>
+                    <span>Switch to {theme === "light" ? "Dark" : "Light"} Theme</span>
+                  </span>
+                </button>
+                <div className="menu-divider" />
+                <button
+                  className="menu-entry"
+                  onClick={() => {
+                    setOutputPct(56);
+                    setOpenMenu(null);
+                  }}
+                >
+                  <span className="menu-item-content">
+                    <span className="menu-icon-slot"><ToolMiniIcon id="view-split" category="View" /></span>
+                    <span>Split View (56 / 44)</span>
+                  </span>
+                </button>
+                <button
+                  className="menu-entry"
+                  onClick={() => {
+                    setOutputPct(84);
+                    setOpenMenu(null);
+                  }}
+                >
+                  <span className="menu-item-content">
+                    <span className="menu-icon-slot"><ToolMiniIcon id="view-expand-charts" category="View" /></span>
+                    <span>Expand Chart / Output Area</span>
+                  </span>
+                </button>
+                <button
+                  className="menu-entry"
+                  onClick={() => {
+                    setOutputPct(20);
+                    setOpenMenu(null);
+                  }}
+                >
+                  <span className="menu-item-content">
+                    <span className="menu-icon-slot"><ToolMiniIcon id="view-expand-data" category="View" /></span>
+                    <span>Expand Bottom Worksheet</span>
+                  </span>
+                </button>
+                <div className="menu-divider" />
+                <button
+                  className="menu-entry"
+                  onClick={() => {
+                    setShowNavigator((s) => !s);
+                    setOpenMenu(null);
+                  }}
+                >
+                  <span className="menu-item-content">
+                    <span className="menu-icon-slot"><ToolMiniIcon id="view-navigator" category="View" /></span>
+                    <span>{showNavigator ? "Hide Navigator Pane" : "Show Navigator Pane"}</span>
+                  </span>
+                </button>
+              </div>
+            )}
+
+            {openMenu === menu && menu === "Help" && (
+              <div className="menu-dropdown">
+                <button
+                  className="menu-entry"
+                  onClick={() => {
+                    setOpenMenu(null);
+                    handleLoadSampleDataset();
+                  }}
+                >
+                  <span className="menu-item-content">
+                    <span className="menu-icon-slot"><FlaskConical size={13} /></span>
+                    <span>Load Sample Six Sigma Dataset</span>
+                  </span>
+                </button>
+                <button
+                  className="menu-entry"
+                  onClick={() => {
+                    setOpenMenu(null);
+                    setShowCommandPalette(true);
+                  }}
+                >
+                  <span className="menu-item-content">
+                    <span className="menu-icon-slot"><Search size={13} /></span>
+                    <span>Command Palette (Ctrl+K)</span>
+                  </span>
+                </button>
+                <div className="menu-divider" />
+                <button
+                  className="menu-entry"
+                  onClick={() => {
+                    setOpenMenu(null);
+                    setShowEngineCert(true);
+                  }}
+                >
+                  <span className="menu-item-content">
+                    <span className="menu-icon-slot"><ShieldCheck size={13} /></span>
+                    <span>Statistical Engine Validation Certificate...</span>
+                  </span>
+                </button>
+                <button
+                  className="menu-entry"
+                  disabled={validationExporting}
+                  onClick={() => void handleExportValidationPackage("pdf")}
+                >
+                  <span className="menu-item-content">
+                    <span className="menu-icon-slot"><FileText size={13} /></span>
+                    <span>Export IATF/QMS Validation Package (PDF)...</span>
+                  </span>
+                </button>
+                <button
+                  className="menu-entry"
+                  disabled={validationExporting}
+                  onClick={() => void handleExportValidationPackage("json")}
+                >
+                  <span className="menu-item-content">
+                    <span className="menu-icon-slot"><Database size={13} /></span>
+                    <span>Export IATF/QMS Validation Package (JSON)...</span>
+                  </span>
+                </button>
+              </div>
+            )}
+          </div>
+        ))}
+
+        <div className="menu-bar-right">
+          <button
+            className="tool-btn cmdk-trigger"
+            onClick={() => setShowCommandPalette(true)}
+            title="Quick Search Any Tool (Ctrl+K)"
+          >
+            <Search size={13} />
+            <span>Search tools...</span>
+            <kbd>Ctrl+K</kbd>
+          </button>
+
+          <div className="theme-picker-wrap" onClick={(e) => e.stopPropagation()}>
+            <button
+              className="tool-btn compact chrome-pill-btn"
+              title="Theme & Accent Picker (Daylight Studio / Midnight Observatory)"
+              onClick={() => {
+                setOpenMenu(null);
+                setShowThemePicker((s) => !s);
+              }}
+            >
+              {theme === "light" ? <Sun size={13} /> : <Moon size={13} />}
+              <span>{theme === "light" ? "Day" : "Night"}</span>
+              <span className="theme-accent-dot" />
+              <Palette size={12} />
+            </button>
+            {showThemePicker && (
+              <div className="theme-picker-popover">
+                <div className="theme-picker-title">Appearance Mode</div>
+                <div className="theme-mode-seg">
+                  <button
+                    type="button"
+                    className={`theme-mode-btn ${themeMode === "light" ? "active" : ""}`}
+                    onClick={() => setThemeMode("light")}
+                  >
+                    <Sun size={12} /> Day
+                  </button>
+                  <button
+                    type="button"
+                    className={`theme-mode-btn ${themeMode === "dark" ? "active" : ""}`}
+                    onClick={() => setThemeMode("dark")}
+                  >
+                    <Moon size={12} /> Night
+                  </button>
+                  <button
+                    type="button"
+                    className={`theme-mode-btn ${themeMode === "system" ? "active" : ""}`}
+                    onClick={() => setThemeMode("system")}
+                  >
+                    <Monitor size={12} /> System
+                  </button>
+                </div>
+                <div className="theme-picker-title">Accent Personality</div>
+                <div className="accent-swatch-grid">
+                  {ACCENT_PRESETS.map((ac) => (
+                    <button
+                      key={ac.id}
+                      type="button"
+                      className={`accent-swatch-btn ${accentPreset === ac.id ? "active" : ""}`}
+                      onClick={() => setAccentPreset(ac.id)}
+                    >
+                      <span
+                        className="accent-swatch-circle"
+                        style={{ background: theme === "dark" ? ac.darkHex : ac.lightHex }}
+                      />
+                      <span>{ac.label}</span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+          </div>
+
+          <button
+            className={`tool-btn compact chrome-pill-btn ${pinnedIds.length > 0 ? "basket-has-items" : ""}`}
+            onClick={() => setShowExportDialog(true)}
+            title="Report Basket — Export PDF / Word / Excel"
+          >
+            <Pin size={12} />
+            <span>Basket</span>
+            <span className="toolbar-badge">{pinnedIds.length}</span>
+          </button>
+
+          <button
+            type="button"
+            className="tool-btn compact chrome-pill-btn"
+            style={
+              studyLock.locked
+                ? {
+                    background: "rgba(245, 158, 11, 0.16)",
+                    borderColor: "rgba(217, 119, 6, 0.55)",
+                    color: "#b45309",
+                    fontWeight: 600,
+                  }
+                : undefined
+            }
+            onClick={openStudyLockDialog}
+            title={
+              studyLock.locked
+                ? `Study Locked (Read-Only) • Part: ${studyLock.partNumber} • Analyst: ${studyLock.analystName} • UTC: ${studyLock.lockedAtUtc}`
+                : "Finalize & Lock Study (Read-Only) for PPAP / IATF 16949"
+            }
+          >
+            {studyLock.locked ? <Lock size={12} /> : <Unlock size={12} />}
+            <span>{studyLock.locked ? "Locked" : "Lock Study"}</span>
+          </button>
+
+          <button
+            type="button"
+            className={`engine-shield-pill ${validationStatus.verified && engineReady ? "verified" : "pending"}`}
+            onClick={() => setShowEngineCert(true)}
+            title={
+              validationStatus.verified
+                ? `Validated build ${validationStatus.build_id} • SHA256 ${validationStatus.short_hash}`
+                : "Inspect Statistical Engine Validation Status"
+            }
+          >
+            <ShieldCheck size={13} />
+            <span>{engineReady ? (validationStatus.verified ? "VALIDATED" : "ENGINE") : "BOOTING"}</span>
+          </button>
+        </div>
+      </div>
+
+      {/* Row 2: Contextual Quick-Action Ribbon (8 Core Actions) */}
+      <div className="toolbar no-print">
+        <button
+          className="ribbon-btn"
+          onClick={() => {
+            if (guardStudyLock("import external data")) return;
+            fileInputRef.current?.click();
+          }}
+          title={studyLock.locked ? "Study is locked (Read-Only)" : "Import Excel / CSV worksheet"}
+        >
+          <span className="ribbon-icon-badge badge-emerald"><FileSpreadsheet size={13} /></span>
+          <span>Import Excel</span>
+        </button>
+        <button className="ribbon-btn" onClick={handleSaveProject} title="Save portable .qlab project">
+          <span className="ribbon-icon-badge badge-indigo"><Save size={13} /></span>
+          <span>Save .qlab</span>
+        </button>
+        <div className="tool-sep" />
+        <button className="ribbon-btn" onClick={() => openGraph("scatter")} title="Launch Interactive Graph Builder">
+          <span className="ribbon-icon-badge badge-sky"><BarChart2 size={13} /></span>
+          <span>Graph Builder</span>
+        </button>
+        <button className="ribbon-btn" onClick={() => openTool("capability-sixpack")} title="Process Capability Sixpack & Cpk">
+          <span className="ribbon-icon-badge badge-emerald"><ShieldCheck size={13} /></span>
+          <span>Capability</span>
+        </button>
+        <button className="ribbon-btn" onClick={() => openTool("imr-chart")} title="Individuals & Moving Range SPC Chart">
+          <span className="ribbon-icon-badge badge-sky"><Activity size={13} /></span>
+          <span>I-MR Chart</span>
+        </button>
+        <button className="ribbon-btn" onClick={() => openTool("gage-rr")} title="Gage R&R Crossed ANOVA Study">
+          <span className="ribbon-icon-badge badge-teal"><Target size={13} /></span>
+          <span>Gage R&amp;R</span>
+        </button>
+        <button className="ribbon-btn" onClick={() => openTool("regression")} title="Fit Regression Model & VIF">
+          <span className="ribbon-icon-badge badge-violet"><TrendingUp size={13} /></span>
+          <span>Regression</span>
+        </button>
+        <button className="ribbon-btn" onClick={() => setShowExportDialog(true)} title="Open Executive Report Studio">
+          <span className="ribbon-icon-badge badge-amber"><FileText size={13} /></span>
+          <span>Report Studio</span>
+        </button>
+
+        <div style={{ flex: 1 }} />
+
+        <button className="tool-btn compact" onClick={() => projectInputRef.current?.click()} title="Open saved .qlab project">
+          <FolderOpen size={12} /> Open .qlab
+        </button>
+        <button className={`tool-btn compact ${showNavigator ? "active-subtle" : ""}`} onClick={() => setShowNavigator((s) => !s)}>
+          <PanelLeft size={12} /> Navigator
+        </button>
+      </div>
+
+      {/* 3-Pane Workspace */}
+      <div className="workspace">
+        {showNavigator && (
+          <>
+            <div className="navigator-pane no-print" style={{ width: navWidth }}>
+              <div className="pane-header">
+                <span>Project Navigator</span>
+                <span style={{ fontSize: 11, fontWeight: 500 }}>{worksheets.length} ws • {outputs.length} out</span>
+              </div>
+              <div className="nav-tree">
+                {/* Datasets */}
+                <div className="nav-section">
+                  <div className="nav-group-title">▾ DATASETS ({worksheets.length})</div>
+                  {worksheets.map((ws) => (
+                    <div
+                      key={ws.id}
+                      className={`nav-node nav-node-row ${activeWs.id === ws.id ? "active" : ""}`}
+                      onClick={() => setActiveWsId(ws.id)}
+                    >
+                      <Database size={12} style={{ flexShrink: 0, opacity: 0.75 }} />
+                      <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", flex: 1 }}>
+                        {ws.name}
+                      </span>
+                      {worksheets.length > 1 && (
+                        <button
+                          type="button"
+                          className="nav-del-btn"
+                          title={`Delete ${ws.name}`}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            handleDeleteWorksheet(ws.id);
+                          }}
+                        >
+                          ×
+                        </button>
+                      )}
+                    </div>
+                  ))}
+                </div>
+
+                {/* Recent Analyses */}
+                <div className="nav-section">
+                  <div className="nav-group-title">▾ RECENT ANALYSES ({outputs.length})</div>
+                  {outputs.length === 0 ? (
+                    <div style={{ padding: "5px 14px", fontSize: 11.5, color: "var(--mt-muted)" }}>
+                      No analyses run yet. Press Ctrl+K to launch any tool.
+                    </div>
+                  ) : (
+                    Array.from(new Set(outputs.map((o) => o.worksheetName))).map((wsName) => (
+                      <div key={wsName} style={{ marginBottom: 4 }}>
+                        <div className="nav-sub-ws">{wsName}</div>
+                        {outputs
+                          .filter((o) => o.worksheetName === wsName)
+                          .map((o) => (
+                            <button
+                              key={o.id}
+                              title={o.title}
+                              className={`nav-node ${activeOutputId === o.id ? "active" : ""}`}
+                              onClick={() => {
+                                setActiveOutputId(o.id);
+                                document
+                                  .getElementById(`output-${o.id}`)
+                                  ?.scrollIntoView({ behavior: "smooth" });
+                              }}
+                            >
+                              <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", flex: 1 }}>
+                                {o.title}
+                              </span>
+                              {pinnedIds.includes(o.id) && <Pin size={10} style={{ color: "var(--mt-accent)", flexShrink: 0 }} />}
+                            </button>
+                          ))}
+                      </div>
+                    ))
+                  )}
+                </div>
+
+                {/* Saved Report Basket */}
+                <div className="nav-section">
+                  <div className="nav-group-title">▾ REPORT BASKET ({pinnedIds.length})</div>
+                  {pinnedIds.length === 0 ? (
+                    <div style={{ padding: "5px 14px", fontSize: 11.5, color: "var(--mt-muted)" }}>
+                      Click "Pin to Report" on cards to build a report.
+                    </div>
+                  ) : (
+                    <>
+                      {pinnedIds
+                        .map((id) => outputs.find((o) => o.id === id))
+                        .filter((o): o is OutputItem => Boolean(o))
+                        .map((o) => (
+                          <button
+                            key={`pin-${o.id}`}
+                            className="nav-node"
+                            onClick={() => {
+                              setActiveOutputId(o.id);
+                              document.getElementById(`output-${o.id}`)?.scrollIntoView({ behavior: "smooth" });
+                            }}
+                          >
+                            <Pin size={11} style={{ color: "var(--mt-accent)", flexShrink: 0 }} />
+                            <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                              {o.title}
+                            </span>
+                          </button>
+                        ))}
+                      <div style={{ padding: "6px 12px" }}>
+                        <button
+                          className="btn-primary"
+                          style={{ width: "100%", padding: "5px 8px", fontSize: 11.5 }}
+                          onClick={() => setShowExportDialog(true)}
+                        >
+                          Open Report Studio ({pinnedIds.length})
+                        </button>
+                      </div>
+                    </>
+                  )}
+                </div>
+              </div>
+            </div>
+            <div
+              className="splitter-v no-print"
+              onMouseDown={startResizeNav}
+              onDoubleClick={() => setNavWidth(240)}
+              title="Drag to resize Navigator (double-click to reset)"
+            >
+              <div className="splitter-grip-v" />
+            </div>
+          </>
+        )}
+
+        <div className="right-stack" ref={rightStackRef}>
+          <div className="output-pane" style={{ flex: `0 0 ${outputPct}%` }}>
+            <div className="pane-header no-print">
+              <span>Output — Session Results &amp; Graphs ({Math.round(outputPct)}%)</span>
+              <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                <button
+                  className="tool-btn compact"
+                  onClick={() => setOutputPct(84)}
+                  title="Expand Chart / Output Area"
+                >
+                  <Maximize2 size={11} /> Expand Charts
+                </button>
+                <button
+                  className="tool-btn compact"
+                  onClick={() => setOutputPct(56)}
+                  title="Balanced 56 / 44 Split"
+                >
+                  Split
+                </button>
+                <button
+                  className="tool-btn compact"
+                  onClick={() => setOutputPct(22)}
+                  title="Expand Bottom Worksheet Area"
+                >
+                  <Minimize2 size={11} /> Expand Data
+                </button>
+                {outputs.length > 0 && (
+                  <button
+                    className="tool-btn compact"
+                    disabled={studyLock.locked}
+                    title={studyLock.locked ? "Study is locked (Read-Only)" : "Clear session output"}
+                    onClick={() => {
+                      if (guardStudyLock("clear session output")) return;
+                      setOutputs([]);
+                    }}
+                  >
+                    Clear Output
+                  </button>
+                )}
+              </div>
+            </div>
+            <div className="output-scroll session-scroll-area">
+              {studyLock.locked && (
+                <div
+                  className="report-cert-banner"
+                  style={{
+                    background: "rgba(245, 158, 11, 0.12)",
+                    borderColor: "rgba(217, 119, 6, 0.45)",
+                    color: "#92400e",
+                    justifyContent: "space-between",
+                    marginBottom: 12,
+                  }}
+                >
+                  <span style={{ display: "inline-flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+                    <Lock size={14} />
+                    <strong>STUDY FINALIZED (READ-ONLY)</strong>
+                    <span>• Part / Char ID: <b>{studyLock.partNumber || "—"}</b></span>
+                    <span>• Analyst: <b>{studyLock.analystName || "—"}</b></span>
+                    <span>• Signed UTC: <code>{studyLock.lockedAtUtc || "—"}</code></span>
+                  </span>
+                  <button type="button" className="tool-btn compact" onClick={openStudyLockDialog}>
+                    Manage Lock...
+                  </button>
+                </div>
+              )}
+              {outputs.length === 0 ? (
+                <div className="welcome-launchpad">
+                  <div className="welcome-hero">
+                    <img src="/logo.svg" alt="QualiLab" className="welcome-hero-logo" />
+                    <div className="welcome-hero-copy">
+                      <div className="welcome-eyebrow">
+                        <Sparkles size={12} /> Statistical Quality &amp; Six Sigma Workspace
+                      </div>
+                      <h2 className="welcome-title">Welcome to QualiLab Studio</h2>
+                      <p className="welcome-sub">
+                        Import Excel or CSV data, paste directly into the worksheet grid below, or launch any validated analysis tool.
+                      </p>
+                    </div>
+                  </div>
+                  <div className="launchpad-grid">
+                    <button type="button" className="launchpad-card" onClick={() => fileInputRef.current?.click()}>
+                      <span className="launchpad-icon badge-emerald"><FileSpreadsheet size={18} /></span>
+                      <div className="launchpad-text">
+                        <strong>Import Excel / CSV Data</strong>
+                        <span>Multi-sheet Excel preview &amp; type auto-detection</span>
+                      </div>
+                      <ArrowRight size={14} className="launchpad-arrow" />
+                    </button>
+                    <button type="button" className="launchpad-card" onClick={handleLoadSampleDataset}>
+                      <span className="launchpad-icon badge-indigo"><FlaskConical size={18} /></span>
+                      <div className="launchpad-text">
+                        <strong>Load Sample Six Sigma Dataset</strong>
+                        <span>30-row dataset ready for Cpk, SPC &amp; Gage R&amp;R</span>
+                      </div>
+                      <ArrowRight size={14} className="launchpad-arrow" />
+                    </button>
+                    <button type="button" className="launchpad-card" onClick={() => openTool("capability-normal")}>
+                      <span className="launchpad-icon badge-teal"><CheckCircle2 size={18} /></span>
+                      <div className="launchpad-text">
+                        <strong>Run Process Capability (Cpk)</strong>
+                        <span>Normal &amp; Box-Cox histograms, Cp/Cpk/Pp/Ppk &amp; PPM</span>
+                      </div>
+                      <ArrowRight size={14} className="launchpad-arrow" />
+                    </button>
+                    <button type="button" className="launchpad-card" onClick={() => openGraph("scatter")}>
+                      <span className="launchpad-icon badge-sky"><BarChart2 size={18} /></span>
+                      <div className="launchpad-text">
+                        <strong>Build Interactive Chart</strong>
+                        <span>24 publication graphs with 300/600 DPI HD export</span>
+                      </div>
+                      <ArrowRight size={14} className="launchpad-arrow" />
+                    </button>
+                    <button type="button" className="launchpad-card" onClick={() => openTool("gage-rr")}>
+                      <span className="launchpad-icon badge-violet"><Target size={18} /></span>
+                      <div className="launchpad-text">
+                        <strong>Gage R&amp;R Study</strong>
+                        <span>AIAG Crossed ANOVA, %Study Var &amp; 6-panel diagnostics</span>
+                      </div>
+                      <ArrowRight size={14} className="launchpad-arrow" />
+                    </button>
+                    <button type="button" className="launchpad-card" onClick={() => setShowCommandPalette(true)}>
+                      <span className="launchpad-icon badge-amber"><BookOpen size={18} /></span>
+                      <div className="launchpad-text">
+                        <strong>Open Command Palette (Ctrl+K)</strong>
+                        <span>Instant keyboard jump to 60+ tools &amp; graphs</span>
+                      </div>
+                      <ArrowRight size={14} className="launchpad-arrow" />
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                outputs.map((item) => (
+                  <OutputCard
+                    key={item.id}
+                    item={item}
+                    readOnly={studyLock.locked}
+                    isPinned={pinnedIds.includes(item.id)}
+                    onTogglePin={handleTogglePin}
+                    onDelete={(id) => {
+                      if (guardStudyLock("delete output cards")) return;
+                      setOutputs((prev) => prev.filter((x) => x.id !== id));
+                      setPinnedIds((prev) => prev.filter((x) => x !== id));
+                    }}
+                    onUpdateNotes={handleUpdateOutputNotes}
+                    onStatus={setStatusMsg}
+                  />
+                ))
+              )}
+            </div>
+          </div>
+
+          <div
+            className="splitter-h no-print"
+            onMouseDown={startResizeOutput}
+            onDoubleClick={() => setOutputPct(56)}
+            title="Drag to resize Chart Area / Bottom Worksheet (double-click to reset)"
+          >
+            <div className="splitter-grip-h" />
+          </div>
+
+          <div className="bottom-ws-wrap no-print" style={{ flex: 1, minHeight: 0, display: "flex", overflow: "hidden" }}>
+            <WorksheetGrid
+              worksheets={worksheets}
+              activeWorksheetId={activeWs.id}
+              canUndo={(wsHistory[activeWs.id]?.past.length ?? 0) > 0}
+              canRedo={(wsHistory[activeWs.id]?.future.length ?? 0) > 0}
+              readOnly={studyLock.locked}
+              onUndo={handleUndoWs}
+              onRedo={handleRedoWs}
+              onSelectWorksheet={setActiveWsId}
+              onAddWorksheet={handleAddWorksheet}
+              onUpdateWorksheet={handleUpdateWorksheet}
+              onRenameWorksheet={handleRenameWorksheet}
+              onDuplicateWorksheet={handleDuplicateWorksheet}
+              onMoveWorksheet={handleMoveWorksheet}
+              onDeleteWorksheet={handleDeleteWorksheet}
+              onStatus={setStatusMsg}
+            />
+          </div>
+        </div>
+      </div>
+
+      <div className="status-bar no-print">
+        <span style={{ display: "inline-flex", alignItems: "center", gap: 8 }}>
+          {!engineReady && (
+            <span className="engine-init-pill">
+              <span className="engine-init-dot" />
+              Initializing statistical engine...
+            </span>
+          )}
+          <span>{statusMsg}</span>
+          {deletedWsUndo && (
+            <button
+              type="button"
+              className="tool-btn compact"
+              onClick={handleUndoDeleteWorksheet}
+              style={{ padding: "1px 7px", fontSize: 11 }}
+            >
+              Undo Delete ({deletedWsUndo.ws.name})
+            </button>
+          )}
+        </span>
+        <span>
+          {isDirty ? "Unsaved • " : ""}
+          {activeWs.name} • {populatedRowCount} populated rows × {activeWs.columns.length} cols
+        </span>
+      </div>
+
+      {activeTool && (
+        <AnalysisDialog
+          toolId={activeTool}
+          worksheet={activeWs}
+          onClose={() => setActiveTool(null)}
+          onResult={handleResult}
+          onStoreColumns={handleStoreColumns}
+        />
+      )}
+
+      {activeWsTool && (
+        <WorksheetToolDialog
+          toolId={activeWsTool}
+          worksheet={activeWs}
+          onClose={() => setActiveWsTool(null)}
+          onUpdateWorksheet={handleUpdateWorksheet}
+          onAddPopulatedWorksheet={handleAddPopulatedWorksheet}
+          onStatus={setStatusMsg}
+        />
+      )}
+
+      {showExportDialog && (
+        <ExportDialog
+          outputs={outputs}
+          pinnedIds={pinnedIds}
+          worksheets={worksheets}
+          studyLock={studyLock}
+          reportTitle={reportMeta.reportTitle}
+          author={reportMeta.author}
+          projectNotes={reportMeta.projectNotes}
+          onChangeMetadata={(meta) => {
+            setReportMeta(meta);
+            setIsDirty(true);
+          }}
+          onTogglePin={handleTogglePin}
+          onClose={() => setShowExportDialog(false)}
+          onStatus={setStatusMsg}
+        />
+      )}
+
+      {showCommandPalette && (
+        <CommandPalette
+          actions={paletteActions}
+          onClose={() => setShowCommandPalette(false)}
+        />
+      )}
+
+      <GraphBuilderDialog
+        isOpen={showGraphBuilder}
+        initialType={graphInitialType}
+        onClose={() => setShowGraphBuilder(false)}
+        columns={activeWs.columns}
+        onAddOutput={(title, spec) =>
+          handleResult(title, "graph-builder", spec as unknown as Record<string, unknown>)
+        }
+      />
+
+      {pendingImportFile && (
+        <ImportPreviewDialog
+          file={pendingImportFile}
+          onClose={() => setPendingImportFile(null)}
+          onImportSheets={handleConfirmImportSheets}
+          onStatus={setStatusMsg}
+        />
+      )}
+
+      {showEngineCert && (
+        <div className="modal-backdrop" onClick={() => setShowEngineCert(false)}>
+          <div className="mt-dialog" style={{ width: 520 }} onClick={(e) => e.stopPropagation()}>
+            <div className="mt-dialog-header">
+              <span style={{ display: "inline-flex", alignItems: "center", gap: 8 }}>
+                <ShieldCheck size={16} style={{ color: "var(--mt-accent)" }} />
+                Statistical Engine Validation Certificate
+              </span>
+              <button className="btn-secondary" style={{ padding: "2px 8px" }} onClick={() => setShowEngineCert(false)}>
+                ✕
+              </button>
+            </div>
+            <div style={{ padding: "16px 20px", display: "flex", flexDirection: "column", gap: 10 }}>
+              <div className={`report-cert-banner ${validationStatus.verified ? "ok" : "warn"}`} style={{ margin: 0 }}>
+                <ShieldCheck size={16} />
+                <span>
+                  {validationStatus.verified
+                    ? "Validated build: the engine code is unchanged since the checks below passed."
+                    : validationStatus.status_label ?? "Validation manifest missing or engine modified."}
+                </span>
+              </div>
+              <table className="mt-table" style={{ minWidth: "100%", margin: 0 }}>
+                <tbody>
+                  <tr><td>Build ID</td><td><code>{validationStatus.build_id}</code></td></tr>
+                  <tr><td>Engine SHA-256</td><td><code>{validationStatus.short_hash}</code></td></tr>
+                  <tr><td>NIST StRD accuracy</td><td>{validationStatus.nist_passed} / {validationStatus.nist_total} datasets passed (LRE thresholds by difficulty)</td></tr>
+                  <tr><td>Hand-calculated reference cases</td><td>{validationStatus.reference_passed} / {validationStatus.reference_total} passed (tolerance {validationStatus.tolerance})</td></tr>
+                  <tr><td>Automated tests</td><td>{validationStatus.pytest_passed} passed</td></tr>
+                </tbody>
+              </table>
+            </div>
+            <div className="mt-dialog-footer" style={{ justifyContent: "space-between", flexWrap: "wrap", gap: 8 }}>
+              <div style={{ display: "flex", gap: 8 }}>
+                <button
+                  className="btn-secondary"
+                  disabled={validationExporting}
+                  onClick={() => void handleExportValidationPackage("json")}
+                >
+                  Export JSON
+                </button>
+                <button
+                  className="btn-secondary"
+                  disabled={validationExporting}
+                  onClick={() => void handleExportValidationPackage("pdf")}
+                >
+                  Export IATF PDF Certificate
+                </button>
+              </div>
+              <button className="btn-primary" onClick={() => setShowEngineCert(false)}>Done</button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {showStudyLockModal && (
+        <div className="modal-backdrop" onClick={() => setShowStudyLockModal(false)}>
+          <div className="mt-dialog" style={{ width: 480 }} onClick={(e) => e.stopPropagation()}>
+            <div className="mt-dialog-header">
+              <span style={{ display: "inline-flex", alignItems: "center", gap: 8 }}>
+                {studyLock.locked ? (
+                  <Lock size={16} style={{ color: "#d97706" }} />
+                ) : (
+                  <Unlock size={16} style={{ color: "var(--mt-accent)" }} />
+                )}
+                {studyLock.locked ? "Study Finalized (Read-Only)" : "Finalize & Lock Study (Read-Only)"}
+              </span>
+              <button
+                className="btn-secondary"
+                style={{ padding: "2px 8px" }}
+                onClick={() => setShowStudyLockModal(false)}
+              >
+                ✕
+              </button>
+            </div>
+            <div style={{ padding: "16px 20px", display: "flex", flexDirection: "column", gap: 12 }}>
+              <div style={{ fontSize: 12.5, color: "var(--mt-muted)", lineHeight: 1.5 }}>
+                {studyLock.locked
+                  ? "This .qlab study is currently locked against worksheet edits, note changes, or card deletion for PPAP / IATF 16949 traceability."
+                  : "Sign off and lock all worksheets and output cards as Read-Only inside this .qlab project so completed PPAP Capability or Gage R&R studies cannot be accidentally altered."}
+              </div>
+              <label style={{ display: "flex", flexDirection: "column", gap: 4, fontSize: 12, fontWeight: 600 }}>
+                <span>Analyst Name *</span>
+                <input
+                  type="text"
+                  value={lockAnalystDraft}
+                  readOnly={studyLock.locked}
+                  placeholder="e.g., Jane Doe (Lead SQE)"
+                  onChange={(e) => setLockAnalystDraft(e.target.value)}
+                  style={{
+                    padding: "7px 10px",
+                    borderRadius: 6,
+                    border: "1px solid var(--mt-border)",
+                    background: "var(--mt-bg)",
+                    color: "var(--mt-text)",
+                    fontSize: 13,
+                  }}
+                />
+              </label>
+              <label style={{ display: "flex", flexDirection: "column", gap: 4, fontSize: 12, fontWeight: 600 }}>
+                <span>Part Number / Characteristic ID *</span>
+                <input
+                  type="text"
+                  value={lockPartDraft}
+                  readOnly={studyLock.locked}
+                  placeholder="e.g., PN-44201-REV-C / Bore Diameter Cpk"
+                  onChange={(e) => setLockPartDraft(e.target.value)}
+                  style={{
+                    padding: "7px 10px",
+                    borderRadius: 6,
+                    border: "1px solid var(--mt-border)",
+                    background: "var(--mt-bg)",
+                    color: "var(--mt-text)",
+                    fontSize: 13,
+                  }}
+                />
+              </label>
+              <div style={{ fontSize: 12, color: "var(--mt-muted)" }}>
+                <strong>UTC Sign-Off Timestamp:</strong>{" "}
+                <code>
+                  {studyLock.locked && studyLock.lockedAtUtc
+                    ? studyLock.lockedAtUtc
+                    : "Stamped automatically on Lock (UTC ISO-8601)"}
+                </code>
+              </div>
+            </div>
+            <div className="mt-dialog-footer" style={{ justifyContent: "space-between" }}>
+              <button className="btn-secondary" onClick={() => setShowStudyLockModal(false)}>
+                Cancel
+              </button>
+              {studyLock.locked ? (
+                <button
+                  className="btn-primary"
+                  style={{ background: "#d97706", borderColor: "#b45309" }}
+                  onClick={() => {
+                    setStudyLock((prev) => ({ ...prev, locked: false }));
+                    setIsDirty(true);
+                    setShowStudyLockModal(false);
+                    setStatusMsg("Study unlocked for editing. Save .qlab to persist unlock state.");
+                  }}
+                >
+                  Unlock Study for Editing
+                </button>
+              ) : (
+                <button
+                  className="btn-primary"
+                  disabled={!lockAnalystDraft.trim() || !lockPartDraft.trim()}
+                  onClick={() => {
+                    const analyst = lockAnalystDraft.trim();
+                    const part = lockPartDraft.trim();
+                    if (!analyst || !part) return;
+                    const utc = new Date().toISOString();
+                    setStudyLock({
+                      locked: true,
+                      analystName: analyst,
+                      partNumber: part,
+                      lockedAtUtc: utc,
+                    });
+                    setIsDirty(true);
+                    setShowStudyLockModal(false);
+                    setStatusMsg(`Study finalized & locked (Read-Only) for ${part} by ${analyst} at ${utc}.`);
+                  }}
+                >
+                  Lock Study (Read-Only)
+                </button>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {showClosePrompt && (
+        <div className="modal-backdrop" onClick={() => setShowClosePrompt(false)}>
+          <div className="mt-dialog" style={{ width: 440 }} onClick={(e) => e.stopPropagation()}>
+            <div className="mt-dialog-header">
+              <span>Save Changes Before Closing?</span>
+              <button
+                className="btn-secondary"
+                style={{ padding: "2px 8px" }}
+                onClick={() => setShowClosePrompt(false)}
+              >
+                ✕
+              </button>
+            </div>
+            <div style={{ padding: "16px 18px", fontSize: 13, lineHeight: 1.5 }}>
+              You have unsaved worksheet data, analysis outputs, or notes in the current project.
+              Would you like to save your project (<code>.qprj</code>) before exiting?
+            </div>
+            <div className="mt-dialog-footer" style={{ justifyContent: "space-between" }}>
+              <button className="btn-secondary" onClick={() => setShowClosePrompt(false)}>
+                Cancel
+              </button>
+              <div style={{ display: "flex", gap: 8 }}>
+                <button
+                  className="btn-secondary"
+                  onClick={async () => {
+                    setShowClosePrompt(false);
+                    await window.pywebview?.api?.force_close?.();
+                  }}
+                >
+                  Don&apos;t Save
+                </button>
+                <button
+                  className="btn-primary"
+                  onClick={async () => {
+                    const saved = await handleSaveProject();
+                    if (saved) {
+                      setShowClosePrompt(false);
+                      await window.pywebview?.api?.force_close?.();
+                    }
+                  }}
+                >
+                  Save &amp; Close
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};

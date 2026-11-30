@@ -1,0 +1,1809 @@
+import React from "react";
+import { AnalysisToolId } from "../types/minitab";
+import { postStat } from "../utils/api";
+
+export const EXPANDED_TOOL_TITLES: Partial<Record<AnalysisToolId, string>> = {
+  "one-sample-z": "1-Sample Z",
+  "poisson-rate-1sample": "1-Sample Poisson Rate",
+  "poisson-rate-2sample": "2-Sample Poisson Rate",
+  "variance-1sample": "1 Variance Test",
+  "variance-2sample": "2 Variances Test",
+  correlation: "Correlation Matrix",
+  "grubbs-outlier": "Outlier Test (Grubbs')",
+  "poisson-gof": "Goodness-of-Fit Test for Poisson",
+  "fitted-line": "Fitted Line Plot",
+  "binary-logistic": "Fit Binary Logistic Model",
+  "poisson-regression": "Fit Poisson Regression Model",
+  "two-way-anova": "Two-Way ANOVA (Balanced)",
+  "equal-variances": "Test for Equal Variances",
+  "rare-event-chart": "Rare Event Control Chart (G / T)",
+  "laney-attribute": "Laney Attribute Chart (P' / U')",
+  "run-chart": "Run Chart",
+  "tolerance-interval": "Tolerance Intervals (Normal & Nonparametric)",
+  "acceptance-sampling": "Acceptance Sampling by Attributes",
+  "type1-gage": "Type 1 Gage Study",
+  "gage-linearity-bias": "Gage Linearity and Bias Study",
+  "attribute-agreement": "Attribute Agreement Analysis",
+  "gage-rr-nested": "Gage R&R Study (Nested — ANOVA)",
+  "taguchi-analyze": "Analyze Taguchi Design (S/N Ratio)",
+  "sign-test": "1-Sample Sign Test",
+  "moods-median": "Mood's Median Test",
+  friedman: "Friedman Test",
+  "runs-test": "Runs Test for Randomness",
+  tally: "Tally Individual Variables",
+  "chi-square-gof": "Chi-Square Goodness-of-Fit (One Variable)",
+  "equiv-1sample": "1-Sample Equivalence Test (TOST)",
+  "equiv-2sample": "2-Sample Equivalence Test (TOST)",
+  "equiv-paired": "Paired Equivalence Test (TOST)",
+  "ts-trend": "Trend Analysis",
+  "ts-moving-avg": "Moving Average",
+  "ts-single-exp": "Single Exponential Smoothing",
+  "ts-double-exp": "Double Exponential Smoothing",
+  "ts-acf-pacf": "Autocorrelation & Partial Autocorrelation (ACF/PACF)",
+  "ts-adf": "Augmented Dickey-Fuller Test (Stationarity)",
+  "mv-pca": "Principal Components Analysis (PCA)",
+  "mv-kmeans": "K-Means Cluster Analysis",
+  "rel-weibull": "Distribution Analysis (Weibull Right-Censored)",
+  "power-estimation": "Sample Size for Estimation",
+  "power-calculate": "Power and Sample Size Calculator",
+  glm: "General Linear Model (Type III SS)",
+  "nested-anova": "Fully Nested ANOVA",
+  manova: "General MANOVA (Wilks / Pillai / Hotelling / Roy)",
+  "ordinal-logistic": "Ordinal Logistic Regression",
+  "nominal-logistic": "Nominal Logistic Regression",
+  "orthogonal-regression": "Orthogonal Regression (Deming / TLS)",
+  "pls-regression": "Partial Least Squares (PLS) Regression",
+  "ts-arima": "ARIMA / SARIMA Model",
+  "ts-winters": "Winters' Method (Triple Exponential Smoothing)",
+  "ts-decomposition": "Seasonal Decomposition",
+  "ts-ccf": "Cross Correlation Function (CCF)",
+  "hotelling-t2": "Hotelling's T² Multivariate Control Chart",
+  "equiv-crossover-2x2": "2x2 Crossover Equivalence Test (TOST)",
+  "mv-factor": "Factor Analysis (PC / Maximum Likelihood)",
+  "mv-discriminant": "Discriminant Analysis (LDA / QDA)",
+  "mv-correspondence": "Simple Correspondence Analysis",
+  "mv-var-cluster": "Hierarchical Variable Clustering",
+  "rel-cox": "Cox Proportional Hazards Regression",
+  "rel-probit": "Probit Analysis (Fiducial CIs)",
+  "rel-life-regression": "Regression with Life Data (Right-Censored MLE)",
+  "rel-alt": "Accelerated Life Testing (ALT)",
+  "rel-warranty": "Warranty Analysis (Pre/Post-Process Prediction)",
+  "doe-analyze-mixture": "Analyze Mixture Design (Scheffé Canonical)",
+};
+
+export function isExpandedTool(toolId: AnalysisToolId): boolean {
+  return toolId in EXPANDED_TOOL_TITLES;
+}
+
+export const EXPANDED_NO_PRIMARY_COL: ReadonlySet<AnalysisToolId> = new Set([
+  "poisson-rate-1sample",
+  "poisson-rate-2sample",
+  "acceptance-sampling",
+  "power-estimation",
+  "power-calculate",
+  "correlation",
+  "moods-median",
+  "friedman",
+  "mv-pca",
+  "mv-kmeans",
+  "manova",
+  "hotelling-t2",
+  "mv-factor",
+  "mv-var-cluster",
+]);
+
+export interface ExpandedPanelContext {
+  toolId: AnalysisToolId;
+  primaryCol: string;
+  secondaryCol: string;
+  thirdCol: string;
+  multiCols: string[];
+  multiCols2: string[];
+  focusedField: string;
+  setFocusedField: (f: string) => void;
+  setPrimaryCol: (c: string) => void;
+  setSecondaryCol: (c: string) => void;
+  setThirdCol: (c: string) => void;
+  setMultiCols: React.Dispatch<React.SetStateAction<string[]>>;
+  setMultiCols2: React.Dispatch<React.SetStateAction<string[]>>;
+  colLabel: (id: string) => string;
+  getSlice: (id: string, len?: number) => string[];
+  extra: Record<string, string>;
+  setExtraVal: (key: string, val: string) => void;
+}
+
+function reqNum(val: string | undefined, label: string): number {
+  if (!val || !val.trim()) throw new Error(`Please enter ${label}.`);
+  const n = Number(val);
+  if (!Number.isFinite(n)) throw new Error(`${label} must be a valid finite number.`);
+  return n;
+}
+
+export async function runExpandedTool(
+  ctx: ExpandedPanelContext,
+  onResult: (title: string, toolId: AnalysisToolId, payload: Record<string, unknown>) => void
+): Promise<void> {
+  const { toolId, primaryCol, secondaryCol, thirdCol, multiCols, colLabel, getSlice, extra } = ctx;
+  const conf = (Number(extra.confidence ?? "95") || 95) / 100.0;
+  const alpha = Number(extra.alpha ?? "0.05") || 0.05;
+  const alt = (extra.alternative ?? "two-sided") as "two-sided" | "less" | "greater";
+
+  switch (toolId) {
+    case "one-sample-z": {
+      const sigma = reqNum(extra.knownSigma, "Known standard deviation (σ)");
+      const hMean = Number(extra.hypMean ?? "0") || 0;
+      const data = await postStat<Record<string, unknown>>("/api/stats/one-sample-z", {
+        variable_name: colLabel(primaryCol),
+        values: getSlice(primaryCol),
+        known_sigma: sigma,
+        hypothesized_mean: hMean,
+        alternative: alt,
+        confidence: conf,
+      });
+      onResult(`1-Sample Z: ${colLabel(primaryCol)}`, toolId, data);
+      return;
+    }
+    case "poisson-rate-1sample": {
+      let occ: number;
+      let len: number;
+      if (extra.poissonMode === "raw") {
+        if (!primaryCol) throw new Error("Select a numeric count column.");
+        const nums = getSlice(primaryCol)
+          .map((s) => Number(s.trim()))
+          .filter((v) => Number.isFinite(v) && v >= 0);
+        if (nums.length === 0) throw new Error("Selected column has no valid count values.");
+        occ = Math.round(nums.reduce((a, b) => a + b, 0));
+        const unitLen = extra.poissonUnitLen?.trim() ? reqNum(extra.poissonUnitLen, "Observation length per row") : 1;
+        len = nums.length * unitLen;
+      } else {
+        occ = reqNum(extra.occ1, "Occurrences");
+        len = reqNum(extra.len1, "Length of observation");
+      }
+      const hyp = reqNum(extra.hypRate ?? "1", "Hypothesized rate");
+      const data = await postStat<Record<string, unknown>>("/api/stats/poisson-rate-1sample", {
+        occurrences: occ,
+        length_of_observation: len,
+        hypothesized_rate: hyp,
+        alternative: alt,
+        confidence: conf,
+      });
+      onResult(`1-Sample Poisson Rate (${occ} / ${len})`, toolId, data);
+      return;
+    }
+    case "poisson-rate-2sample": {
+      let occ1: number, len1: number, occ2: number, len2: number;
+      if (extra.poissonMode === "raw") {
+        if (!primaryCol || !secondaryCol) throw new Error("Select Sample 1 and Sample 2 count columns.");
+        const n1 = getSlice(primaryCol).map((s) => Number(s.trim())).filter((v) => Number.isFinite(v) && v >= 0);
+        const n2 = getSlice(secondaryCol).map((s) => Number(s.trim())).filter((v) => Number.isFinite(v) && v >= 0);
+        if (n1.length === 0 || n2.length === 0) throw new Error("Both count columns need valid values.");
+        const unitLen = extra.poissonUnitLen?.trim() ? reqNum(extra.poissonUnitLen, "Observation length per row") : 1;
+        occ1 = Math.round(n1.reduce((a, b) => a + b, 0));
+        len1 = n1.length * unitLen;
+        occ2 = Math.round(n2.reduce((a, b) => a + b, 0));
+        len2 = n2.length * unitLen;
+      } else {
+        occ1 = reqNum(extra.occ1, "Sample 1 Occurrences");
+        len1 = reqNum(extra.len1, "Sample 1 Length");
+        occ2 = reqNum(extra.occ2, "Sample 2 Occurrences");
+        len2 = reqNum(extra.len2, "Sample 2 Length");
+      }
+      const data = await postStat<Record<string, unknown>>("/api/stats/poisson-rate-2sample", {
+        occ1,
+        len1,
+        occ2,
+        len2,
+        alternative: alt,
+        confidence: conf,
+      });
+      onResult(`2-Sample Poisson Rate`, toolId, data);
+      return;
+    }
+    case "variance-1sample": {
+      const hypSd = reqNum(extra.hypStdev, "Hypothesized standard deviation");
+      const data = await postStat<Record<string, unknown>>("/api/stats/variance-1sample", {
+        variable_name: colLabel(primaryCol),
+        values: getSlice(primaryCol),
+        hypothesized_stdev: hypSd,
+        alternative: alt,
+        confidence: conf,
+      });
+      onResult(`1 Variance: ${colLabel(primaryCol)}`, toolId, data);
+      return;
+    }
+    case "variance-2sample": {
+      if (!secondaryCol) throw new Error("Select Sample 2 column.");
+      const data = await postStat<Record<string, unknown>>("/api/stats/variance-2sample", {
+        sample1: getSlice(primaryCol),
+        sample2: getSlice(secondaryCol),
+        label1: colLabel(primaryCol),
+        label2: colLabel(secondaryCol),
+        confidence: conf,
+      });
+      onResult(`2 Variances: ${colLabel(primaryCol)} vs ${colLabel(secondaryCol)}`, toolId, data);
+      return;
+    }
+    case "correlation": {
+      if (multiCols.length < 2) throw new Error("Select at least 2 numeric columns.");
+      const maxLen = Math.max(...multiCols.map((id) => getSlice(id).length));
+      const data = await postStat<Record<string, unknown>>("/api/stats/correlation", {
+        columns: multiCols.map((id) => getSlice(id, maxLen)),
+        labels: multiCols.map(colLabel),
+        method: extra.corrMethod === "spearman" ? "spearman" : "pearson",
+      });
+      onResult(`Correlation (${extra.corrMethod === "spearman" ? "Spearman" : "Pearson"})`, toolId, data);
+      return;
+    }
+    case "grubbs-outlier": {
+      const data = await postStat<Record<string, unknown>>("/api/stats/grubbs-outlier", {
+        variable_name: colLabel(primaryCol),
+        values: getSlice(primaryCol),
+        alpha,
+      });
+      onResult(`Outlier Test (Grubbs'): ${colLabel(primaryCol)}`, toolId, data);
+      return;
+    }
+    case "poisson-gof": {
+      const data = await postStat<Record<string, unknown>>("/api/stats/poisson-gof", {
+        variable_name: colLabel(primaryCol),
+        values: getSlice(primaryCol),
+      });
+      onResult(`Poisson Goodness-of-Fit: ${colLabel(primaryCol)}`, toolId, data);
+      return;
+    }
+    case "fitted-line": {
+      if (!secondaryCol) throw new Error("Select Predictor (X) column.");
+      const yVals = getSlice(primaryCol);
+      const deg = Number(extra.degree ?? "1") as 1 | 2 | 3;
+      const data = await postStat<Record<string, unknown>>("/api/regression/fitted-line", {
+        y_name: colLabel(primaryCol),
+        x_name: colLabel(secondaryCol),
+        y_values: yVals,
+        x_values: getSlice(secondaryCol, yVals.length),
+        degree: deg,
+        confidence: conf,
+      });
+      onResult(`Fitted Line Plot: ${colLabel(primaryCol)} vs ${colLabel(secondaryCol)}`, toolId, data);
+      return;
+    }
+    case "binary-logistic":
+    case "poisson-regression": {
+      if (multiCols.length < 1) throw new Error("Select at least 1 Predictor column.");
+      const resp = getSlice(primaryCol);
+      const endpoint = toolId === "binary-logistic" ? "/api/regression/binary-logistic" : "/api/regression/poisson";
+      const data = await postStat<Record<string, unknown>>(endpoint, {
+        response_name: colLabel(primaryCol),
+        response: resp,
+        predictor_names: multiCols.map(colLabel),
+        predictors: multiCols.map((id) => getSlice(id, resp.length)),
+      });
+      onResult(`${EXPANDED_TOOL_TITLES[toolId]}: ${colLabel(primaryCol)}`, toolId, data);
+      return;
+    }
+    case "two-way-anova": {
+      if (!secondaryCol || !thirdCol) throw new Error("Select Factor A and Factor B columns.");
+      const resp = getSlice(primaryCol);
+      const data = await postStat<Record<string, unknown>>("/api/anova/two-way", {
+        response_name: colLabel(primaryCol),
+        a_name: colLabel(secondaryCol),
+        b_name: colLabel(thirdCol),
+        response: resp,
+        factor_a: getSlice(secondaryCol, resp.length),
+        factor_b: getSlice(thirdCol, resp.length),
+      });
+      onResult(`Two-Way ANOVA: ${colLabel(primaryCol)}`, toolId, data);
+      return;
+    }
+    case "equal-variances": {
+      if (extra.evMode === "separate") {
+        if (multiCols.length < 2) throw new Error("Select 2 or more sample columns.");
+        const data = await postStat<Record<string, unknown>>("/api/anova/equal-variances", {
+          response_name: "Response",
+          factor_name: "Factor",
+          sample_columns: multiCols.map((id) => getSlice(id)),
+          sample_names: multiCols.map(colLabel),
+        });
+        onResult(`Test for Equal Variances: ${multiCols.map(colLabel).join(", ")}`, toolId, data);
+        return;
+      }
+      if (!secondaryCol) throw new Error("Select Factor column.");
+      const resp = getSlice(primaryCol);
+      const data = await postStat<Record<string, unknown>>("/api/anova/equal-variances", {
+        response_name: colLabel(primaryCol),
+        factor_name: colLabel(secondaryCol),
+        response: resp,
+        factor: getSlice(secondaryCol, resp.length),
+      });
+      onResult(`Test for Equal Variances: ${colLabel(primaryCol)}`, toolId, data);
+      return;
+    }
+    case "rare-event-chart": {
+      const kind = extra.rareKind === "T" ? "T" : "G";
+      const data = await postStat<Record<string, unknown>>("/api/spc/rare-event", {
+        variable_name: colLabel(primaryCol),
+        values: getSlice(primaryCol),
+        chart_kind: kind,
+      });
+      onResult(`${kind} Chart of ${colLabel(primaryCol)}`, toolId, data);
+      return;
+    }
+    case "laney-attribute": {
+      const kind = extra.laneyKind === "Laney-U" ? "Laney-U" : "Laney-P";
+      const counts = getSlice(primaryCol);
+      const szCol = secondaryCol ? getSlice(secondaryCol, counts.length) : null;
+      if (!szCol && !extra.attrSampleSize?.trim()) {
+        throw new Error("Enter a constant sample size or select a Sample Sizes column.");
+      }
+      const data = await postStat<Record<string, unknown>>("/api/spc/laney-attribute", {
+        variable_name: colLabel(primaryCol),
+        counts,
+        chart_kind: kind,
+        sample_size: szCol ? null : Number(extra.attrSampleSize),
+        sample_sizes_col: szCol,
+      });
+      onResult(`${kind} Chart of ${colLabel(primaryCol)}`, toolId, data);
+      return;
+    }
+    case "run-chart": {
+      const ssz = Math.max(1, Number(extra.subgroupSize ?? "1") || 1);
+      const data = await postStat<Record<string, unknown>>("/api/quality/run-chart", {
+        variable_name: colLabel(primaryCol),
+        values: getSlice(primaryCol),
+        subgroup_size: ssz,
+      });
+      onResult(`Run Chart of ${colLabel(primaryCol)}`, toolId, data);
+      return;
+    }
+    case "tolerance-interval": {
+      const pct = reqNum(extra.popPercent ?? "95", "Minimum % of population");
+      const side = (extra.tolSide ?? "two-sided") as "two-sided" | "lower" | "upper";
+      const data = await postStat<Record<string, unknown>>("/api/quality/tolerance-interval", {
+        variable_name: colLabel(primaryCol),
+        values: getSlice(primaryCol),
+        percent_in_population: pct,
+        confidence: conf,
+        side,
+      });
+      onResult(`Tolerance Interval: ${colLabel(primaryCol)}`, toolId, data);
+      return;
+    }
+    case "acceptance-sampling": {
+      const data = await postStat<Record<string, unknown>>("/api/quality/acceptance-sampling", {
+        lot_size: reqNum(extra.lotSize, "Lot size (N)"),
+        sample_size: reqNum(extra.sampleSize, "Sample size (n)"),
+        acceptance_number: reqNum(extra.acceptC, "Acceptance number (c)"),
+        aql_pct: reqNum(extra.aqlPct ?? "1", "AQL (%)"),
+        rql_pct: reqNum(extra.rqlPct ?? "5", "RQL (%)"),
+      });
+      onResult(`Acceptance Sampling (N=${extra.lotSize}, n=${extra.sampleSize}, c=${extra.acceptC})`, toolId, data);
+      return;
+    }
+    case "type1-gage": {
+      const refVal = reqNum(extra.referenceValue, "Reference value");
+      const tol = reqNum(extra.tolerance, "Tolerance (USL - LSL)");
+      const kPct = reqNum(extra.kPercent ?? "20", "Benchmark % (k)");
+      const svMult = Number(extra.studyVarMult ?? "6.0") || 6.0;
+      const data = await postStat<Record<string, unknown>>("/api/msa/type1-gage", {
+        variable_name: colLabel(primaryCol),
+        measurements: getSlice(primaryCol),
+        reference_value: refVal,
+        tolerance: tol,
+        k_percent: kPct,
+        study_var_multiplier: svMult,
+      });
+      onResult(`Type 1 Gage Study: ${colLabel(primaryCol)}`, toolId, data);
+      return;
+    }
+    case "gage-linearity-bias": {
+      if (!secondaryCol) throw new Error("Select Measurement column.");
+      const refs = getSlice(primaryCol);
+      const data = await postStat<Record<string, unknown>>("/api/msa/linearity-bias", {
+        references: refs,
+        measurements: getSlice(secondaryCol, refs.length),
+        tolerance: extra.tolerance?.trim() ? Number(extra.tolerance) : null,
+      });
+      onResult(`Gage Linearity & Bias Study`, toolId, data);
+      return;
+    }
+    case "attribute-agreement": {
+      if (!secondaryCol || !thirdCol) throw new Error("Select Samples and Appraisers columns.");
+      const assess = getSlice(primaryCol);
+      const stdCol = multiCols[0] ? getSlice(multiCols[0], assess.length) : null;
+      const data = await postStat<Record<string, unknown>>("/api/msa/attribute-agreement", {
+        assessments: assess,
+        samples: getSlice(secondaryCol, assess.length),
+        appraisers: getSlice(thirdCol, assess.length),
+        standards: stdCol,
+      });
+      onResult(`Attribute Agreement Analysis`, toolId, data);
+      return;
+    }
+    case "gage-rr-nested": {
+      if (!secondaryCol || !thirdCol) throw new Error("Select Operators and Measurement columns.");
+      const parts = getSlice(primaryCol);
+      const svMult = Number(extra.studyVarMult ?? "6.0") || 6.0;
+      const data = await postStat<Record<string, unknown>>("/api/msa/gage-rr-nested", {
+        parts,
+        operators: getSlice(secondaryCol, parts.length),
+        measurements: getSlice(thirdCol, parts.length),
+        tolerance: extra.tolerance?.trim() ? Number(extra.tolerance) : null,
+        study_var_multiplier: svMult,
+      });
+      onResult(`Gage R&R (Nested): ${colLabel(thirdCol)}`, toolId, data);
+      return;
+    }
+    case "taguchi-analyze": {
+      if (multiCols.length < 2) throw new Error("Select 2+ Taguchi Factor columns.");
+      const resp = getSlice(primaryCol);
+      const respCols = secondaryCol ? [resp, getSlice(secondaryCol, resp.length)] : [resp];
+      const goal = (extra.taguchiGoal ?? "larger_is_better") as "larger_is_better" | "smaller_is_better" | "nominal_is_best";
+      const data = await postStat<Record<string, unknown>>("/api/doe/taguchi-analyze", {
+        factor_columns: multiCols.map((id) => getSlice(id, resp.length)),
+        factor_names: multiCols.map(colLabel),
+        response_columns: respCols,
+        goal,
+      });
+      onResult(`Taguchi S/N Analysis: ${colLabel(primaryCol)}`, toolId, data);
+      return;
+    }
+    case "sign-test": {
+      const hMed = Number(extra.hypMean ?? "0") || 0;
+      const data = await postStat<Record<string, unknown>>("/api/nonparam/sign-test", {
+        variable_name: colLabel(primaryCol),
+        values: getSlice(primaryCol),
+        hypothesized_median: hMed,
+        alternative: alt,
+        confidence: conf,
+      });
+      onResult(`1-Sample Sign Test: ${colLabel(primaryCol)}`, toolId, data);
+      return;
+    }
+    case "moods-median": {
+      if (multiCols.length < 2) throw new Error("Select at least 2 group columns.");
+      const data = await postStat<Record<string, unknown>>("/api/nonparam/moods-median", {
+        samples: multiCols.map((id) => getSlice(id)),
+        labels: multiCols.map(colLabel),
+        alpha,
+      });
+      onResult(`Mood's Median Test`, toolId, data);
+      return;
+    }
+    case "friedman": {
+      if (multiCols.length < 3) throw new Error("Select at least 3 treatment columns (equal rows = blocks).");
+      const maxLen = Math.max(...multiCols.map((id) => getSlice(id).length));
+      const data = await postStat<Record<string, unknown>>("/api/nonparam/friedman", {
+        columns: multiCols.map((id) => getSlice(id, maxLen)),
+        treatment_labels: multiCols.map(colLabel),
+        alpha,
+      });
+      onResult(`Friedman Test`, toolId, data);
+      return;
+    }
+    case "runs-test": {
+      const cutoff = extra.cutoff?.trim() ? Number(extra.cutoff) : null;
+      const data = await postStat<Record<string, unknown>>("/api/nonparam/runs-test", {
+        variable_name: colLabel(primaryCol),
+        values: getSlice(primaryCol),
+        cutoff,
+        alpha,
+      });
+      onResult(`Runs Test: ${colLabel(primaryCol)}`, toolId, data);
+      return;
+    }
+    case "tally": {
+      const data = await postStat<Record<string, unknown>>("/api/tables/tally", {
+        variable_name: colLabel(primaryCol),
+        values: getSlice(primaryCol),
+      });
+      onResult(`Tally: ${colLabel(primaryCol)}`, toolId, data);
+      return;
+    }
+    case "chi-square-gof": {
+      const vals = getSlice(primaryCol);
+      const cats = secondaryCol ? getSlice(secondaryCol, vals.length) : null;
+      const props = extra.expectedProps?.trim()
+        ? extra.expectedProps.split(",").map((s) => Number(s.trim()))
+        : null;
+      const data = await postStat<Record<string, unknown>>("/api/tables/chi-square-gof", {
+        variable_name: colLabel(primaryCol),
+        values: vals,
+        categories: cats,
+        expected_proportions: props,
+        is_raw: extra.gofRaw === "raw",
+        alpha,
+      });
+      onResult(`Chi-Square Goodness-of-Fit: ${colLabel(primaryCol)}`, toolId, data);
+      return;
+    }
+    case "equiv-1sample": {
+      const lb = reqNum(extra.lowerBound, "Lower equivalence limit");
+      const ub = reqNum(extra.upperBound, "Upper equivalence limit");
+      const targ = Number(extra.hypMean ?? "0") || 0;
+      const data = await postStat<Record<string, unknown>>("/api/equivalence/one-sample", {
+        variable_name: colLabel(primaryCol),
+        values: getSlice(primaryCol),
+        lower_bound: lb,
+        upper_bound: ub,
+        target: targ,
+        alpha,
+      });
+      onResult(`1-Sample Equivalence (TOST): ${colLabel(primaryCol)}`, toolId, data);
+      return;
+    }
+    case "equiv-2sample": {
+      if (!secondaryCol) throw new Error("Select Sample 2 column.");
+      const lb = reqNum(extra.lowerBound, "Lower equivalence limit");
+      const ub = reqNum(extra.upperBound, "Upper equivalence limit");
+      const data = await postStat<Record<string, unknown>>("/api/equivalence/two-sample", {
+        sample1: getSlice(primaryCol),
+        sample2: getSlice(secondaryCol),
+        label1: colLabel(primaryCol),
+        label2: colLabel(secondaryCol),
+        lower_bound: lb,
+        upper_bound: ub,
+        alpha,
+      });
+      onResult(`2-Sample Equivalence (TOST)`, toolId, data);
+      return;
+    }
+    case "equiv-paired": {
+      if (!secondaryCol) throw new Error("Select Sample 2 column.");
+      const lb = reqNum(extra.lowerBound, "Lower equivalence limit");
+      const ub = reqNum(extra.upperBound, "Upper equivalence limit");
+      const data = await postStat<Record<string, unknown>>("/api/equivalence/paired", {
+        sample1: getSlice(primaryCol),
+        sample2: getSlice(secondaryCol),
+        label1: colLabel(primaryCol),
+        label2: colLabel(secondaryCol),
+        lower_bound: lb,
+        upper_bound: ub,
+        alpha,
+      });
+      onResult(`Paired Equivalence (TOST)`, toolId, data);
+      return;
+    }
+    case "ts-trend": {
+      const horizon = Math.max(0, Number(extra.horizon ?? "0") || 0);
+      const model = (extra.trendModel ?? "linear") as "linear" | "quadratic" | "exponential";
+      const data = await postStat<Record<string, unknown>>("/api/timeseries/trend", {
+        variable_name: colLabel(primaryCol),
+        values: getSlice(primaryCol),
+        model,
+        forecast_horizon: horizon,
+      });
+      onResult(`Trend Analysis (${model}): ${colLabel(primaryCol)}`, toolId, data);
+      return;
+    }
+    case "ts-moving-avg": {
+      const win = Math.max(2, Number(extra.maWindow ?? "3") || 3);
+      const horizon = Math.max(0, Number(extra.horizon ?? "0") || 0);
+      const data = await postStat<Record<string, unknown>>("/api/timeseries/moving-average", {
+        variable_name: colLabel(primaryCol),
+        values: getSlice(primaryCol),
+        window: win,
+        centered: extra.maCentered === "yes",
+        forecast_horizon: horizon,
+      });
+      onResult(`Moving Average (${win}): ${colLabel(primaryCol)}`, toolId, data);
+      return;
+    }
+    case "ts-single-exp": {
+      const horizon = Math.max(0, Number(extra.horizon ?? "0") || 0);
+      const wt = extra.tsWeight?.trim() ? Number(extra.tsWeight) : null;
+      const data = await postStat<Record<string, unknown>>("/api/timeseries/single-exp", {
+        variable_name: colLabel(primaryCol),
+        values: getSlice(primaryCol),
+        weight: wt,
+        forecast_horizon: horizon,
+      });
+      onResult(`Single Exp Smoothing: ${colLabel(primaryCol)}`, toolId, data);
+      return;
+    }
+    case "ts-double-exp": {
+      const horizon = Math.max(0, Number(extra.horizon ?? "0") || 0);
+      const lw = extra.tsWeight?.trim() ? Number(extra.tsWeight) : null;
+      const tw = extra.tsTrendWeight?.trim() ? Number(extra.tsTrendWeight) : null;
+      const data = await postStat<Record<string, unknown>>("/api/timeseries/double-exp", {
+        variable_name: colLabel(primaryCol),
+        values: getSlice(primaryCol),
+        level_weight: lw,
+        trend_weight: tw,
+        forecast_horizon: horizon,
+      });
+      onResult(`Double Exp Smoothing: ${colLabel(primaryCol)}`, toolId, data);
+      return;
+    }
+    case "ts-acf-pacf": {
+      const ml = extra.maxLag?.trim() ? Number(extra.maxLag) : null;
+      const data = await postStat<Record<string, unknown>>("/api/timeseries/acf-pacf", {
+        variable_name: colLabel(primaryCol),
+        values: getSlice(primaryCol),
+        max_lag: ml,
+      });
+      onResult(`ACF & PACF: ${colLabel(primaryCol)}`, toolId, data);
+      return;
+    }
+    case "ts-adf": {
+      const reg = (extra.adfReg ?? "c") as "c" | "ct" | "n";
+      const data = await postStat<Record<string, unknown>>("/api/timeseries/adf", {
+        variable_name: colLabel(primaryCol),
+        values: getSlice(primaryCol),
+        regression: reg,
+        alpha,
+      });
+      onResult(`ADF Stationarity Test: ${colLabel(primaryCol)}`, toolId, data);
+      return;
+    }
+    case "mv-pca": {
+      if (multiCols.length < 2) throw new Error("Select at least 2 numeric variables for PCA.");
+      const maxLen = Math.max(...multiCols.map((id) => getSlice(id).length));
+      const data = await postStat<Record<string, unknown>>("/api/multivariate/pca", {
+        columns: multiCols.map((id) => getSlice(id, maxLen)),
+        labels: multiCols.map(colLabel),
+        standardize: extra.standardize !== "no",
+      });
+      onResult(`Principal Components Analysis`, toolId, data);
+      return;
+    }
+    case "mv-kmeans": {
+      if (multiCols.length < 1) throw new Error("Select at least 1 variable for K-Means.");
+      const k = Math.max(2, reqNum(extra.nClusters ?? "3", "Number of clusters"));
+      const maxLen = Math.max(...multiCols.map((id) => getSlice(id).length));
+      const data = await postStat<Record<string, unknown>>("/api/multivariate/kmeans", {
+        columns: multiCols.map((id) => getSlice(id, maxLen)),
+        labels: multiCols.map(colLabel),
+        n_clusters: k,
+        standardize: extra.standardize !== "no",
+      });
+      onResult(`K-Means Clustering (k=${k})`, toolId, data);
+      return;
+    }
+    case "rel-weibull": {
+      const times = getSlice(primaryCol);
+      const censor = secondaryCol ? getSlice(secondaryCol, times.length) : null;
+      const data = await postStat<Record<string, unknown>>("/api/reliability/weibull", {
+        variable_name: colLabel(primaryCol),
+        times,
+        censor,
+        confidence: conf,
+      });
+      onResult(`Weibull Distribution Analysis: ${colLabel(primaryCol)}`, toolId, data);
+      return;
+    }
+    case "power-estimation": {
+      const param = extra.estParam === "Proportion" ? "Proportion" : "Mean";
+      const moe = reqNum(extra.moe, "Margin of error");
+      const data = await postStat<Record<string, unknown>>("/api/power/estimation", {
+        parameter: param,
+        margin_of_error: moe,
+        confidence: conf,
+        planning_stdev: param === "Mean" ? reqNum(extra.planStdev, "Planning StDev") : null,
+        planning_proportion: param === "Proportion" ? reqNum(extra.planProp ?? "0.5", "Planning Proportion") : 0.5,
+      });
+      onResult(`Sample Size for Estimation (${param})`, toolId, data);
+      return;
+    }
+    case "power-calculate": {
+      const testType = (extra.pwrTest ?? "2-Sample t") as any;
+      const effList = (extra.effects ?? "")
+        .split(",")
+        .map((s) => Number(s.trim()))
+        .filter((v) => Number.isFinite(v));
+      if (effList.length === 0) throw new Error("Enter at least one Difference / Comparison Proportion.");
+      const ssList = extra.sampleSizes?.trim()
+        ? extra.sampleSizes.split(",").map((s) => Number(s.trim())).filter((v) => Number.isFinite(v))
+        : null;
+      const pwList = extra.targetPowers?.trim()
+        ? extra.targetPowers.split(",").map((s) => Number(s.trim())).filter((v) => Number.isFinite(v))
+        : null;
+      const data = await postStat<Record<string, unknown>>("/api/power/calculate", {
+        test_type: testType,
+        effects: effList,
+        alpha,
+        stdev: extra.planStdev?.trim() ? Number(extra.planStdev) : null,
+        sample_sizes: ssList,
+        target_powers: pwList,
+        baseline_proportion: extra.baseProp?.trim() ? Number(extra.baseProp) : null,
+        n_levels: extra.nLevels?.trim() ? Number(extra.nLevels) : null,
+      });
+      onResult(`Power & Sample Size: ${testType}`, toolId, data);
+      return;
+    }
+    case "glm": {
+      if (multiCols.length < 1) throw new Error("Select at least 1 categorical Factor column.");
+      const resp = getSlice(primaryCol);
+      const data = await postStat<Record<string, unknown>>("/api/anova/glm", {
+        response_name: colLabel(primaryCol),
+        response: resp,
+        factor_names: multiCols.map(colLabel),
+        factor_columns: multiCols.map((id) => getSlice(id, resp.length)),
+        covariate_names: ctx.multiCols2.map(colLabel),
+        covariate_columns: ctx.multiCols2.map((id) => getSlice(id, resp.length)),
+        include_interactions: extra.glmInter === "yes",
+      });
+      onResult(`General Linear Model: ${colLabel(primaryCol)}`, toolId, data);
+      return;
+    }
+    case "nested-anova": {
+      if (multiCols.length < 2) throw new Error("Select at least 2 nested factor columns in hierarchical order (A, B...).");
+      const resp = getSlice(primaryCol);
+      const data = await postStat<Record<string, unknown>>("/api/anova/nested", {
+        response_name: colLabel(primaryCol),
+        response: resp,
+        factor_names: multiCols.map(colLabel),
+        factor_columns: multiCols.map((id) => getSlice(id, resp.length)),
+      });
+      onResult(`Fully Nested ANOVA: ${colLabel(primaryCol)}`, toolId, data);
+      return;
+    }
+    case "manova": {
+      if (multiCols.length < 2) throw new Error("Select at least 2 continuous Response columns.");
+      if (ctx.multiCols2.length < 1) throw new Error("Select at least 1 Factor column.");
+      const maxLen = Math.max(...multiCols.map((id) => getSlice(id).length));
+      const data = await postStat<Record<string, unknown>>("/api/anova/manova", {
+        response_names: multiCols.map(colLabel),
+        response_columns: multiCols.map((id) => getSlice(id, maxLen)),
+        factor_names: ctx.multiCols2.map(colLabel),
+        factor_columns: ctx.multiCols2.map((id) => getSlice(id, maxLen)),
+        include_interactions: extra.glmInter === "yes",
+      });
+      onResult(`General MANOVA (${multiCols.map(colLabel).join(", ")})`, toolId, data);
+      return;
+    }
+    case "ordinal-logistic": {
+      if (multiCols.length < 1) throw new Error("Select at least 1 Predictor column.");
+      const resp = getSlice(primaryCol);
+      const data = await postStat<Record<string, unknown>>("/api/regression/ordinal-logistic", {
+        response_name: colLabel(primaryCol),
+        response: resp,
+        predictor_names: multiCols.map(colLabel),
+        predictors: multiCols.map((id) => getSlice(id, resp.length)),
+        link: (extra.ordLink ?? "logit") as "logit" | "probit" | "cloglog",
+      });
+      onResult(`Ordinal Logistic Regression: ${colLabel(primaryCol)}`, toolId, data);
+      return;
+    }
+    case "nominal-logistic": {
+      if (multiCols.length < 1) throw new Error("Select at least 1 Predictor column.");
+      const resp = getSlice(primaryCol);
+      const data = await postStat<Record<string, unknown>>("/api/regression/nominal-logistic", {
+        response_name: colLabel(primaryCol),
+        response: resp,
+        predictor_names: multiCols.map(colLabel),
+        predictors: multiCols.map((id) => getSlice(id, resp.length)),
+        reference_level: extra.refLevel?.trim() ? extra.refLevel.trim() : null,
+      });
+      onResult(`Nominal Logistic Regression: ${colLabel(primaryCol)}`, toolId, data);
+      return;
+    }
+    case "orthogonal-regression": {
+      if (!secondaryCol) throw new Error("Select Predictor (X) column.");
+      const yVals = getSlice(primaryCol);
+      const ratio = reqNum(extra.errVarRatio ?? "1.0", "Error variance ratio (Var(Y)/Var(X))");
+      const data = await postStat<Record<string, unknown>>("/api/regression/orthogonal", {
+        y_name: colLabel(primaryCol),
+        x_name: colLabel(secondaryCol),
+        y_values: yVals,
+        x_values: getSlice(secondaryCol, yVals.length),
+        error_variance_ratio: ratio,
+        confidence: conf,
+      });
+      onResult(`Orthogonal Regression: ${colLabel(primaryCol)} vs ${colLabel(secondaryCol)}`, toolId, data);
+      return;
+    }
+    case "pls-regression": {
+      if (multiCols.length < 1) throw new Error("Select at least 1 Predictor column.");
+      const resp = getSlice(primaryCol);
+      const nComp = extra.plsComponents?.trim() ? Number(extra.plsComponents) : null;
+      const data = await postStat<Record<string, unknown>>("/api/regression/pls", {
+        response_name: colLabel(primaryCol),
+        response: resp,
+        predictor_names: multiCols.map(colLabel),
+        predictors: multiCols.map((id) => getSlice(id, resp.length)),
+        n_components: nComp,
+        standardize: extra.standardize !== "no",
+      });
+      onResult(`PLS Regression: ${colLabel(primaryCol)}`, toolId, data);
+      return;
+    }
+    case "ts-arima": {
+      const pVal = Number(extra.arimaP ?? "1") || 0;
+      const dVal = Number(extra.arimaD ?? "0") || 0;
+      const qVal = Number(extra.arimaQ ?? "0") || 0;
+      const spVal = Number(extra.sarimaP ?? "0") || 0;
+      const sdVal = Number(extra.sarimaD ?? "0") || 0;
+      const sqVal = Number(extra.sarimaQ ?? "0") || 0;
+      const sPer = Number(extra.sarimaS ?? "0") || 0;
+      const horizon = Math.max(0, Number(extra.horizon ?? "0") || 0);
+      const data = await postStat<Record<string, unknown>>("/api/timeseries/arima", {
+        variable_name: colLabel(primaryCol),
+        values: getSlice(primaryCol),
+        p: pVal,
+        d: dVal,
+        q: qVal,
+        P: spVal,
+        D: sdVal,
+        Q: sqVal,
+        s: sPer,
+        include_constant: extra.arimaConst !== "no",
+        forecast_horizon: horizon,
+        confidence: conf,
+      });
+      onResult(`ARIMA(${pVal},${dVal},${qVal}): ${colLabel(primaryCol)}`, toolId, data);
+      return;
+    }
+    case "ts-winters": {
+      const per = reqNum(extra.seasonalPeriod, "Seasonal length (period)");
+      const horizon = Math.max(0, Number(extra.horizon ?? "0") || 0);
+      const data = await postStat<Record<string, unknown>>("/api/timeseries/winters", {
+        variable_name: colLabel(primaryCol),
+        values: getSlice(primaryCol),
+        seasonal_period: per,
+        seasonal_type: extra.wintersType === "mul" ? "mul" : "add",
+        level_weight: extra.tsWeight?.trim() ? Number(extra.tsWeight) : null,
+        trend_weight: extra.tsTrendWeight?.trim() ? Number(extra.tsTrendWeight) : null,
+        seasonal_weight: extra.tsSeasWeight?.trim() ? Number(extra.tsSeasWeight) : null,
+        forecast_horizon: horizon,
+      });
+      onResult(`Winters' Method: ${colLabel(primaryCol)}`, toolId, data);
+      return;
+    }
+    case "ts-decomposition": {
+      const per = reqNum(extra.seasonalPeriod, "Seasonal length (period)");
+      const data = await postStat<Record<string, unknown>>("/api/timeseries/decomposition", {
+        variable_name: colLabel(primaryCol),
+        values: getSlice(primaryCol),
+        seasonal_period: per,
+        model: extra.decompModel === "multiplicative" ? "multiplicative" : "additive",
+      });
+      onResult(`Decomposition: ${colLabel(primaryCol)}`, toolId, data);
+      return;
+    }
+    case "ts-ccf": {
+      if (!secondaryCol) throw new Error("Select Second Series (Y) column.");
+      const xVals = getSlice(primaryCol);
+      const ml = extra.maxLag?.trim() ? Number(extra.maxLag) : null;
+      const data = await postStat<Record<string, unknown>>("/api/timeseries/ccf", {
+        x_name: colLabel(primaryCol),
+        y_name: colLabel(secondaryCol),
+        x_values: xVals,
+        y_values: getSlice(secondaryCol, xVals.length),
+        max_lag: ml,
+      });
+      onResult(`Cross Correlation: ${colLabel(primaryCol)} & ${colLabel(secondaryCol)}`, toolId, data);
+      return;
+    }
+    case "hotelling-t2": {
+      if (multiCols.length < 2) throw new Error("Select at least 2 numeric Variables.");
+      const maxLen = Math.max(...multiCols.map((id) => getSlice(id).length));
+      const sgCol = secondaryCol ? getSlice(secondaryCol, maxLen) : null;
+      const t2Alpha = Number(extra.t2Alpha ?? "0.0027") || 0.0027;
+      const data = await postStat<Record<string, unknown>>("/api/spc/hotelling-t2", {
+        columns: multiCols.map((id) => getSlice(id, maxLen)),
+        labels: multiCols.map(colLabel),
+        subgroup_col: sgCol,
+        alpha: t2Alpha,
+      });
+      onResult(`Hotelling T² Chart (${multiCols.map(colLabel).join(", ")})`, toolId, data);
+      return;
+    }
+    case "equiv-crossover-2x2": {
+      const seqCol = multiCols[0];
+      const trtCol = ctx.multiCols2[0];
+      if (!secondaryCol || !thirdCol || !seqCol || !trtCol) {
+        throw new Error("Select Response, Subject, Period, Sequence, and Treatment columns.");
+      }
+      const resp = getSlice(primaryCol);
+      const lb = reqNum(extra.lowerBound, "Lower equivalence limit");
+      const ub = reqNum(extra.upperBound, "Upper equivalence limit");
+      const data = await postStat<Record<string, unknown>>("/api/equivalence/crossover-2x2", {
+        response_name: colLabel(primaryCol),
+        response: resp,
+        subject: getSlice(secondaryCol, resp.length),
+        period: getSlice(thirdCol, resp.length),
+        sequence: getSlice(seqCol, resp.length),
+        treatment: getSlice(trtCol, resp.length),
+        lower_bound: lb,
+        upper_bound: ub,
+        alpha,
+      });
+      onResult(`2x2 Crossover Equivalence: ${colLabel(primaryCol)}`, toolId, data);
+      return;
+    }
+    case "mv-factor": {
+      if (multiCols.length < 2) throw new Error("Select at least 2 numeric variables for Factor Analysis.");
+      const maxLen = Math.max(...multiCols.map((id) => getSlice(id).length));
+      const nf = extra.nFactors?.trim() ? Number(extra.nFactors) : null;
+      const data = await postStat<Record<string, unknown>>("/api/multivariate/factor", {
+        columns: multiCols.map((id) => getSlice(id, maxLen)),
+        labels: multiCols.map(colLabel),
+        n_factors: nf,
+        method: extra.faMethod === "ml" ? "ml" : "pc",
+        rotation: (extra.faRot ?? "varimax") as "none" | "varimax" | "quartimax",
+      });
+      onResult(`Factor Analysis (${extra.faMethod === "ml" ? "ML" : "PC"})`, toolId, data);
+      return;
+    }
+    case "mv-discriminant": {
+      if (multiCols.length < 1) throw new Error("Select at least 1 continuous predictor.");
+      const grp = getSlice(primaryCol);
+      const data = await postStat<Record<string, unknown>>("/api/multivariate/discriminant", {
+        group_name: colLabel(primaryCol),
+        group_col: grp,
+        predictor_names: multiCols.map(colLabel),
+        predictor_columns: multiCols.map((id) => getSlice(id, grp.length)),
+        method: extra.daMethod === "quadratic" ? "quadratic" : "linear",
+      });
+      onResult(`Discriminant Analysis (${extra.daMethod === "quadratic" ? "Quadratic" : "Linear"})`, toolId, data);
+      return;
+    }
+    case "mv-correspondence": {
+      if (!secondaryCol) throw new Error("Select Columns category variable.");
+      const rows = getSlice(primaryCol);
+      const cnts = thirdCol ? getSlice(thirdCol, rows.length) : null;
+      const data = await postStat<Record<string, unknown>>("/api/multivariate/correspondence", {
+        rows_name: colLabel(primaryCol),
+        cols_name: colLabel(secondaryCol),
+        rows_col: rows,
+        cols_col: getSlice(secondaryCol, rows.length),
+        counts_col: cnts,
+      });
+      onResult(`Correspondence Analysis: ${colLabel(primaryCol)} vs ${colLabel(secondaryCol)}`, toolId, data);
+      return;
+    }
+    case "mv-var-cluster": {
+      if (multiCols.length < 2) throw new Error("Select at least 2 numeric variables to cluster.");
+      const maxLen = Math.max(...multiCols.map((id) => getSlice(id).length));
+      const k = Math.max(1, reqNum(extra.nClusters ?? "2", "Number of clusters"));
+      const data = await postStat<Record<string, unknown>>("/api/multivariate/variable-cluster", {
+        columns: multiCols.map((id) => getSlice(id, maxLen)),
+        labels: multiCols.map(colLabel),
+        distance: extra.vcDist === "corr" ? "corr" : "abs_corr",
+        linkage_method: (extra.vcLink ?? "average") as "average" | "complete" | "single" | "ward",
+        n_clusters: k,
+      });
+      onResult(`Variable Clustering (${k} clusters)`, toolId, data);
+      return;
+    }
+    case "rel-cox": {
+      if (multiCols.length < 1) throw new Error("Select at least 1 predictor column.");
+      const times = getSlice(primaryCol);
+      const censor = secondaryCol ? getSlice(secondaryCol, times.length) : null;
+      const data = await postStat<Record<string, unknown>>("/api/reliability/cox", {
+        time_name: colLabel(primaryCol),
+        times,
+        censor,
+        predictor_names: multiCols.map(colLabel),
+        predictors: multiCols.map((id) => getSlice(id, times.length)),
+        ties: extra.coxTies === "efron" ? "efron" : "breslow",
+        confidence: conf,
+      });
+      onResult(`Cox PH Regression: ${colLabel(primaryCol)}`, toolId, data);
+      return;
+    }
+    case "rel-probit": {
+      if (!secondaryCol) throw new Error("Select Events column.");
+      const st = getSlice(primaryCol);
+      const tr = thirdCol ? getSlice(thirdCol, st.length) : null;
+      const data = await postStat<Record<string, unknown>>("/api/reliability/probit", {
+        stress_name: colLabel(primaryCol),
+        stress: st,
+        events: getSlice(secondaryCol, st.length),
+        trials: tr,
+        confidence: conf,
+      });
+      onResult(`Probit Analysis: ${colLabel(secondaryCol)} vs ${colLabel(primaryCol)}`, toolId, data);
+      return;
+    }
+    case "rel-life-regression": {
+      if (multiCols.length < 1) throw new Error("Select at least 1 predictor column.");
+      const times = getSlice(primaryCol);
+      const censor = secondaryCol ? getSlice(secondaryCol, times.length) : null;
+      const dist = (extra.lifeDist ?? "weibull") as "weibull" | "lognormal" | "exponential";
+      const data = await postStat<Record<string, unknown>>("/api/reliability/life-regression", {
+        time_name: colLabel(primaryCol),
+        times,
+        censor,
+        predictor_names: multiCols.map(colLabel),
+        predictors: multiCols.map((id) => getSlice(id, times.length)),
+        distribution: dist,
+        confidence: conf,
+      });
+      onResult(`Regression with Life Data (${dist}): ${colLabel(primaryCol)}`, toolId, data);
+      return;
+    }
+    case "rel-alt": {
+      if (!secondaryCol) throw new Error("Select Accelerating Stress column.");
+      const times = getSlice(primaryCol);
+      const censor = thirdCol ? getSlice(thirdCol, times.length) : null;
+      const useS = reqNum(extra.useStress, "Design / Use Stress level");
+      const rel = (extra.altRel ?? "arrhenius") as "arrhenius" | "power" | "linear";
+      const dist = (extra.lifeDist ?? "weibull") as "weibull" | "lognormal" | "exponential";
+      const data = await postStat<Record<string, unknown>>("/api/reliability/alt", {
+        time_name: colLabel(primaryCol),
+        stress_name: colLabel(secondaryCol),
+        times,
+        stress: getSlice(secondaryCol, times.length),
+        use_stress: useS,
+        censor,
+        relationship: rel,
+        distribution: dist,
+        confidence: conf,
+      });
+      onResult(`ALT (${rel} / ${dist}): ${colLabel(primaryCol)}`, toolId, data);
+      return;
+    }
+    case "rel-warranty": {
+      const times = getSlice(primaryCol);
+      const censor = secondaryCol ? getSlice(secondaryCol, times.length) : null;
+      const units = reqNum(extra.unitsAtRisk, "Units at risk in fleet");
+      const horizon = reqNum(extra.warrantyPeriods, "Warranty periods horizon");
+      const dist = (extra.lifeDist ?? "weibull") as "weibull" | "lognormal" | "exponential";
+      const cpf = extra.costPerFail?.trim() ? Number(extra.costPerFail) : null;
+      const data = await postStat<Record<string, unknown>>("/api/reliability/warranty", {
+        time_name: colLabel(primaryCol),
+        times,
+        censor,
+        units_at_risk: units,
+        warranty_periods: horizon,
+        distribution: dist,
+        cost_per_failure: cpf,
+      });
+      onResult(`Warranty Analysis (${dist}): ${colLabel(primaryCol)}`, toolId, data);
+      return;
+    }
+    case "doe-analyze-mixture": {
+      if (multiCols.length < 2) throw new Error("Select at least 2 Mixture Component columns.");
+      const resp = getSlice(primaryCol);
+      const mdl = (extra.mixModel ?? "quadratic") as "linear" | "quadratic" | "special-cubic" | "full-cubic";
+      const goal = (extra.mixGoal ?? "maximize") as "none" | "maximize" | "minimize" | "target";
+      const targ = extra.mixTarget?.trim() ? Number(extra.mixTarget) : null;
+      const data = await postStat<Record<string, unknown>>("/api/doe/analyze-mixture", {
+        response_name: colLabel(primaryCol),
+        response: resp,
+        component_names: multiCols.map(colLabel),
+        components: multiCols.map((id) => getSlice(id, resp.length)),
+        model: mdl,
+        optimize_goal: goal,
+        optimize_target: targ,
+      });
+      onResult(`Mixture Design Analysis (${mdl}): ${colLabel(primaryCol)}`, toolId, data);
+      return;
+    }
+  }
+}
+
+export const ExpandedToolFields: React.FC<{ ctx: ExpandedPanelContext }> = ({ ctx }) => {
+  const { toolId, primaryCol, secondaryCol, thirdCol, multiCols, multiCols2, setFocusedField, setSecondaryCol, setMultiCols, setMultiCols2, colLabel, extra, setExtraVal } = ctx;
+
+  const colSlot = (label: string, val: string, fieldKey: string, clearFn?: () => void) => (
+    <div className="field-row">
+      <label>{label}</label>
+      <div className="field-assign-wrap">
+        <input
+          className="mt-input"
+          readOnly
+          value={val}
+          placeholder="Click & select column from left"
+          onFocus={() => setFocusedField(fieldKey)}
+          onClick={() => setFocusedField(fieldKey)}
+        />
+        {clearFn && val && (
+          <button type="button" className="btn-secondary" onClick={clearFn}>
+            Clear
+          </button>
+        )}
+      </div>
+    </div>
+  );
+
+  const numInput = (label: string, key: string, defaultVal = "", placeholder = "") => (
+    <div className="field-row">
+      <label>{label}</label>
+      <input
+        className="mt-input"
+        value={extra[key] ?? defaultVal}
+        placeholder={placeholder}
+        onChange={(e) => setExtraVal(key, e.target.value)}
+      />
+    </div>
+  );
+
+  return (
+    <>
+      {toolId === "equal-variances" && (
+        <div className="field-row">
+          <label>Data Input Format:</label>
+          <select
+            className="mt-select"
+            value={extra.evMode ?? "stacked"}
+            onChange={(e) => {
+              setExtraVal("evMode", e.target.value);
+              setFocusedField(e.target.value === "separate" ? "multi" : "primary");
+            }}
+          >
+            <option value="stacked">Response data are in one column (Response + Factor)</option>
+            <option value="separate">Response data are in a separate column for each factor level</option>
+          </select>
+        </div>
+      )}
+
+      {toolId === "equal-variances" && extra.evMode === "separate" ? (
+        colSlot(
+          "Responses (in separate columns, 2+):",
+          multiCols.map(colLabel).join(", "),
+          "multi",
+          () => setMultiCols([])
+        )
+      ) : (
+        <>
+      {(!EXPANDED_NO_PRIMARY_COL.has(toolId) ||
+        ((toolId === "poisson-rate-1sample" || toolId === "poisson-rate-2sample") && extra.poissonMode === "raw")) &&
+        colSlot(
+          toolId === "fitted-line" || toolId === "binary-logistic" || toolId === "poisson-regression" || toolId === "two-way-anova" || toolId === "equal-variances" || toolId === "taguchi-analyze" || toolId === "glm" || toolId === "nested-anova" || toolId === "ordinal-logistic" || toolId === "nominal-logistic" || toolId === "orthogonal-regression" || toolId === "pls-regression" || toolId === "equiv-crossover-2x2" || toolId === "doe-analyze-mixture"
+            ? "Response (Y):"
+            : toolId === "poisson-rate-1sample"
+              ? "Counts column:"
+              : toolId === "poisson-rate-2sample"
+                ? "Sample 1 counts column:"
+                : toolId === "mv-discriminant"
+              ? "Groups:"
+              : toolId === "mv-correspondence"
+                ? "Rows variable:"
+                : toolId === "ts-ccf"
+                  ? "First Series (X):"
+                  : toolId === "gage-linearity-bias"
+                    ? "Reference values:"
+                    : toolId === "attribute-agreement"
+                      ? "Assessments:"
+                      : toolId === "gage-rr-nested"
+                        ? "Part numbers:"
+                        : toolId === "rel-weibull" || toolId === "rel-cox" || toolId === "rel-life-regression" || toolId === "rel-alt" || toolId === "rel-warranty"
+                          ? "Failure / Censor Time:"
+                          : toolId === "rel-probit"
+                            ? "Stress / Stimulus:"
+                            : "Variables:",
+          primaryCol ? colLabel(primaryCol) : "",
+          "primary"
+        )}
+
+      {(toolId === "variance-2sample" ||
+        toolId === "equiv-2sample" ||
+        toolId === "equiv-paired" ||
+        toolId === "equiv-crossover-2x2" ||
+        toolId === "fitted-line" ||
+        toolId === "orthogonal-regression" ||
+        toolId === "ts-ccf" ||
+        toolId === "hotelling-t2" ||
+        toolId === "mv-correspondence" ||
+        toolId === "two-way-anova" ||
+        (toolId === "equal-variances" && extra.evMode !== "separate") ||
+        (toolId === "poisson-rate-2sample" && extra.poissonMode === "raw") ||
+        toolId === "laney-attribute" ||
+        toolId === "gage-linearity-bias" ||
+        toolId === "attribute-agreement" ||
+        toolId === "gage-rr-nested" ||
+        toolId === "taguchi-analyze" ||
+        toolId === "chi-square-gof" ||
+        toolId === "rel-weibull" ||
+        toolId === "rel-cox" ||
+        toolId === "rel-probit" ||
+        toolId === "rel-life-regression" ||
+        toolId === "rel-alt" ||
+        toolId === "rel-warranty") &&
+        colSlot(
+          toolId === "fitted-line" || toolId === "orthogonal-regression"
+            ? "Predictor (X):"
+            : toolId === "ts-ccf"
+              ? "Second Series (Y):"
+              : toolId === "rel-probit"
+                ? "Number of Events (or 0/1):"
+                : toolId === "rel-alt"
+                  ? "Accelerating Stress column:"
+                  : toolId === "hotelling-t2"
+                    ? "Subgroup ID column (optional, blank=Indiv):"
+                    : toolId === "equiv-crossover-2x2"
+                      ? "Subject ID:"
+                      : toolId === "mv-correspondence"
+                        ? "Columns variable:"
+                        : toolId === "two-way-anova"
+                          ? "Factor A:"
+                          : toolId === "equal-variances"
+                            ? "Factor:"
+                            : toolId === "poisson-rate-2sample"
+                              ? "Sample 2 counts column:"
+                              : toolId === "laney-attribute"
+                                ? "Subgroup sizes column (optional):"
+                                : toolId === "gage-linearity-bias"
+                                  ? "Measurements:"
+                                  : toolId === "attribute-agreement"
+                                    ? "Samples:"
+                                    : toolId === "gage-rr-nested"
+                                      ? "Operators:"
+                                      : toolId === "taguchi-analyze"
+                                        ? "Replicate Response 2 (optional):"
+                                        : toolId === "chi-square-gof"
+                                          ? "Category names column (optional):"
+                                          : toolId === "rel-weibull" || toolId === "rel-cox" || toolId === "rel-life-regression" || toolId === "rel-warranty"
+                                            ? "Censor column (1=Fail, 0=Censored, opt.):"
+                                            : "Sample 2:",
+          secondaryCol ? colLabel(secondaryCol) : "",
+          "secondary",
+          () => setSecondaryCol("")
+        )}
+        </>
+      )}
+
+      {(toolId === "two-way-anova" || toolId === "attribute-agreement" || toolId === "gage-rr-nested" || toolId === "equiv-crossover-2x2" || toolId === "mv-correspondence" || toolId === "rel-probit" || toolId === "rel-alt") &&
+        colSlot(
+          toolId === "two-way-anova"
+            ? "Factor B:"
+            : toolId === "rel-probit"
+              ? "Number of Trials column (opt., blank=1):"
+              : toolId === "rel-alt"
+                ? "Censor column (1=Fail, 0=Censored, opt.):"
+                : toolId === "equiv-crossover-2x2"
+                  ? "Period:"
+                  : toolId === "mv-correspondence"
+                    ? "Counts column (optional):"
+                    : toolId === "attribute-agreement"
+                      ? "Appraisers:"
+                      : "Measurements:",
+          thirdCol ? colLabel(thirdCol) : "",
+          "third"
+        )}
+
+      {(toolId === "correlation" ||
+        toolId === "binary-logistic" ||
+        toolId === "poisson-regression" ||
+        toolId === "ordinal-logistic" ||
+        toolId === "nominal-logistic" ||
+        toolId === "pls-regression" ||
+        toolId === "rel-cox" ||
+        toolId === "rel-life-regression" ||
+        toolId === "glm" ||
+        toolId === "nested-anova" ||
+        toolId === "manova" ||
+        toolId === "hotelling-t2" ||
+        toolId === "equiv-crossover-2x2" ||
+        toolId === "mv-factor" ||
+        toolId === "mv-discriminant" ||
+        toolId === "mv-var-cluster" ||
+        toolId === "taguchi-analyze" ||
+        toolId === "doe-analyze-mixture" ||
+        toolId === "moods-median" ||
+        toolId === "friedman" ||
+        toolId === "mv-pca" ||
+        toolId === "mv-kmeans" ||
+        toolId === "attribute-agreement") &&
+        colSlot(
+          toolId === "attribute-agreement"
+            ? "Known Standard column (optional):"
+            : toolId === "equiv-crossover-2x2"
+              ? "Sequence column:"
+              : toolId === "binary-logistic" || toolId === "poisson-regression" || toolId === "ordinal-logistic" || toolId === "nominal-logistic" || toolId === "pls-regression" || toolId === "mv-discriminant" || toolId === "rel-cox" || toolId === "rel-life-regression"
+                ? "Predictors:"
+                : toolId === "glm"
+                  ? "Factors (categorical):"
+                  : toolId === "nested-anova"
+                    ? "Nested Factors (in order: A, B(A), ...):"
+                    : toolId === "manova"
+                      ? "Responses (2+ continuous):"
+                      : toolId === "taguchi-analyze"
+                        ? "Factor columns:"
+                        : toolId === "doe-analyze-mixture"
+                          ? "Component columns:"
+                          : "Variables / Group Columns:",
+          multiCols.map(colLabel).join(", "),
+          "multi",
+          () => setMultiCols([])
+        )}
+
+      {(toolId === "glm" || toolId === "manova" || toolId === "equiv-crossover-2x2") &&
+        colSlot(
+          toolId === "glm"
+            ? "Covariates (optional continuous):"
+            : toolId === "equiv-crossover-2x2"
+              ? "Treatment column:"
+              : "Factors (1+ categorical):",
+          multiCols2.map(colLabel).join(", "),
+          "multi2",
+          () => setMultiCols2([])
+        )}
+
+      {(toolId === "glm" || toolId === "manova") && (
+        <label style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 12 }}>
+          <input
+            type="checkbox"
+            checked={extra.glmInter === "yes"}
+            onChange={(e) => setExtraVal("glmInter", e.target.checked ? "yes" : "no")}
+          />
+          Include 2-Way Factor Interactions (Type III SS)
+        </label>
+      )}
+
+      {toolId === "ordinal-logistic" && (
+        <div className="field-row">
+          <label>Link Function:</label>
+          <select className="mt-select" value={extra.ordLink ?? "logit"} onChange={(e) => setExtraVal("ordLink", e.target.value)}>
+            <option value="logit">Logit (default)</option>
+            <option value="probit">Normit / Probit</option>
+            <option value="cloglog">Gompit / Complementary Log-Log</option>
+          </select>
+        </div>
+      )}
+
+      {toolId === "nominal-logistic" && numInput("Reference Event Level (blank = first level):", "refLevel")}
+
+      {toolId === "orthogonal-regression" && (
+        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
+          {numInput("Error Variance Ratio (σ_y² / σ_x²):", "errVarRatio", "1.0")}
+          {numInput("Confidence level (%):", "confidence", "95")}
+        </div>
+      )}
+
+      {toolId === "pls-regression" && (
+        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
+          {numInput("Components to extract (blank = CV Optimal):", "plsComponents")}
+          <div className="field-row">
+            <label>Standardize Predictors:</label>
+            <select className="mt-select" value={extra.standardize ?? "yes"} onChange={(e) => setExtraVal("standardize", e.target.value)}>
+              <option value="yes">Yes (Scale to unit variance)</option>
+              <option value="no">No (Raw scale)</option>
+            </select>
+          </div>
+        </div>
+      )}
+
+      {toolId === "one-sample-z" && (
+        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
+          {numInput("Known standard deviation (σ):", "knownSigma", "", "Required > 0")}
+          {numInput("Hypothesized mean:", "hypMean", "0")}
+        </div>
+      )}
+
+      {(toolId === "poisson-rate-1sample" || toolId === "poisson-rate-2sample") && (
+        <div className="field-row">
+          <label>Data Input Format:</label>
+          <select className="mt-select" value={extra.poissonMode ?? "summarized"} onChange={(e) => setExtraVal("poissonMode", e.target.value)}>
+            <option value="summarized">Summarized data (Occurrences &amp; Length)</option>
+            <option value="raw">Each column contains counts (Raw worksheet data)</option>
+          </select>
+        </div>
+      )}
+
+      {toolId === "poisson-rate-1sample" && (
+        extra.poissonMode === "raw" ? (
+          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
+            {numInput("Length per observation (default 1):", "poissonUnitLen", "1", "1")}
+            {numInput("Hypothesized rate:", "hypRate", "1")}
+          </div>
+        ) : (
+          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 8 }}>
+            {numInput("Occurrences:", "occ1", "", "Integer >= 0")}
+            {numInput("Length of observation:", "len1", "", "> 0")}
+            {numInput("Hypothesized rate:", "hypRate", "1")}
+          </div>
+        )
+      )}
+
+      {toolId === "poisson-rate-2sample" && (
+        extra.poissonMode === "raw" ? (
+          numInput("Length per observation row (default 1):", "poissonUnitLen", "1", "1")
+        ) : (
+          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
+            {numInput("Sample 1 Occurrences:", "occ1")}
+            {numInput("Sample 1 Length:", "len1")}
+            {numInput("Sample 2 Occurrences:", "occ2")}
+            {numInput("Sample 2 Length:", "len2")}
+          </div>
+        )
+      )}
+
+      {toolId === "variance-1sample" && numInput("Hypothesized StDev:", "hypStdev", "", "Required > 0")}
+
+      {toolId === "correlation" && (
+        <div className="field-row">
+          <label>Method:</label>
+          <select className="mt-select" value={extra.corrMethod ?? "pearson"} onChange={(e) => setExtraVal("corrMethod", e.target.value)}>
+            <option value="pearson">Pearson product moment</option>
+            <option value="spearman">Spearman rank correlation</option>
+          </select>
+        </div>
+      )}
+
+      {toolId === "fitted-line" && (
+        <div className="field-row">
+          <label>Regression Model:</label>
+          <select className="mt-select" value={extra.degree ?? "1"} onChange={(e) => setExtraVal("degree", e.target.value)}>
+            <option value="1">Linear</option>
+            <option value="2">Quadratic</option>
+            <option value="3">Cubic</option>
+          </select>
+        </div>
+      )}
+
+      {toolId === "rare-event-chart" && (
+        <div className="field-row">
+          <label>Chart Type:</label>
+          <select className="mt-select" value={extra.rareKind ?? "G"} onChange={(e) => setExtraVal("rareKind", e.target.value)}>
+            <option value="G">G Chart (Opportunities between events)</option>
+            <option value="T">T Chart (Time between events)</option>
+          </select>
+        </div>
+      )}
+
+      {toolId === "laney-attribute" && (
+        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
+          <div className="field-row">
+            <label>Chart Type:</label>
+            <select className="mt-select" value={extra.laneyKind ?? "Laney-P"} onChange={(e) => setExtraVal("laneyKind", e.target.value)}>
+              <option value="Laney-P">Laney P' (Proportion)</option>
+              <option value="Laney-U">Laney U' (Rate/unit)</option>
+            </select>
+          </div>
+          {numInput("Constant subgroup size:", "attrSampleSize", "", "Required if no size col")}
+        </div>
+      )}
+
+      {toolId === "run-chart" && numInput("Subgroup size (1 = individual):", "subgroupSize", "1")}
+
+      {toolId === "tolerance-interval" && (
+        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 8 }}>
+          {numInput("Minimum % in population:", "popPercent", "95")}
+          {numInput("Confidence level (%):", "confidence", "95")}
+          <div className="field-row">
+            <label>Interval Type:</label>
+            <select className="mt-select" value={extra.tolSide ?? "two-sided"} onChange={(e) => setExtraVal("tolSide", e.target.value)}>
+              <option value="two-sided">Two-sided</option>
+              <option value="lower">Lower bound</option>
+              <option value="upper">Upper bound</option>
+            </select>
+          </div>
+        </div>
+      )}
+
+      {toolId === "acceptance-sampling" && (
+        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 8 }}>
+          {numInput("Lot Size (N):", "lotSize")}
+          {numInput("Sample Size (n):", "sampleSize")}
+          {numInput("Acceptance # (c):", "acceptC")}
+          {numInput("AQL (%):", "aqlPct", "1.0")}
+          {numInput("RQL (%):", "rqlPct", "5.0")}
+        </div>
+      )}
+
+      {toolId === "type1-gage" && (
+        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 8 }}>
+          {numInput("Reference Value:", "referenceValue")}
+          {numInput("Tolerance (USL - LSL):", "tolerance")}
+          {numInput("% of Tolerance (k):", "kPercent", "20")}
+        </div>
+      )}
+
+      {(toolId === "gage-linearity-bias" || toolId === "gage-rr-nested") &&
+        numInput("Process Tolerance (USL - LSL, optional):", "tolerance")}
+
+      {toolId === "taguchi-analyze" && (
+        <div className="field-row">
+          <label>Signal-to-Noise Formula:</label>
+          <select className="mt-select" value={extra.taguchiGoal ?? "larger_is_better"} onChange={(e) => setExtraVal("taguchiGoal", e.target.value)}>
+            <option value="larger_is_better">Larger is better</option>
+            <option value="smaller_is_better">Smaller is better</option>
+            <option value="nominal_is_best">Nominal is best (requires 2 responses)</option>
+          </select>
+        </div>
+      )}
+
+      {toolId === "sign-test" && numInput("Hypothesized median:", "hypMean", "0")}
+      {toolId === "runs-test" && numInput("Custom Cutoff K (blank = Sample Mean):", "cutoff")}
+
+      {toolId === "chi-square-gof" && (
+        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
+          <div className="field-row">
+            <label>Input Format:</label>
+            <select className="mt-select" value={extra.gofRaw ?? "counts"} onChange={(e) => setExtraVal("gofRaw", e.target.value)}>
+              <option value="counts">Observed counts column</option>
+              <option value="raw">Raw categorical column</option>
+            </select>
+          </div>
+          {numInput("Expected proportions (csv, opt.=equal):", "expectedProps", "", "e.g. 0.25, 0.25, 0.5")}
+        </div>
+      )}
+
+      {(toolId === "equiv-1sample" || toolId === "equiv-2sample" || toolId === "equiv-paired" || toolId === "equiv-crossover-2x2") && (
+        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 8 }}>
+          {numInput("Lower Equivalence Limit:", "lowerBound")}
+          {numInput("Upper Equivalence Limit:", "upperBound")}
+          {numInput("Alpha (α):", "alpha", "0.05")}
+        </div>
+      )}
+
+      {toolId === "hotelling-t2" && numInput("Alpha for UCL (default = 0.0027):", "t2Alpha", "0.0027")}
+
+      {toolId === "mv-factor" && (
+        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 8 }}>
+          {numInput("Number of Factors (blank = Auto):", "nFactors")}
+          <div className="field-row">
+            <label>Extraction:</label>
+            <select className="mt-select" value={extra.faMethod ?? "pc"} onChange={(e) => setExtraVal("faMethod", e.target.value)}>
+              <option value="pc">Principal Components</option>
+              <option value="ml">Maximum Likelihood</option>
+            </select>
+          </div>
+          <div className="field-row">
+            <label>Rotation:</label>
+            <select className="mt-select" value={extra.faRot ?? "varimax"} onChange={(e) => setExtraVal("faRot", e.target.value)}>
+              <option value="varimax">Varimax</option>
+              <option value="quartimax">Quartimax</option>
+              <option value="none">None</option>
+            </select>
+          </div>
+        </div>
+      )}
+
+      {toolId === "mv-discriminant" && (
+        <div className="field-row">
+          <label>Discriminant Function:</label>
+          <select className="mt-select" value={extra.daMethod ?? "linear"} onChange={(e) => setExtraVal("daMethod", e.target.value)}>
+            <option value="linear">Linear (Pooled Covariance)</option>
+            <option value="quadratic">Quadratic (Separate Covariance)</option>
+          </select>
+        </div>
+      )}
+
+      {toolId === "mv-var-cluster" && (
+        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 8 }}>
+          <div className="field-row">
+            <label>Distance Measure:</label>
+            <select className="mt-select" value={extra.vcDist ?? "abs_corr"} onChange={(e) => setExtraVal("vcDist", e.target.value)}>
+              <option value="abs_corr">Absolute Correlation (1 - |r|)</option>
+              <option value="corr">Correlation (1 - r)</option>
+            </select>
+          </div>
+          <div className="field-row">
+            <label>Linkage Method:</label>
+            <select className="mt-select" value={extra.vcLink ?? "average"} onChange={(e) => setExtraVal("vcLink", e.target.value)}>
+              <option value="average">Average</option>
+              <option value="complete">Complete</option>
+              <option value="single">Single</option>
+              <option value="ward">Ward</option>
+            </select>
+          </div>
+          {numInput("Number of Clusters:", "nClusters", "2")}
+        </div>
+      )}
+
+      {(toolId === "ts-trend" || toolId === "ts-moving-avg" || toolId === "ts-single-exp" || toolId === "ts-double-exp") && (
+        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
+          {toolId === "ts-trend" && (
+            <div className="field-row">
+              <label>Model Type:</label>
+              <select className="mt-select" value={extra.trendModel ?? "linear"} onChange={(e) => setExtraVal("trendModel", e.target.value)}>
+                <option value="linear">Linear</option>
+                <option value="quadratic">Quadratic</option>
+                <option value="exponential">Exponential growth</option>
+              </select>
+            </div>
+          )}
+          {toolId === "ts-moving-avg" && numInput("MA Length (window):", "maWindow", "3")}
+          {(toolId === "ts-single-exp" || toolId === "ts-double-exp") &&
+            numInput("Level Weight α (blank = Optimal):", "tsWeight")}
+          {toolId === "ts-double-exp" && numInput("Trend Weight γ (blank = Optimal):", "tsTrendWeight")}
+          {numInput("Number of Forecasts:", "horizon", "0")}
+        </div>
+      )}
+
+      {(toolId === "ts-acf-pacf" || toolId === "ts-ccf") && numInput("Number of Lags (blank = Default):", "maxLag")}
+
+      {toolId === "ts-arima" && (
+        <>
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(4, 1fr)", gap: 6 }}>
+            {numInput("Nonseasonal AR (p):", "arimaP", "1")}
+            {numInput("Diff (d):", "arimaD", "0")}
+            {numInput("MA (q):", "arimaQ", "0")}
+            {numInput("Forecasts:", "horizon", "0")}
+            {numInput("Seasonal AR (P):", "sarimaP", "0")}
+            {numInput("Seas. Diff (D):", "sarimaD", "0")}
+            {numInput("Seas. MA (Q):", "sarimaQ", "0")}
+            {numInput("Period (S):", "sarimaS", "0")}
+          </div>
+          <label style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 12 }}>
+            <input
+              type="checkbox"
+              checked={extra.arimaConst !== "no"}
+              onChange={(e) => setExtraVal("arimaConst", e.target.checked ? "yes" : "no")}
+            />
+            Include constant term in model
+          </label>
+        </>
+      )}
+
+      {toolId === "ts-winters" && (
+        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
+          {numInput("Seasonal length (S >= 2):", "seasonalPeriod", "", "e.g. 4 or 12")}
+          <div className="field-row">
+            <label>Model Type:</label>
+            <select className="mt-select" value={extra.wintersType ?? "add"} onChange={(e) => setExtraVal("wintersType", e.target.value)}>
+              <option value="add">Additive</option>
+              <option value="mul">Multiplicative</option>
+            </select>
+          </div>
+          {numInput("Level Weight α (blank = Opt.):", "tsWeight")}
+          {numInput("Trend Weight γ (blank = Opt.):", "tsTrendWeight")}
+          {numInput("Seasonal Weight δ (blank = Opt.):", "tsSeasWeight")}
+          {numInput("Number of Forecasts:", "horizon", "0")}
+        </div>
+      )}
+
+      {toolId === "ts-decomposition" && (
+        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
+          {numInput("Seasonal length (S >= 2):", "seasonalPeriod", "", "e.g. 4 or 12")}
+          <div className="field-row">
+            <label>Model Type:</label>
+            <select className="mt-select" value={extra.decompModel ?? "additive"} onChange={(e) => setExtraVal("decompModel", e.target.value)}>
+              <option value="additive">Additive</option>
+              <option value="multiplicative">Multiplicative</option>
+            </select>
+          </div>
+        </div>
+      )}
+      {toolId === "ts-adf" && (
+        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
+          <div className="field-row">
+            <label>Regression Terms:</label>
+            <select className="mt-select" value={extra.adfReg ?? "c"} onChange={(e) => setExtraVal("adfReg", e.target.value)}>
+              <option value="c">Constant</option>
+              <option value="ct">Constant + Trend</option>
+              <option value="n">No Constant</option>
+            </select>
+          </div>
+          {numInput("Alpha (α):", "alpha", "0.05")}
+        </div>
+      )}
+
+      {(toolId === "mv-pca" || toolId === "mv-kmeans") && (
+        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
+          {toolId === "mv-kmeans" && numInput("Number of Clusters:", "nClusters", "3")}
+          <div className="field-row">
+            <label>Standardize variables:</label>
+            <select className="mt-select" value={extra.standardize ?? "yes"} onChange={(e) => setExtraVal("standardize", e.target.value)}>
+              <option value="yes">Yes (Correlation / Z-score)</option>
+              <option value="no">No (Raw Covariance / Scale)</option>
+            </select>
+          </div>
+        </div>
+      )}
+
+      {toolId === "rel-cox" && (
+        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
+          <div className="field-row">
+            <label>Tied Event Times:</label>
+            <select className="mt-select" value={extra.coxTies ?? "breslow"} onChange={(e) => setExtraVal("coxTies", e.target.value)}>
+              <option value="breslow">Breslow</option>
+              <option value="efron">Efron</option>
+            </select>
+          </div>
+          {numInput("Confidence level (%):", "confidence", "95")}
+        </div>
+      )}
+
+      {(toolId === "rel-life-regression" || toolId === "rel-alt" || toolId === "rel-warranty") && (
+        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
+          <div className="field-row">
+            <label>Life Distribution:</label>
+            <select className="mt-select" value={extra.lifeDist ?? "weibull"} onChange={(e) => setExtraVal("lifeDist", e.target.value)}>
+              <option value="weibull">Weibull</option>
+              <option value="lognormal">Lognormal</option>
+              <option value="exponential">Exponential</option>
+            </select>
+          </div>
+          {toolId === "rel-alt" && (
+            <div className="field-row">
+              <label>Stress Relationship:</label>
+              <select className="mt-select" value={extra.altRel ?? "arrhenius"} onChange={(e) => setExtraVal("altRel", e.target.value)}>
+                <option value="arrhenius">Arrhenius (°C)</option>
+                <option value="power">Inverse Power (ln Stress)</option>
+                <option value="linear">Linear</option>
+              </select>
+            </div>
+          )}
+          {toolId === "rel-alt" && numInput("Design / Use Stress:", "useStress", "", "Required")}
+          {toolId === "rel-warranty" && numInput("Units at Risk (Fleet Size):", "unitsAtRisk", "", "Required >= 1")}
+          {toolId === "rel-warranty" && numInput("Warranty Periods Horizon:", "warrantyPeriods", "", "e.g. 12")}
+          {toolId === "rel-warranty" && numInput("Cost per Failure (optional):", "costPerFail")}
+          {(toolId === "rel-life-regression" || toolId === "rel-alt") && numInput("Confidence level (%):", "confidence", "95")}
+        </div>
+      )}
+
+      {toolId === "doe-analyze-mixture" && (
+        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 8 }}>
+          <div className="field-row">
+            <label>Scheffé Model:</label>
+            <select className="mt-select" value={extra.mixModel ?? "quadratic"} onChange={(e) => setExtraVal("mixModel", e.target.value)}>
+              <option value="linear">Linear</option>
+              <option value="quadratic">Quadratic</option>
+              <option value="special-cubic">Special Cubic</option>
+              <option value="full-cubic">Full Cubic</option>
+            </select>
+          </div>
+          <div className="field-row">
+            <label>Optimizer Goal:</label>
+            <select className="mt-select" value={extra.mixGoal ?? "maximize"} onChange={(e) => setExtraVal("mixGoal", e.target.value)}>
+              <option value="maximize">Maximize</option>
+              <option value="minimize">Minimize</option>
+              <option value="target">Target</option>
+              <option value="none">None</option>
+            </select>
+          </div>
+          {(extra.mixGoal ?? "maximize") === "target" && numInput("Target Response:", "mixTarget")}
+        </div>
+      )}
+
+      {toolId === "power-estimation" && (
+        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
+          <div className="field-row">
+            <label>Parameter:</label>
+            <select className="mt-select" value={extra.estParam ?? "Mean"} onChange={(e) => setExtraVal("estParam", e.target.value)}>
+              <option value="Mean">Mean (Normal)</option>
+              <option value="Proportion">Proportion (Binomial)</option>
+            </select>
+          </div>
+          {numInput("Margin of Error:", "moe")}
+          {(extra.estParam ?? "Mean") === "Mean"
+            ? numInput("Planning StDev:", "planStdev")
+            : numInput("Planning Proportion:", "planProp", "0.5")}
+          {numInput("Confidence (%):", "confidence", "95")}
+        </div>
+      )}
+
+      {toolId === "power-calculate" && (
+        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
+          <div className="field-row">
+            <label>Test Type:</label>
+            <select className="mt-select" value={extra.pwrTest ?? "2-Sample t"} onChange={(e) => setExtraVal("pwrTest", e.target.value)}>
+              <option value="1-Sample Z">1-Sample Z</option>
+              <option value="1-Sample t">1-Sample t</option>
+              <option value="2-Sample t">2-Sample t</option>
+              <option value="Paired t">Paired t</option>
+              <option value="1-Proportion">1-Proportion</option>
+              <option value="2-Proportions">2-Proportions</option>
+              <option value="One-Way ANOVA">One-Way ANOVA</option>
+            </select>
+          </div>
+          {numInput("Alpha (α):", "alpha", "0.05")}
+          {numInput(
+            (extra.pwrTest ?? "").includes("Proportion") ? "Comparison proportions (csv):" : "Differences / Max Δ (csv):",
+            "effects",
+            "",
+            "e.g. 1.5, 2.0"
+          )}
+          {(extra.pwrTest ?? "").includes("Proportion")
+            ? numInput("Baseline / Hypothesized p0:", "baseProp")
+            : numInput("Assumed StDev (σ):", "planStdev")}
+          {numInput("Sample sizes (csv, OR leave blank):", "sampleSizes")}
+          {numInput("Target powers (csv, e.g. 0.8, 0.9):", "targetPowers")}
+          {(extra.pwrTest ?? "") === "One-Way ANOVA" && numInput("Number of Levels (k):", "nLevels", "3")}
+        </div>
+      )}
+
+      {(toolId === "one-sample-z" ||
+        toolId === "poisson-rate-1sample" ||
+        toolId === "poisson-rate-2sample" ||
+        toolId === "variance-1sample" ||
+        toolId === "sign-test") && (
+        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
+          <div className="field-row">
+            <label>Alternative hypothesis:</label>
+            <select className="mt-select" value={extra.alternative ?? "two-sided"} onChange={(e) => setExtraVal("alternative", e.target.value)}>
+              <option value="two-sided">≠ (Not equal)</option>
+              <option value="less">&lt; (Less than)</option>
+              <option value="greater">&gt; (Greater than)</option>
+            </select>
+          </div>
+          {numInput("Confidence level (%):", "confidence", "95")}
+        </div>
+      )}
+    </>
+  );
+};
