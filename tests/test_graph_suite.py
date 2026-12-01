@@ -352,7 +352,7 @@ def test_contour_grid_handles_duplicates_and_rejects_collinear_cleanly() -> None
         compute_contour_grid([1.0, 2.0, 3.0, 4.0], [2.0, 4.0, 6.0, 8.0], [1.0, 2.0, 3.0, 4.0], method="linear")
 
     client = TestClient(api.app, base_url="http://127.0.0.1:5000")
-    headers = {"X-QualiLab-Token": api._API_TOKEN} if getattr(api, "_API_TOKEN", "") else {}
+    headers = {"X-SixSigma-Token": api._API_TOKEN} if getattr(api, "_API_TOKEN", "") else {}
     ok = client.post(
         "/api/graph/contour-grid",
         json={"xs": xs_dup, "ys": ys_dup, "zs": zs_dup, "grid_size": 12, "method": "linear"},

@@ -316,7 +316,7 @@ export const App: React.FC = () => {
   const [navWidth, setNavWidth] = useState<number>(240);
   const [outputPct, setOutputPct] = useState<number>(56);
   const [popoutTools, setPopoutTools] = useState<boolean>(() => {
-    const saved = localStorage.getItem("qualilab-popout-tools");
+    const saved = localStorage.getItem("sixsigma-popout-tools") ?? localStorage.getItem("qualilab-popout-tools");
     if (saved !== null) return saved === "true";
     return Boolean(typeof window !== "undefined" && window.pywebview);
   });
@@ -327,11 +327,15 @@ export const App: React.FC = () => {
     graphType?: GraphBuilderType | null;
   } | null>(null);
   const [themeMode, setThemeMode] = useState<ThemeMode>(() => {
-    const saved = localStorage.getItem("qualilab-theme-mode") ?? localStorage.getItem("qualilab-theme");
+    const saved =
+      localStorage.getItem("sixsigma-theme-mode") ??
+      localStorage.getItem("sixsigma-theme") ??
+      localStorage.getItem("qualilab-theme-mode") ??
+      localStorage.getItem("qualilab-theme");
     return saved === "dark" || saved === "system" ? saved : "light";
   });
   const [accentPreset, setAccentPreset] = useState<AccentPreset>(() => {
-    const saved = localStorage.getItem("qualilab-accent");
+    const saved = localStorage.getItem("sixsigma-accent") ?? localStorage.getItem("qualilab-accent");
     return saved === "emerald" || saved === "cyan" || saved === "coral" ? saved : "indigo";
   });
   const [systemDark, setSystemDark] = useState<boolean>(() =>
@@ -379,7 +383,7 @@ export const App: React.FC = () => {
       const res = await downloadBackendFile(
         "/api/export/validation-package",
         { format },
-        `qualilab-iatf-validation-certificate.${format}`
+        `sixsigma-iatf-validation-certificate.${format}`
       );
       setStatusMsg(
         res.saved
@@ -434,19 +438,19 @@ export const App: React.FC = () => {
   useEffect(() => {
     document.documentElement.setAttribute("data-theme", theme);
     document.documentElement.setAttribute("data-accent", accentPreset);
-    localStorage.setItem("qualilab-theme-mode", themeMode);
-    localStorage.setItem("qualilab-theme", theme);
-    localStorage.setItem("qualilab-accent", accentPreset);
+    localStorage.setItem("sixsigma-theme-mode", themeMode);
+    localStorage.setItem("sixsigma-theme", theme);
+    localStorage.setItem("sixsigma-accent", accentPreset);
     void window.pywebview?.api?.set_theme_dark?.(theme === "dark");
   }, [theme, themeMode, accentPreset]);
 
   useEffect(() => {
-    localStorage.setItem("qualilab-popout-tools", String(popoutTools));
+    localStorage.setItem("sixsigma-popout-tools", String(popoutTools));
   }, [popoutTools]);
 
   useEffect(() => {
     const onPyWebViewReady = () => {
-      if (localStorage.getItem("qualilab-popout-tools") === null) {
+      if (localStorage.getItem("sixsigma-popout-tools") === null && localStorage.getItem("qualilab-popout-tools") === null) {
         setPopoutTools(true);
       }
       void window.pywebview?.api?.set_theme_dark?.(theme === "dark");
@@ -538,11 +542,11 @@ export const App: React.FC = () => {
   }, [isDirty]);
 
   useEffect(() => {
-    window.__qualilabOnCloseRequest = () => {
+    window.__sixsigmaOnCloseRequest = () => {
       setShowClosePrompt(true);
     };
     return () => {
-      delete window.__qualilabOnCloseRequest;
+      delete window.__sixsigmaOnCloseRequest;
     };
   }, []);
 
@@ -757,7 +761,7 @@ export const App: React.FC = () => {
         accentPreset,
       };
       const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
-      const res = await downloadBlob(blob, "qualilab-project.qlab");
+      const res = await downloadBlob(blob, "sixsigma-project.qlab");
       if (res.saved) {
         setIsDirty(false);
         setStatusMsg(`Saved portable project to ${res.path}`);
@@ -1826,7 +1830,7 @@ export const App: React.FC = () => {
           onClick={() => setPopoutTools((v) => !v)}
           title={
             popoutTools
-              ? "Separate QualiLab Windows ON — tools open in dedicated Windows windows (click to dock inline)"
+              ? "Separate Six Sigma Windows ON — tools open in dedicated Windows windows (click to dock inline)"
               : "Docked Mode — tools float over worksheet without closing on outside click (click to open in separate windows)"
           }
         >
@@ -2052,12 +2056,12 @@ export const App: React.FC = () => {
               {activeOutputs.length === 0 ? (
                 <div className="welcome-launchpad">
                   <div className="welcome-hero">
-                    <img src="/logo.svg" alt="QualiLab" className="welcome-hero-logo" />
+                    <img src="/logo.svg" alt="Six Sigma" className="welcome-hero-logo" />
                     <div className="welcome-hero-copy">
                       <div className="welcome-eyebrow">
                         <Sparkles size={12} /> Statistical Quality &amp; Six Sigma Workspace
                       </div>
-                      <h2 className="welcome-title">Welcome to QualiLab Studio</h2>
+                      <h2 className="welcome-title">Welcome to Six Sigma Studio</h2>
                       <p className="welcome-sub">
                         Import Excel or CSV data, paste directly into the worksheet grid below, or launch any validated analysis tool.
                       </p>

@@ -1,6 +1,6 @@
 ﻿<#
 .SYNOPSIS
-    Digitally signs QualiLabDesktop.exe using Windows Authenticode (company PKI or commercial certificate).
+    Digitally signs SixSigmaDesktop.exe using Windows Authenticode (company PKI or commercial certificate).
 .DESCRIPTION
     Signing with a certificate trusted by your organization removes the "Unknown publisher" SmartScreen
     block on managed corporate PCs.
@@ -10,7 +10,7 @@
     .\scripts\sign_release.ps1 -PfxPath "C:\certs\company-codesign.pfx" -PfxPassword "secret"
 #>
 param(
-    [string]$TargetPath = "dist\QualiLabDesktop.exe",
+    [string]$TargetPath = "dist\SixSigmaDesktop.exe",
     [string]$CertThumbprint = "",
     [string]$PfxPath = "",
     [string]$PfxPassword = "",

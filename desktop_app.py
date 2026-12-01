@@ -2,7 +2,7 @@
 
 Opens the desktop UI immediately (<1.5s) via an ultra-lightweight ASGI shell
 while loading heavy scientific libraries (backend.api, scipy, statsmodels, pandas)
-in a background thread. Supports native multi-window QualiLab tool windows,
+in a background thread. Supports native multi-window Six Sigma tool windows,
 Win32 dark/light titlebars, always-on-top pinning, and cross-window state relay.
 """
 
@@ -79,7 +79,7 @@ def _apply_win32_window_appearance(
 
 
 class ChildToolApi:
-    """Bridge exposed to popped-out native QualiLab tool windows."""
+    """Bridge exposed to popped-out native Six Sigma tool windows."""
 
     def __init__(self, manager: DesktopApi, window_key: str) -> None:
         self._manager = manager
@@ -168,7 +168,7 @@ class DesktopApi:
         if self._window is None:
             return False
         encoded = json.dumps(str(payload_json))
-        script = f"window.__qualilabOnBridgeMessage && window.__qualilabOnBridgeMessage({encoded});"
+        script = f"window.__sixsigmaOnBridgeMessage && window.__sixsigmaOnBridgeMessage({encoded});"
         threading.Thread(target=self._safe_eval_js, args=(self._window, script), daemon=True).start()
         return True
 
@@ -176,7 +176,7 @@ class DesktopApi:
         with self._child_lock:
             children = list(self._child_windows.values())
         encoded = json.dumps(str(payload_json))
-        script = f"window.__qualilabOnBridgeMessage && window.__qualilabOnBridgeMessage({encoded});"
+        script = f"window.__sixsigmaOnBridgeMessage && window.__sixsigmaOnBridgeMessage({encoded});"
         for child in children:
             threading.Thread(target=self._safe_eval_js, args=(child, script), daemon=True).start()
         return len(children)
@@ -190,13 +190,13 @@ class DesktopApi:
         height: int = 620,
         always_on_top: bool = False,
     ) -> dict[str, Any]:
-        """Open or focus a detached native QualiLab desktop window (same local loopback origin)."""
+        """Open or focus a detached native Six Sigma desktop window (same local loopback origin)."""
         if not self._base_url:
             return {"opened": False, "reason": "No local server URL configured."}
 
         clean_query = str(query_params or "").lstrip("?")
         target_url = f"{self._base_url}/?{clean_query}" if clean_query else f"{self._base_url}/"
-        safe_title = f"{str(title or 'Tool').strip()} — QualiLab"
+        safe_title = f"{str(title or 'Tool').strip()} — Six Sigma"
         w = max(560, min(1400, int(width)))
         h = max(420, min(960, int(height)))
 
@@ -213,7 +213,7 @@ class DesktopApi:
                 with self._child_lock:
                     self._child_windows.pop(window_key, None)
 
-        # Cascade window position cleanly relative to the main QualiLab frame
+        # Cascade window position cleanly relative to the main Six Sigma frame
         pos_x: int | None = None
         pos_y: int | None = None
         if self._window is not None:
@@ -295,7 +295,7 @@ class DesktopApi:
             return False
 
     def cascade_windows(self) -> int:
-        """Neatly cascade all open tool windows beside/over the main QualiLab frame."""
+        """Neatly cascade all open tool windows beside/over the main Six Sigma frame."""
         base_x = 120
         base_y = 90
         if self._window is not None:
@@ -344,7 +344,7 @@ class DesktopApi:
         threading.Timer(
             0.05,
             lambda: win.evaluate_js(
-                "window.__qualilabOnCloseRequest && window.__qualilabOnCloseRequest()"
+                "window.__sixsigmaOnCloseRequest && window.__sixsigmaOnCloseRequest()"
             ),
         ).start()
         return False
@@ -461,7 +461,7 @@ class _InstantStartupASGI:
         data = target.read_bytes()
         if target.name == "index.html" and self._api_token:
             # Hand the per-launch API token to the UI (same origin only; other sites cannot read it)
-            meta = f'<meta name="qualilab-token" content="{self._api_token}">'.encode("ascii")
+            meta = f'<meta name="sixsigma-token" content="{self._api_token}">'.encode("ascii")
             data = data.replace(b"<head>", b"<head>" + meta, 1)
         await send(
             {
@@ -529,8 +529,8 @@ def _wait_for_server(url: str, timeout: float = 5.0) -> None:
 def _resolve_icon_path() -> str | None:
     root = _resource_root()
     for candidate in (
-        root / "assets" / "qualilab.ico",
-        root / "assets" / "qualilab.png",
+        root / "assets" / "sixsigma.ico",
+        root / "assets" / "sixsigma.png",
     ):
         if candidate.exists():
             return str(candidate)
@@ -560,7 +560,7 @@ def main() -> None:
     if sys.platform == "win32":
         try:
             ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID(
-                "QualiLab.Desktop.Suite.1"
+                "SixSigma.Desktop.Suite.1"
             )
         except Exception:
             pass
@@ -570,7 +570,7 @@ def main() -> None:
     backend_ready = threading.Event()
     # Per-launch secret: the backend rejects API calls without it (set before backend.api is imported)
     api_token = secrets.token_urlsafe(32)
-    os.environ["QUALILAB_API_TOKEN"] = api_token
+    os.environ["SIXSIGMA_API_TOKEN"] = api_token
     asgi_shell = _InstantStartupASGI(dist_dir, backend_ready, api_token)
 
     def _load_heavy_backend() -> None:
@@ -597,7 +597,7 @@ def main() -> None:
     ico_path = _resolve_icon_path()
     js_api = DesktopApi(base_url=base_url, icon_path=ico_path)
     window = webview.create_window(
-        title="QualiLab — Quality & Statistical Analytics Suite",
+        title="Six Sigma — Quality & Statistical Analytics Suite",
         url=base_url,
         js_api=js_api,
         width=1440,

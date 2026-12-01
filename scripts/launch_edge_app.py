@@ -1,7 +1,7 @@
-"""Launch QualiLab without a custom PyInstaller EXE using signed Python + Edge/Chrome App Mode.
+"""Launch Six Sigma without a custom PyInstaller EXE using signed Python + Edge/Chrome App Mode.
 
 Starts the authenticated 127.0.0.1 loopback server (with pre-built frontend/dist/)
-and opens QualiLab in Microsoft Edge App Mode (--app=...) or default browser.
+and opens Six Sigma in Microsoft Edge App Mode (--app=...) or default browser.
 Useful on managed corporate Windows PCs where custom unsigned .exe downloads are
 blocked by Defender SmartScreen policy, while Python & Microsoft Edge are permitted.
 """
@@ -50,7 +50,7 @@ def main() -> int:
 
     backend_ready = threading.Event()
     api_token = secrets.token_urlsafe(32)
-    os.environ["QUALILAB_API_TOKEN"] = api_token
+    os.environ["SIXSIGMA_API_TOKEN"] = api_token
     asgi_shell = _InstantStartupASGI(dist_dir, backend_ready, api_token)
 
     def _load_backend() -> None:
@@ -72,7 +72,7 @@ def main() -> int:
     _wait_for_server(f"{base_url}/api/health")
 
     browser_exe = _find_app_browser()
-    print(f"QualiLab local loopback server running at {base_url}")
+    print(f"Six Sigma local loopback server running at {base_url}")
     print("Close the app window or press Ctrl+C here to shut down cleanly.")
 
     if browser_exe:
@@ -87,7 +87,7 @@ def main() -> int:
     else:
         webbrowser.open(base_url)
         try:
-            input("Press Enter to stop the QualiLab server...\n")
+            input("Press Enter to stop the Six Sigma server...\n")
         except (EOFError, KeyboardInterrupt):
             pass
 

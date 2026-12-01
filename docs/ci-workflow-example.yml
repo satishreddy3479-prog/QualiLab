@@ -1,4 +1,4 @@
-name: QualiLab CI
+name: Six Sigma CI
 
 on:
   push:

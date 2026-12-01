@@ -208,7 +208,7 @@ export function extractAuditMetadata(
 
 export function buildWatermarkText(status: ValidationStatus | null): string {
   const st = status ?? cachedStatus ?? FALLBACK_STATUS;
-  const tag = st.verified ? "QualiLab Verified" : "QualiLab Audit";
+  const tag = st.verified ? "Six Sigma Verified" : "Six Sigma Audit";
   const pct = st.verified ? `NIST StRD ${st.nist_passed}/${st.nist_total}` : st.status;
   return `${tag} • ${pct} • Engine #${st.short_hash}`;
 }

@@ -1,9 +1,9 @@
-# GEMINI.md: Development Rules for QualiLab Desktop
+# GEMINI.md: Development Rules for Six Sigma Desktop
 
 These rules are for **AI coding agents** (Gemini or any other) that change this codebase.
 They are separate from [AGENTS.md](AGENTS.md), which governs the *in-app* statistics assistant's behaviour toward users. Follow both. If they conflict, the order is: data integrity and security, then statistical correctness, then these rules, then user preference.
 
-QualiLab is used for **quality-system records**: control charts, capability, MSA and DOE results that end up in audits and customer submissions. A wrong number that looks right is the worst possible bug. Optimise for correctness, then honesty, then features.
+Six Sigma is used for **quality-system records**: control charts, capability, MSA and DOE results that end up in audits and customer submissions. A wrong number that looks right is the worst possible bug. Optimise for correctness, then honesty, then features.
 
 ---
 
@@ -20,7 +20,7 @@ QualiLab is used for **quality-system records**: control charts, capability, MSA
 | Desktop shell | `desktop_app.py` | pywebview + uvicorn on 127.0.0.1 with a per-launch API token |
 | Tests | `tests/`, `test_edge_cases.py`, `test_reference_cases.py` | pytest. NIST data in `tests/data/strd/`, runner `tests/nist_strd_runner.py` |
 | Validation manifest | `generate_validation_manifest.py` writes `backend/validation_manifest.json` | Engine SHA-256 plus recorded test results; shown on every report |
-| Packaging | `QualiLabDesktop.spec` (PyInstaller, one-file exe) | Output `dist/QualiLabDesktop.exe` |
+| Packaging | `SixSigmaDesktop.spec` (PyInstaller, one-file exe) | Output `dist/SixSigmaDesktop.exe` |
 
 ## 2. Commands (run from the project root, Windows)
 
@@ -37,10 +37,10 @@ QualiLab is used for **quality-system records**: control charts, capability, MSA
 cd frontend; npm run build; cd ..
 ```
 ```powershell
-.\.venv\Scripts\pyinstaller.exe QualiLabDesktop.spec --noconfirm
+.\.venv\Scripts\pyinstaller.exe SixSigmaDesktop.spec --noconfirm
 ```
 
-`npm run build` runs `tsc` first, so a type error fails the build. Close a running `QualiLabDesktop.exe` before packaging.
+`npm run build` runs `tsc` first, so a type error fails the build. Close a running `SixSigmaDesktop.exe` before packaging.
 
 ## 3. Non-negotiable statistical rules
 
@@ -86,7 +86,7 @@ Reports and the UI show a validation stamp. It must only state what was **actual
 - **The local server stays private.**
   - The server binds to `127.0.0.1` only.
   - No CORS middleware.
-  - Every `/api/*` call except `/api/health` must carry the per-launch `X-QualiLab-Token` and a loopback `Host`. This is enforced by `_local_access_guard` in `backend/api.py`.
+  - Every `/api/*` call except `/api/health` must carry the per-launch `X-SixSigma-Token` and a loopback `Host`. This is enforced by `_local_access_guard` in `backend/api.py`.
   - Do not add endpoints that bypass it.
 - **No unsafe code paths.**
   - No `eval`, `exec`, `pickle`, `subprocess` or `shell=True` on user data.

@@ -99,13 +99,13 @@ _version_info = VSVersionInfo(
                 StringTable(
                     '040904B0',
                     [
-                        StringStruct('CompanyName', 'QualiLab Analytics'),
-                        StringStruct('FileDescription', 'QualiLab — Quality & Statistical Analytics Suite'),
+                        StringStruct('CompanyName', 'Six Sigma Analytics'),
+                        StringStruct('FileDescription', 'Six Sigma — Quality & Statistical Analytics Suite'),
                         StringStruct('FileVersion', '0.1.0.0'),
-                        StringStruct('InternalName', 'QualiLabDesktop'),
-                        StringStruct('LegalCopyright', 'QualiLab Analytics'),
-                        StringStruct('OriginalFilename', 'QualiLabDesktop.exe'),
-                        StringStruct('ProductName', 'QualiLab Desktop'),
+                        StringStruct('InternalName', 'SixSigmaDesktop'),
+                        StringStruct('LegalCopyright', 'Six Sigma Analytics'),
+                        StringStruct('OriginalFilename', 'SixSigmaDesktop.exe'),
+                        StringStruct('ProductName', 'Six Sigma Desktop'),
                         StringStruct('ProductVersion', '0.1.0'),
                     ],
                 )
@@ -121,7 +121,7 @@ exe = EXE(
     a.binaries,
     a.datas,
     [],
-    name='QualiLabDesktop',
+    name='SixSigmaDesktop',
     debug=False,
     bootloader_ignore_signals=False,
     strip=False,
@@ -134,6 +134,6 @@ exe = EXE(
     target_arch=None,
     codesign_identity=None,
     entitlements_file=None,
-    icon='assets/qualilab.ico',
+    icon='assets/sixsigma.ico',
     version=_version_info,
 )

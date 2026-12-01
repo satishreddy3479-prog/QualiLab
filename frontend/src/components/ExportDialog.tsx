@@ -119,9 +119,9 @@ export const ExportDialog: React.FC<ExportDialogProps> = ({
         )
       );
       const extMap: Record<"pdf" | "docx" | "xlsx", string> = {
-        pdf: "qualilab-executive-report.pdf",
-        docx: "qualilab-executive-report.docx",
-        xlsx: "qualilab-executive-report.xlsx",
+        pdf: "sixsigma-executive-report.pdf",
+        docx: "sixsigma-executive-report.docx",
+        xlsx: "sixsigma-executive-report.xlsx",
       };
       const res = await downloadBackendFile(
         "/api/export/report",
@@ -160,7 +160,7 @@ export const ExportDialog: React.FC<ExportDialogProps> = ({
                 className="btn-secondary"
                 style={{ padding: "2px 8px", fontSize: 11.5 }}
                 onClick={onPopoutWindow}
-                title="Open in separate QualiLab window"
+                title="Open in separate Six Sigma window"
               >
                 ↗ Pop Out
               </button>

@@ -1,1 +1,1 @@
-"""FastAPI backend bridge for QualiLab Desktop."""
+"""FastAPI backend bridge for Six Sigma Desktop."""

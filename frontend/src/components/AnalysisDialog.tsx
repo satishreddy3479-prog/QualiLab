@@ -845,7 +845,7 @@ export const AnalysisDialog: React.FC<DialogProps> = ({
                 className="btn-secondary"
                 style={{ padding: "2px 8px", fontSize: 11.5 }}
                 onClick={onPopoutWindow}
-                title="Open in separate QualiLab window"
+                title="Open in separate Six Sigma window"
               >
                 ↗ Pop Out
               </button>

@@ -48,8 +48,8 @@ export interface PyWebViewSaveResult {
 
 declare global {
   interface Window {
-    __qualilabOnCloseRequest?: () => void;
-    __qualilabOnBridgeMessage?: (rawJson: string) => void;
+    __sixsigmaOnCloseRequest?: () => void;
+    __sixsigmaOnBridgeMessage?: (rawJson: string) => void;
     pywebview?: {
       api?: {
         set_dirty?: (dirty: boolean) => Promise<void>;
@@ -95,8 +95,8 @@ function getFileFilter(filename: string): string {
   if (lower.endsWith(".png")) return "PNG Image (*.png)";
   if (lower.endsWith(".svg")) return "SVG Vector Image (*.svg)";
   if (lower.endsWith(".html")) return "HTML Report (*.html)";
-  if (lower.endsWith(".qlab")) return "QualiLab Project (*.qlab)";
-  if (lower.endsWith(".qprj")) return "QualiLab Project (*.qprj)";
+  if (lower.endsWith(".qlab")) return "Six Sigma Project (*.qlab)";
+  if (lower.endsWith(".qprj")) return "Six Sigma Project (*.qprj)";
   return "All files (*.*)";
 }
 

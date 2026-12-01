@@ -42,7 +42,7 @@ def test_desktop_api_closing_clean_vs_dirty(tmp_path: Path):
     assert api.on_closing() is True
 
     # Save file writes exact bytes
-    b64 = base64.b64encode(b"hello-qualilab").decode("ascii")
+    b64 = base64.b64encode(b"hello-sixsigma").decode("ascii")
     res = api.save_file("out.txt", b64)
     assert res["saved"] is True
-    assert (tmp_path / "out.txt").read_bytes() == b"hello-qualilab"
+    assert (tmp_path / "out.txt").read_bytes() == b"hello-sixsigma"

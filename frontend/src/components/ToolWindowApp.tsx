@@ -100,7 +100,7 @@ export const ToolWindowApp: React.FC = () => {
     return (
       <div className="tool-window-shell">
         <div className="empty-state" style={{ margin: 32 }}>
-          Connecting to QualiLab Workspace...
+          Connecting to Six Sigma Workspace...
         </div>
       </div>
     );
@@ -135,7 +135,7 @@ export const ToolWindowApp: React.FC = () => {
                 color: "var(--mt-muted)",
                 cursor: "pointer",
               }}
-              title="Keep this QualiLab tool window open after running an analysis"
+              title="Keep this Six Sigma tool window open after running an analysis"
             >
               <input
                 type="checkbox"
@@ -160,7 +160,7 @@ export const ToolWindowApp: React.FC = () => {
               type="button"
               className="tool-btn compact"
               onClick={() => void window.pywebview?.api?.focus_main_window?.()}
-              title="Bring main QualiLab Spreadsheet & Chart window to front"
+              title="Bring main Six Sigma Spreadsheet & Chart window to front"
             >
               <ExternalLink size={11} /> Main Window
             </button>
@@ -169,7 +169,7 @@ export const ToolWindowApp: React.FC = () => {
             type="button"
             className="tool-btn compact"
             onClick={handleDockToMain}
-            title="Move this tool back inside the main QualiLab window"
+            title="Move this tool back inside the main Six Sigma window"
           >
             <ArrowDownLeft size={11} /> Dock In App
           </button>

@@ -145,10 +145,10 @@ def test_api_rejects_requests_without_launch_token(monkeypatch: pytest.MonkeyPat
     client = TestClient(api.app, base_url="http://127.0.0.1:5000")
     body = {"variable_name": "X", "values": [1, 2, 3, 4]}
     assert client.post("/api/stat/descriptive", json=body).status_code == 403
-    assert client.post("/api/stat/descriptive", json=body, headers={"X-QualiLab-Token": "wrong"}).status_code == 403
-    assert client.post("/api/stat/descriptive", json=body, headers={"X-QualiLab-Token": "secret-token"}).status_code == 200
+    assert client.post("/api/stat/descriptive", json=body, headers={"X-SixSigma-Token": "wrong"}).status_code == 403
+    assert client.post("/api/stat/descriptive", json=body, headers={"X-SixSigma-Token": "secret-token"}).status_code == 200
     other = TestClient(api.app, base_url="http://evil.example:5000")
-    assert other.post("/api/stat/descriptive", json=body, headers={"X-QualiLab-Token": "secret-token"}).status_code == 403
+    assert other.post("/api/stat/descriptive", json=body, headers={"X-SixSigma-Token": "secret-token"}).status_code == 403
     assert client.get("/api/health").status_code == 200
     assert "access-control-allow-origin" not in {k.lower() for k in client.get("/api/health", headers={"Origin": "http://evil.example"}).headers}
 
@@ -252,7 +252,7 @@ def test_chi_square_gof_auto_raw_and_calc_named_columns() -> None:
         chi_square_gof([10, "bad", 20], "Counts", is_raw=False)
 
     client = TestClient(api.app, base_url="http://127.0.0.1:5000")
-    headers = {"X-QualiLab-Token": api._API_TOKEN} if getattr(api, "_API_TOKEN", "") else {}
+    headers = {"X-SixSigma-Token": api._API_TOKEN} if getattr(api, "_API_TOKEN", "") else {}
     calc_res = client.post(
         "/api/calc/evaluate",
         json={
@@ -362,7 +362,7 @@ def test_multi_pareto_and_minitab_stat_tool_variations() -> None:
     assert [r["category"] for r in mp_indep["panels"][1]["rows"]] == ["Peel", "Scratch", "Smudge"]
 
     client = TestClient(api.app, base_url="http://127.0.0.1:5000")
-    headers = {"X-QualiLab-Token": api._API_TOKEN} if getattr(api, "_API_TOKEN", "") else {}
+    headers = {"X-SixSigma-Token": api._API_TOKEN} if getattr(api, "_API_TOKEN", "") else {}
 
     # 2. Multi-Variable Descriptive Statistics
     res_desc = client.post(
@@ -488,13 +488,13 @@ def test_multi_pareto_and_minitab_stat_tool_variations() -> None:
 
 
 def test_pyinstaller_spec_collects_all_lazy_imports() -> None:
-    """Verify QualiLabDesktop.spec collects every backend and stat_engine module in _LAZY_IMPORTS."""
+    """Verify SixSigmaDesktop.spec collects every backend and stat_engine module in _LAZY_IMPORTS."""
     from pathlib import Path
     from PyInstaller.utils.hooks import collect_submodules
     import backend.api as api
 
     root = Path(__file__).resolve().parents[1]
-    spec_text = (root / "QualiLabDesktop.spec").read_text(encoding="utf-8")
+    spec_text = (root / "SixSigmaDesktop.spec").read_text(encoding="utf-8")
     assert "backend.importer" in spec_text
     assert "backend.graph_suite" in spec_text
     assert "pathex=[_ROOT]" in spec_text
@@ -540,7 +540,7 @@ def test_normality_multi_test_subtle_departures_and_ci_band_parity() -> None:
 
     # 3. API round trip supporting new subtle-departure test selectors ("sw", "dagostino", "lilliefors")
     client = TestClient(api.app, base_url="http://127.0.0.1:5000")
-    headers = {"X-QualiLab-Token": api._API_TOKEN} if getattr(api, "_API_TOKEN", "") else {}
+    headers = {"X-SixSigma-Token": api._API_TOKEN} if getattr(api, "_API_TOKEN", "") else {}
     norm_vals = rng.normal(100.0, 5.0, 45).tolist()
     for method in ("ad", "sw", "rj", "dagostino", "lilliefors", "comprehensive"):
         resp = client.post(

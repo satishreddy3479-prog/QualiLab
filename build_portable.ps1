@@ -10,7 +10,7 @@ param(
 
 $ErrorActionPreference = "Stop"
 
-Write-Host "=== Building QualiLab Desktop Portable App ===" -ForegroundColor Cyan
+Write-Host "=== Building Six Sigma Desktop Portable App ===" -ForegroundColor Cyan
 
 # 1. Build React + Vite production frontend
 Push-Location "frontend"
@@ -43,23 +43,23 @@ if (-not $SkipTests) {
     Write-Host "[3/5] Skipping pytest suite (-SkipTests specified)" -ForegroundColor DarkYellow
 }
 
-# 5. Package with PyInstaller via maintained QualiLabDesktop.spec
+# 5. Package with PyInstaller via maintained SixSigmaDesktop.spec
 Write-Host "[4/5] Cleaning prior build artifacts..." -ForegroundColor Yellow
 if (Test-Path "build") { Remove-Item -Recurse -Force "build" }
 
 if ($OneDir) {
     Write-Host "[5/5] Packaging portable onedir bundle..." -ForegroundColor Yellow
-    if (Test-Path "dist\QualiLabDesktop") { Remove-Item -Recurse -Force "dist\QualiLabDesktop" }
-    & $pyinstaller --noconfirm --clean --onedir --name "QualiLabDesktop" QualiLabDesktop.spec
-    Write-Host "Done! Portable bundle ready at: dist\QualiLabDesktop\QualiLabDesktop.exe" -ForegroundColor Green
+    if (Test-Path "dist\SixSigmaDesktop") { Remove-Item -Recurse -Force "dist\SixSigmaDesktop" }
+    & $pyinstaller --noconfirm --clean --onedir --name "SixSigmaDesktop" SixSigmaDesktop.spec
+    Write-Host "Done! Portable bundle ready at: dist\SixSigmaDesktop\SixSigmaDesktop.exe" -ForegroundColor Green
 } else {
-    Write-Host "[5/5] Packaging standalone EXE with QualiLabDesktop.spec..." -ForegroundColor Yellow
-    & $pyinstaller --noconfirm --clean QualiLabDesktop.spec
-    Write-Host "Done! Standalone binary ready at: dist\QualiLabDesktop.exe" -ForegroundColor Green
+    Write-Host "[5/5] Packaging standalone EXE with SixSigmaDesktop.spec..." -ForegroundColor Yellow
+    & $pyinstaller --noconfirm --clean SixSigmaDesktop.spec
+    Write-Host "Done! Standalone binary ready at: dist\SixSigmaDesktop.exe" -ForegroundColor Green
 
     if (-not [string]::IsNullOrWhiteSpace($CertThumbprint) -or -not [string]::IsNullOrWhiteSpace($PfxPath)) {
-        Write-Host "[5.5/6] Signing QualiLabDesktop.exe with Authenticode certificate..." -ForegroundColor Yellow
-        & .\scripts\sign_release.ps1 -TargetPath "dist\QualiLabDesktop.exe" -CertThumbprint $CertThumbprint -PfxPath $PfxPath -PfxPassword $PfxPassword -TimestampUrl $TimestampUrl
+        Write-Host "[5.5/6] Signing SixSigmaDesktop.exe with Authenticode certificate..." -ForegroundColor Yellow
+        & .\scripts\sign_release.ps1 -TargetPath "dist\SixSigmaDesktop.exe" -CertThumbprint $CertThumbprint -PfxPath $PfxPath -PfxPassword $PfxPassword -TimestampUrl $TimestampUrl
     }
 
     if ($PublishRelease) {

@@ -1,6 +1,6 @@
-# QualiLab — Quality & Statistical Analytics Suite
+# Six Sigma — Quality & Statistical Analytics Suite
 
-**QualiLab** is a standalone, offline-first statistical quality, Six Sigma, and industrial analytics desktop application built with **FastAPI**, **NumPy/SciPy/Statsmodels**, **React/TypeScript**, **Apache ECharts**, and **PyWebView**.
+**Six Sigma** is a standalone, offline-first statistical quality, Six Sigma, and industrial analytics desktop application built with **FastAPI**, **NumPy/SciPy/Statsmodels**, **React/TypeScript**, **Apache ECharts**, and **PyWebView**.
 
 ---
 
@@ -49,19 +49,19 @@ npm run dev
 ```powershell
 .\build_portable.ps1
 ```
-Output binary is generated at `dist/QualiLabDesktop.exe` (or pass `-OneDir` for folder distribution).
+Output binary is generated at `dist/SixSigmaDesktop.exe` (or pass `-OneDir` for folder distribution).
 
 ### Hosted Web App (Hugging Face Gradio / Render / Docker — No Local Python or `.exe` Needed)
-If target PCs block unsigned `.exe` files via SmartScreen/AppLocker **and** do not have Python installed, deploy QualiLab once as a web app and open its HTTPS URL in Microsoft Edge or Chrome:
-- **Hugging Face Spaces (`Gradio → Blank`, Free 16 GB RAM):** Download and unzip `QualiLab-HF-GradioSpace.zip` from the latest GitHub Release and upload its extracted contents (`app.py`, `requirements.txt`, `pyproject.toml`, `backend/`, `stat_engine/`, `web_dist/`, `assets/`) to your Blank Gradio Space (**Files → Add file → Upload files**). `app.py` serves FastAPI + `web_dist/` on `0.0.0.0:7860`.
+If target PCs block unsigned `.exe` files via SmartScreen/AppLocker **and** do not have Python installed, deploy Six Sigma once as a web app and open its HTTPS URL in Microsoft Edge or Chrome:
+- **Hugging Face Spaces (`Gradio → Blank`, Free 16 GB RAM):** Download and unzip `SixSigma-HF-GradioSpace.zip` from the latest GitHub Release and upload its extracted contents (`app.py`, `requirements.txt`, `pyproject.toml`, `backend/`, `stat_engine/`, `web_dist/`, `assets/`) to your Blank Gradio Space (**Files → Add file → Upload files**). `app.py` serves FastAPI + `web_dist/` on `0.0.0.0:7860`.
 - **Docker:** `Dockerfile` builds `frontend/` with Node 20 and runs `uvicorn backend.api:app --host 0.0.0.0 --port ${PORT:-8000}` on Python 3.12-slim.
-- **Render Blueprint:** Connect the repository in Render using `render.yaml` (free tier web service, `healthCheckPath: /api/health`).
-- **Locked-Down Windows PCs With Store Access:** Install Microsoft-signed Python (`winget install Python.Python.3.12`), extract `QualiLab-NoEXE-SourceBundle.zip` from the latest GitHub Release, and run `launch_edge_app.py`.
+- **Render Blueprint:** Connect the repository in Render using `render.yaml` (`name: sixsigma`, free tier web service, `healthCheckPath: /api/health`).
+- **Locked-Down Windows PCs With Store Access:** Install Microsoft-signed Python (`winget install Python.Python.3.12`), extract `SixSigma-NoEXE-SourceBundle.zip` from the latest GitHub Release, and run `launch_edge_app.py`.
 
 ---
 
 ## Numerical & QA Validation
-QualiLab continuously validates against:
+Six Sigma continuously validates against:
 - **NIST StRD** benchmarks (`31/31` ANOVA & Linear Regression datasets checked by Log Relative Error `LRE`)
 - **Hand-calculated reference suite** (`73/73` deterministic Minitab-parity checks across SPC, Capability, MSA, ANOVA, Mixture, GLM, Hotelling $T^2$, and Weibull MLE)
 - **End-to-end API, graph geometry, and edge-case tests** in [tests/](tests/), [test_reference_cases.py](test_reference_cases.py), and [test_edge_cases.py](test_edge_cases.py).

@@ -1,1 +1,1 @@
-"""Pure-Python statistical engine for QualiLab Desktop."""
+"""Pure-Python statistical engine for Six Sigma Desktop."""

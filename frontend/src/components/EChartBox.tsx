@@ -125,7 +125,7 @@ export const EChartBox: React.FC<EChartBoxProps> = ({
   buildOption,
   height = 360,
   pointCount = 0,
-  filename = "qualilab-chart",
+  filename = "sixsigma-chart",
   exportTitle,
   exportSubtitle,
   zoomable = true,

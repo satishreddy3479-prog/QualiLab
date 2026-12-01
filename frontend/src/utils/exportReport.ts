@@ -483,6 +483,6 @@ export async function exportStandaloneHtmlReport(
 
   return downloadBlob(
     new Blob([html], { type: "text/html;charset=utf-8" }),
-    "qualilab-report.html"
+    "sixsigma-report.html"
   );
 }

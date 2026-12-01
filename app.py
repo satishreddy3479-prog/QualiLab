@@ -11,7 +11,7 @@ if str(_ROOT) not in sys.path:
     sys.path.insert(0, str(_ROOT))
 
 # Hosted web deployments do not use the local PyWebView desktop launch token.
-os.environ.setdefault("QUALILAB_API_TOKEN", "")
+os.environ.setdefault("SIXSIGMA_API_TOKEN", "")
 
 from backend.api import app  # noqa: E402
 

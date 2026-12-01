@@ -88,8 +88,8 @@ export type BridgeMessage =
       chartType: GraphBuilderType;
     };
 
-const CHANNEL_NAME = "qualilab-desktop-sync";
-const SNAPSHOT_KEY = "qualilab_desktop_bridge_snapshot";
+const CHANNEL_NAME = "sixsigma-desktop-sync";
+const SNAPSHOT_KEY = "sixsigma_desktop_bridge_snapshot";
 const SEEN_MSG_IDS = new Set<string>();
 
 export function makeBridgeMsgId(): string {
@@ -187,10 +187,10 @@ export function subscribeBridgeMessages(handler: (msg: BridgeMessage) => void): 
     }
   }
 
-  const prevHook = window.__qualilabOnBridgeMessage;
-  window.__qualilabOnBridgeMessage = (rawJson: string) => {
+  const prevHook = window.__sixsigmaOnBridgeMessage;
+  window.__sixsigmaOnBridgeMessage = (rawJson: string) => {
     dispatchRaw(rawJson);
-    if (prevHook && prevHook !== window.__qualilabOnBridgeMessage) {
+    if (prevHook && prevHook !== window.__sixsigmaOnBridgeMessage) {
       prevHook(rawJson);
     }
   };
@@ -201,8 +201,8 @@ export function subscribeBridgeMessages(handler: (msg: BridgeMessage) => void): 
         ch.close();
       } catch {}
     }
-    if (window.__qualilabOnBridgeMessage) {
-      window.__qualilabOnBridgeMessage = prevHook;
+    if (window.__sixsigmaOnBridgeMessage) {
+      window.__sixsigmaOnBridgeMessage = prevHook;
     }
   };
 }
@@ -250,7 +250,7 @@ export async function openToolInSeparateWindow(opts: {
   const left = Math.max(40, Math.round(window.screenX + (window.outerWidth - w) / 2));
   const top = Math.max(40, Math.round(window.screenY + (window.outerHeight - h) / 2));
   const features = `popup=yes,width=${w},height=${h},left=${left},top=${top},resizable=yes,scrollbars=yes`;
-  const win = window.open(url, `qualilab_${opts.windowKey.replace(/[^a-zA-Z0-9_]/g, "_")}`, features);
+  const win = window.open(url, `sixsigma_${opts.windowKey.replace(/[^a-zA-Z0-9_]/g, "_")}`, features);
   if (win) {
     try {
       win.focus();

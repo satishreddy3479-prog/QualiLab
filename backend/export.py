@@ -116,7 +116,7 @@ def export_report_docx(
 
     doc = Document()
 
-    title_p = doc.add_heading(report_title or "QualiLab Quality & Statistical Analysis Report", level=0)
+    title_p = doc.add_heading(report_title or "Six Sigma Quality & Statistical Analysis Report", level=0)
     if title_p.runs:
         title_p.runs[0].font.color.rgb = RGBColor(0x16, 0x3B, 0x65)
 
@@ -334,7 +334,7 @@ def export_report_xlsx(
     hdr_fill = PatternFill(start_color="E7EEF6", end_color="E7EEF6", fill_type="solid")
     hdr_font = Font(name="Segoe UI", size=10, bold=True, color="1E3A5F")
 
-    summary.cell(row=1, column=1, value=report_title or "QualiLab Report").font = title_font
+    summary.cell(row=1, column=1, value=report_title or "Six Sigma Report").font = title_font
     if study_lock and study_lock.get("locked"):
         summary.cell(
             row=2,
@@ -482,13 +482,13 @@ def export_report_pdf(
     from fpdf import FPDF
     from PIL import Image
 
-    class _QualiLabPDF(FPDF):
+    class _SixSigmaPDF(FPDF):
         def header(self) -> None:
             if self.page_no() == 1:
                 return
             self.set_font("Helvetica", "B", 8)
             self.set_text_color(100, 116, 139)
-            self.cell(0, 6, _pdf_safe(report_title or "QualiLab Analytics Report"), align="L")
+            self.cell(0, 6, _pdf_safe(report_title or "Six Sigma Analytics Report"), align="L")
             self.ln(5)
             self.set_draw_color(226, 232, 240)
             self.line(self.l_margin, self.get_y(), self.w - self.r_margin, self.get_y())
@@ -498,9 +498,9 @@ def export_report_pdf(
             self.set_y(-13)
             self.set_font("Helvetica", "", 8)
             self.set_text_color(100, 116, 139)
-            self.cell(0, 8, f"QualiLab Statistical Desk  |  Page {self.page_no()}/{{nb}}", align="R")
+            self.cell(0, 8, f"Six Sigma Statistical Desk  |  Page {self.page_no()}/{{nb}}", align="R")
 
-    pdf = _QualiLabPDF(orientation="P", unit="mm", format="A4")
+    pdf = _SixSigmaPDF(orientation="P", unit="mm", format="A4")
     pdf.alias_nb_pages()
     pdf.set_auto_page_break(auto=True, margin=16)
     pdf.set_margins(14, 14, 14)
@@ -513,7 +513,7 @@ def export_report_pdf(
     pdf.ln(5)
     pdf.set_font("Helvetica", "B", 18)
     pdf.set_text_color(15, 23, 42)
-    pdf.multi_cell(usable_w, 8.5, _pdf_safe(report_title or "QualiLab Quality & Statistical Analysis Report"))
+    pdf.multi_cell(usable_w, 8.5, _pdf_safe(report_title or "Six Sigma Quality & Statistical Analysis Report"))
 
     if author.strip():
         pdf.ln(1)
@@ -806,7 +806,7 @@ def export_validation_package_pdf(
                 return
             self.set_font("Helvetica", "B", 8)
             self.set_text_color(100, 116, 139)
-            self.cell(0, 6, "QualiLab Desktop - IATF 16949 / AIAG QMS Software Validation Certificate", align="L")
+            self.cell(0, 6, "Six Sigma Desktop - IATF 16949 / AIAG QMS Software Validation Certificate", align="L")
             self.ln(5)
             self.set_draw_color(226, 232, 240)
             self.line(self.l_margin, self.get_y(), self.w - self.r_margin, self.get_y())
@@ -816,7 +816,7 @@ def export_validation_package_pdf(
             self.set_y(-13)
             self.set_font("Helvetica", "", 8)
             self.set_text_color(100, 116, 139)
-            self.cell(0, 8, f"QualiLab QMS Validation Record  |  Page {self.page_no()}/{{nb}}", align="R")
+            self.cell(0, 8, f"Six Sigma QMS Validation Record  |  Page {self.page_no()}/{{nb}}", align="R")
 
     pdf = _CertPDF(orientation="P", unit="mm", format="A4")
     pdf.alias_nb_pages()
@@ -831,7 +831,7 @@ def export_validation_package_pdf(
     pdf.ln(5)
     pdf.set_font("Helvetica", "B", 16)
     pdf.set_text_color(15, 23, 42)
-    pdf.multi_cell(usable_w, 7.5, "QualiLab Desktop - Software Validation Certificate")
+    pdf.multi_cell(usable_w, 7.5, "Six Sigma Desktop - Software Validation Certificate")
     pdf.set_font("Helvetica", "", 9.5)
     pdf.set_text_color(71, 85, 105)
     pdf.cell(usable_w, 5.5, "IATF 16949 / AIAG MSA & SPC Audit Binder Verification Record", new_x="LMARGIN", new_y="NEXT")

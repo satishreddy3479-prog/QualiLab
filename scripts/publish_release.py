@@ -1,8 +1,8 @@
-"""Publish or update the single rolling 'latest' GitHub Release for QualiLab Desktop.
+"""Publish or update the single rolling 'latest' GitHub Release for Six Sigma Desktop.
 
 Ensures at most ONE GitHub release exists on the repository at all times:
 any older releases with other tags are removed, the rolling 'latest' release
-and tag are updated to HEAD, and dist/QualiLabDesktop.exe (+ SHA-256 file)
+and tag are updated to HEAD, and dist/SixSigmaDesktop.exe (+ SHA-256 file)
 is uploaded cleanly.
 """
 
@@ -20,9 +20,9 @@ from pathlib import Path
 import httpx
 
 ROOT = Path(__file__).resolve().parents[1]
-EXE_PATH = ROOT / "dist" / "QualiLabDesktop.exe"
-NOEXE_ZIP_PATH = ROOT / "dist" / "QualiLab-NoEXE-SourceBundle.zip"
-HF_GRADIO_ZIP_PATH = ROOT / "dist" / "QualiLab-HF-GradioSpace.zip"
+EXE_PATH = ROOT / "dist" / "SixSigmaDesktop.exe"
+NOEXE_ZIP_PATH = ROOT / "dist" / "SixSigma-NoEXE-SourceBundle.zip"
+HF_GRADIO_ZIP_PATH = ROOT / "dist" / "SixSigma-HF-GradioSpace.zip"
 MANIFEST_PATH = ROOT / "backend" / "validation_manifest.json"
 RELEASE_TAG = "latest"
 
@@ -69,15 +69,15 @@ def _build_noexe_source_zip(dest_zip: Path) -> int:
         "scripts/launch_from_source.ps1",
     ]
     guide = (
-        "QualiLab — Zero-Unsigned-EXE Launch Guide (Company / Managed Windows PC)\n"
-        "=======================================================================\n\n"
+        "Six Sigma — Zero-Unsigned-EXE Launch Guide (Company / Managed Windows PC)\n"
+        "========================================================================\n\n"
         "Prerequisites: IT-approved Python 3.11+ and Microsoft Edge (or Chrome).\n"
         "Node.js is NOT required (frontend/dist is pre-built).\n\n"
         "Steps:\n"
         "  1. python -m venv .venv\n"
         "  2. .\\.venv\\Scripts\\python.exe -m pip install -e .\n"
         "  3. .\\.venv\\Scripts\\python.exe scripts\\launch_edge_app.py\n\n"
-        "QualiLab opens as a standalone desktop window inside signed Microsoft Edge (--app mode).\n"
+        "Six Sigma opens as a standalone desktop window inside signed Microsoft Edge (--app mode).\n"
     )
     with zipfile.ZipFile(dest_zip, "w", compression=zipfile.ZIP_DEFLATED) as zf:
         for rel_dir in dirs:
@@ -150,13 +150,13 @@ def _build_release_notes(commit_sha: str, exe_sha256: str, exe_bytes: int) -> st
 
     return "\n".join(
         [
-            "## QualiLab — Portable Windows Desktop App (`latest`)",
+            "## Six Sigma — Portable Windows Desktop App (`latest`)",
             "",
             "Standalone offline-first statistical quality & Six Sigma analytics suite for Windows.",
             "",
             "### Download & Run",
-            "- Download **`QualiLabDesktop.exe`** below (`~{:.1f} MB`, no installer or Python required).".format(size_mb),
-            "- Verify integrity using **`QualiLabDesktop.exe.sha256`**:",
+            "- Download **`SixSigmaDesktop.exe`** below (`~{:.1f} MB`, no installer or Python required).".format(size_mb),
+            "- Verify integrity using **`SixSigmaDesktop.exe.sha256`**:",
             f"  - `SHA256`: `{exe_sha256}`",
             "",
             "### Verification & Build Metadata",
@@ -164,11 +164,11 @@ def _build_release_notes(commit_sha: str, exe_sha256: str, exe_bytes: int) -> st
             f"- **Validation:** {val_line}",
             "",
             "### Corporate / Managed Windows PCs (No Local `.exe` / No Python)",
-            "- **Hosted Web App (`QualiLab-HF-GradioSpace.zip`):** Extract and upload its contents into a free Hugging Face **Gradio (`Blank`)** Space (`Files → Add file → Upload files`), or deploy `Dockerfile` / `render.yaml` on Render, then open in Chrome/Edge.",
+            "- **Hosted Web App (`SixSigma-HF-GradioSpace.zip`):** Extract and upload its contents into a free Hugging Face **Gradio (`Blank`)** Space (`Files → Add file → Upload files`), or deploy `Dockerfile` / `render.yaml` (`name: sixsigma`) on Render, then open in Chrome/Edge.",
             "- If Microsoft Defender SmartScreen displays *\"Unknown publisher\"* without a *Run anyway* button (because the standalone EXE does not carry an organization/commercial Authenticode signature):",
-            "  1. **Zero-EXE Edge App Option:** Download **`QualiLab-NoEXE-SourceBundle.zip`**, unzip it, run `pip install -e .`, and launch `python scripts/launch_edge_app.py` (uses signed `python.exe` + signed `msedge.exe --app=...` with pre-built UI and zero unsigned custom `.exe`).",
-            "  2. **IT Hash Allowlist:** Send your IT admin `QualiLabDesktop.exe.sha256` to allowlist `QualiLabDesktop.exe` in Defender/AppLocker.",
-            "  3. **Authenticode Signing:** Sign `QualiLabDesktop.exe` using `scripts/sign_release.ps1` with your organization's internal PKI or commercial certificate.",
+            "  1. **Zero-EXE Edge App Option:** Download **`SixSigma-NoEXE-SourceBundle.zip`**, unzip it, run `pip install -e .`, and launch `python scripts/launch_edge_app.py` (uses signed `python.exe` + signed `msedge.exe --app=...` with pre-built UI and zero unsigned custom `.exe`).",
+            "  2. **IT Hash Allowlist:** Send your IT admin `SixSigmaDesktop.exe.sha256` to allowlist `SixSigmaDesktop.exe` in Defender/AppLocker.",
+            "  3. **Authenticode Signing:** Sign `SixSigmaDesktop.exe` using `scripts/sign_release.ps1` with your organization's internal PKI or commercial certificate.",
             "",
             "> This is a single rolling release; every new update refreshes this release cleanly so only one release is kept.",
         ]
@@ -177,7 +177,7 @@ def _build_release_notes(commit_sha: str, exe_sha256: str, exe_bytes: int) -> st
 
 def main() -> int:
     if not EXE_PATH.is_file():
-        print(f"ERROR: Binary not found at {EXE_PATH}. Build with QualiLabDesktop.spec first.", file=sys.stderr)
+        print(f"ERROR: Binary not found at {EXE_PATH}. Build with SixSigmaDesktop.spec first.", file=sys.stderr)
         return 1
 
     repo = _repo_slug()
@@ -220,7 +220,7 @@ def main() -> int:
         payload = {
             "tag_name": RELEASE_TAG,
             "target_commitish": commit_sha,
-            "name": f"QualiLab Desktop (Latest • {short_sha})",
+            "name": f"Six Sigma Desktop (Latest • {short_sha})",
             "body": notes,
             "draft": False,
             "prerelease": False,
@@ -245,12 +245,12 @@ def main() -> int:
 
         upload_url = release_obj["upload_url"].split("{")[0]
 
-        # Upload QualiLabDesktop.exe
+        # Upload SixSigmaDesktop.exe
         print(f"Uploading {EXE_PATH.name} ({exe_bytes:,} bytes)...")
         with EXE_PATH.open("rb") as f_exe:
             r_exe = client.post(
                 upload_url,
-                params={"name": "QualiLabDesktop.exe"},
+                params={"name": "SixSigmaDesktop.exe"},
                 headers={**headers, "Content-Type": "application/octet-stream"},
                 content=f_exe.read(),
             )
@@ -259,33 +259,33 @@ def main() -> int:
             if asset_exe.get("size") != exe_bytes:
                 raise RuntimeError(f"Uploaded size mismatch: {asset_exe.get('size')} vs {exe_bytes}")
 
-        # Upload QualiLabDesktop.exe.sha256
-        sha_text = f"{exe_sha256}  QualiLabDesktop.exe\n".encode("utf-8")
+        # Upload SixSigmaDesktop.exe.sha256
+        sha_text = f"{exe_sha256}  SixSigmaDesktop.exe\n".encode("utf-8")
         r_sha = client.post(
             upload_url,
-            params={"name": "QualiLabDesktop.exe.sha256"},
+            params={"name": "SixSigmaDesktop.exe.sha256"},
             headers={**headers, "Content-Type": "text/plain; charset=utf-8"},
             content=sha_text,
         )
         r_sha.raise_for_status()
 
-        # Upload QualiLab-NoEXE-SourceBundle.zip (for managed PCs blocking unsigned EXEs)
+        # Upload SixSigma-NoEXE-SourceBundle.zip (for managed PCs blocking unsigned EXEs)
         print(f"Uploading {NOEXE_ZIP_PATH.name} ({noexe_bytes:,} bytes)...")
         with NOEXE_ZIP_PATH.open("rb") as f_zip:
             r_zip = client.post(
                 upload_url,
-                params={"name": "QualiLab-NoEXE-SourceBundle.zip"},
+                params={"name": "SixSigma-NoEXE-SourceBundle.zip"},
                 headers={**headers, "Content-Type": "application/zip"},
                 content=f_zip.read(),
             )
             r_zip.raise_for_status()
 
-        # Upload QualiLab-HF-GradioSpace.zip (for Hugging Face free Blank Gradio Spaces)
+        # Upload SixSigma-HF-GradioSpace.zip (for Hugging Face free Blank Gradio Spaces)
         print(f"Uploading {HF_GRADIO_ZIP_PATH.name} ({hf_gradio_bytes:,} bytes)...")
         with HF_GRADIO_ZIP_PATH.open("rb") as f_hf:
             r_hf = client.post(
                 upload_url,
-                params={"name": "QualiLab-HF-GradioSpace.zip"},
+                params={"name": "SixSigma-HF-GradioSpace.zip"},
                 headers={**headers, "Content-Type": "application/zip"},
                 content=f_hf.read(),
             )

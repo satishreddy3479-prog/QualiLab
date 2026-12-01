@@ -22,7 +22,7 @@ def _build_multisheet_xlsx() -> bytes:
     ws1 = wb.active
     ws1.title = "LabExport"
     # Rows 1-3: messy metadata rows
-    ws1.append(["QualiLab Instrument Export v4.2"])
+    ws1.append(["Six Sigma Instrument Export v4.2"])
     ws1.append(["Operator: Alice", "Line: SMT-02"])
     ws1.append([])
     # Row 4: actual column headers

@@ -4,7 +4,7 @@
 .DESCRIPTION
     Requires Minitab Desktop installed on Windows (uses the Mtb.Application COM automation interface).
     Legacy Minitab binary .mtw/.mpj files are proprietary binary OLE/compound formats; converting them to
-    .mtp or .xlsx enables 100% lossless column/worksheet import in QualiLab Desktop.
+    .mtp or .xlsx enables 100% lossless column/worksheet import in Six Sigma Desktop.
 .EXAMPLE
     .\scripts\convert_minitab_to_mtp.ps1 -InputDir "C:\Data\MinitabFiles" -OutputDir "C:\Data\Converted" -Format xlsx
 #>

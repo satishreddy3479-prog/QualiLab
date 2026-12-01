@@ -682,7 +682,7 @@ export const SubDialogModal: React.FC<Props> = ({
         </select>
       </div>
       <div style={{ fontSize: 11.5, color: "var(--mt-muted)", marginTop: 6 }}>
-        When a stage column is specified, QualiLab calculates separate Center Lines (CL), Control Limits (UCL/LCL),
+        When a stage column is specified, Six Sigma calculates separate Center Lines (CL), Control Limits (UCL/LCL),
         and Nelson rule violations for each contiguous stage period.
       </div>
     </div>

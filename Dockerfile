@@ -1,4 +1,4 @@
-# Multi-stage production Dockerfile for hosting QualiLab as a zero-install Web App
+# Multi-stage production Dockerfile for hosting Six Sigma as a zero-install Web App
 # (Access via Microsoft Edge / Chrome on locked-down company PCs with no local .exe or Python)
 
 FROM node:20-alpine AS frontend-builder

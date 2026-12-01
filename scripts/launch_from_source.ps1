@@ -1,6 +1,6 @@
 <#
 .SYNOPSIS
-    Launches QualiLab from Python source on corporate PCs where unsigned downloaded .exe binaries are blocked.
+    Launches Six Sigma from Python source on corporate PCs where unsigned downloaded .exe binaries are blocked.
 #>
 $ErrorActionPreference = "Stop"
 $Root = Split-Path -Parent $PSScriptRoot
@@ -15,6 +15,6 @@ if (-not (Test-Path $py)) {
     $py = $sysPy.Source
 }
 
-Write-Host "Starting QualiLab Desktop from local Python environment..." -ForegroundColor Cyan
+Write-Host "Starting Six Sigma Desktop from local Python environment..." -ForegroundColor Cyan
 & $py desktop_app.py
 Pop-Location

@@ -1,4 +1,4 @@
-"""Generate crisp multi-resolution QualiLab app icon (.ico, .png, .svg)."""
+"""Generate crisp multi-resolution Six Sigma app icon (.ico, .png, .svg)."""
 
 from __future__ import annotations
 
@@ -131,14 +131,14 @@ def write_svg(path: Path) -> None:
 
 def main() -> None:
     img = render_icon_png(512)
-    img.resize((256, 256), Image.Resampling.LANCZOS).save(ASSETS_DIR / "qualilab.png")
+    img.resize((256, 256), Image.Resampling.LANCZOS).save(ASSETS_DIR / "sixsigma.png")
     img.save(
-        ASSETS_DIR / "qualilab.ico",
+        ASSETS_DIR / "sixsigma.ico",
         format="ICO",
         sizes=[(16, 16), (24, 24), (32, 32), (48, 48), (64, 64), (128, 128), (256, 256)],
     )
-    write_svg(PUBLIC_DIR / "qualilab.svg")
-    print("Generated assets/qualilab.ico, assets/qualilab.png, frontend/public/qualilab.svg")
+    write_svg(PUBLIC_DIR / "sixsigma.svg")
+    print("Generated assets/sixsigma.ico, assets/sixsigma.png, frontend/public/sixsigma.svg")
 
 
 if __name__ == "__main__":

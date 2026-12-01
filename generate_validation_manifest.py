@@ -119,9 +119,9 @@ def main() -> int:
     passed_checks = ref_passed + nist["datasets_passed"] + pytest_passed
 
     manifest = {
-        "app_name": "QualiLab Desktop",
+        "app_name": "Six Sigma Desktop",
         "app_version": app_version,
-        "build_id": f"QLB-{short_hash.upper()}-{now.strftime('%Y%m%d')}",
+        "build_id": f"SIG-{short_hash.upper()}-{now.strftime('%Y%m%d')}",
         "build_timestamp": now.isoformat(),
         "engine_sha256": engine_sha256,
         "short_hash": short_hash,

@@ -205,17 +205,17 @@ class FiniteJSONResponse(JSONResponse):
 
 
 app = FastAPI(
-    title="QualiLab Desktop Statistical Engine",
+    title="Six Sigma Desktop Statistical Engine",
     version="0.1.0",
     default_response_class=FiniteJSONResponse,
 )
 
 # The UI is served from the same origin as the API, so no CORS headers are sent: other web
 # pages open in a browser cannot read API responses. In the desktop app every launch also
-# gets a random token (QUALILAB_API_TOKEN) that the UI sends with each request, and the Host
-# header must be the loopback address (blocks DNS-rebinding). Development servers run without
+# gets a random token (SIXSIGMA_API_TOKEN) that the UI sends with each request, and the Host
+# header must be the loopback address (blocks DNS-rebinding). Hosted/dev servers run without
 # the token and are unaffected.
-_API_TOKEN = os.environ.get("QUALILAB_API_TOKEN") or None
+_API_TOKEN = os.environ.get("SIXSIGMA_API_TOKEN") or os.environ.get("QUALILAB_API_TOKEN") or None
 
 
 @app.middleware("http")
@@ -223,9 +223,9 @@ async def _local_access_guard(request: Request, call_next: Any) -> Any:
     path = request.url.path
     if _API_TOKEN and path.startswith("/api/") and path != "/api/health":
         host = (request.headers.get("host") or "").rsplit(":", 1)[0].strip("[]").lower()
-        token = request.headers.get("x-qualilab-token") or ""
+        token = request.headers.get("x-sixsigma-token") or request.headers.get("x-qualilab-token") or ""
         if host not in ("127.0.0.1", "localhost") or not hmac.compare_digest(token, _API_TOKEN):
-            return JSONResponse(status_code=403, content={"detail": "Forbidden: requests must come from the QualiLab window."})
+            return JSONResponse(status_code=403, content={"detail": "Forbidden: requests must come from the Six Sigma window."})
     return await call_next(request)
 
 
@@ -1222,7 +1222,7 @@ class WorksheetExportRequest(BaseModel):
 
 
 class ReportExportRequest(BaseModel):
-    report_title: str = "QualiLab Quality & Statistical Analysis Report"
+    report_title: str = "Six Sigma Quality & Statistical Analysis Report"
     author: str = ""
     project_notes: str = ""
     format: Literal["docx", "xlsx", "pdf"] = "docx"
@@ -1270,7 +1270,7 @@ def api_export_report(req: ReportExportRequest) -> Response:
         return Response(
             content=data,
             media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-            headers={"Content-Disposition": 'attachment; filename="qualilab-report.xlsx"'},
+            headers={"Content-Disposition": 'attachment; filename="sixsigma-report.xlsx"'},
         )
     if req.format == "pdf":
         data = export_report_pdf(
@@ -1285,7 +1285,7 @@ def api_export_report(req: ReportExportRequest) -> Response:
         return Response(
             content=data,
             media_type="application/pdf",
-            headers={"Content-Disposition": 'attachment; filename="qualilab-report.pdf"'},
+            headers={"Content-Disposition": 'attachment; filename="sixsigma-report.pdf"'},
         )
     data = export_report_docx(
         req.report_title,
@@ -1299,7 +1299,7 @@ def api_export_report(req: ReportExportRequest) -> Response:
     return Response(
         content=data,
         media_type="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-        headers={"Content-Disposition": 'attachment; filename="qualilab-report.docx"'},
+        headers={"Content-Disposition": 'attachment; filename="sixsigma-report.docx"'},
     )
 
 
@@ -1323,14 +1323,14 @@ def api_export_validation_package(req: ValidationPackageRequest) -> Response:
         return Response(
             content=payload,
             media_type="application/json",
-            headers={"Content-Disposition": 'attachment; filename="qualilab-iatf-validation-certificate.json"'},
+            headers={"Content-Disposition": 'attachment; filename="sixsigma-iatf-validation-certificate.json"'},
         )
 
     pdf_bytes = export_validation_package_pdf(val_info, manifest)
     return Response(
         content=pdf_bytes,
         media_type="application/pdf",
-        headers={"Content-Disposition": 'attachment; filename="qualilab-iatf-validation-certificate.pdf"'},
+        headers={"Content-Disposition": 'attachment; filename="sixsigma-iatf-validation-certificate.pdf"'},
     )
 
 

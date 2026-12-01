@@ -173,21 +173,21 @@ def save_windows_ico(master: Image.Image, out_path: Path) -> None:
 def main() -> None:
     master = _render_master_1024()
 
-    ico_path = ROOT / "assets" / "qualilab.ico"
+    ico_path = ROOT / "assets" / "sixsigma.ico"
     save_windows_ico(master, ico_path)
 
     png_256 = master.resize((256, 256), Image.Resampling.LANCZOS)
     for target in (
-        ROOT / "assets" / "qualilab.png",
+        ROOT / "assets" / "sixsigma.png",
         ROOT / "frontend" / "public" / "favicon.png",
-        ROOT / "frontend" / "public" / "qualilab.png",
+        ROOT / "frontend" / "public" / "sixsigma.png",
     ):
         target.parent.mkdir(parents=True, exist_ok=True)
         png_256.save(target, format="PNG")
 
     for svg_target in (
         ROOT / "frontend" / "public" / "logo.svg",
-        ROOT / "frontend" / "public" / "qualilab.svg",
+        ROOT / "frontend" / "public" / "sixsigma.svg",
     ):
         svg_target.parent.mkdir(parents=True, exist_ok=True)
         svg_target.write_text(LOGO_SVG, encoding="utf-8")
