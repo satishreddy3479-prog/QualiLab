@@ -16,6 +16,7 @@ import { GraphBuilderChart, GraphBuilderSpec, GraphBuilderType } from "./GraphBu
 import { GRAPH_MENU_GROUPS } from "../utils/graphMenu";
 export { GRAPH_MENU_GROUPS };
 import type { ChartVariation, IvViewOptions } from "../utils/chartStatsHelper";
+import { useDraggableDialog } from "../utils/useDraggableDialog";
 
 interface GraphBuilderDialogProps {
   isOpen: boolean;
@@ -23,6 +24,8 @@ interface GraphBuilderDialogProps {
   onClose: () => void;
   columns: WorksheetColumn[];
   onAddOutput: (title: string, spec: GraphBuilderSpec) => void;
+  isPopoutWindow?: boolean;
+  onPopoutWindow?: () => void;
 }
 
 const FLAT_CHART_TYPES = GRAPH_MENU_GROUPS.flatMap((g) => g.items);
@@ -114,7 +117,10 @@ export const GraphBuilderDialog: React.FC<GraphBuilderDialogProps> = ({
   onClose,
   columns,
   onAddOutput,
+  isPopoutWindow = false,
+  onPopoutWindow,
 }) => {
+  const { dragStyle, onHeaderMouseDown } = useDraggableDialog(isPopoutWindow);
   const populatedCols = useMemo(
     () => columns.filter((c) => c.values.some((v) => v.trim() !== "")),
     [columns]
@@ -653,14 +659,26 @@ export const GraphBuilderDialog: React.FC<GraphBuilderDialogProps> = ({
     needsZ;
 
   return (
-    <div className="modal-backdrop" onClick={onClose}>
-      <div className="modal-dialog graph-builder-dialog" onClick={(e) => e.stopPropagation()}>
-        <div className="modal-header">
+    <div className={isPopoutWindow ? "popout-host-wrap" : "modal-backdrop floating-tool-backdrop"}>
+      <div className="modal-dialog graph-builder-dialog" style={dragStyle} onClick={(e) => e.stopPropagation()}>
+        <div className={`modal-header ${isPopoutWindow ? "" : "draggable-dialog-header"}`} onMouseDown={onHeaderMouseDown}>
           <div>
             <h3>Graph Suite &amp; Interactive Builder</h3>
             <p className="muted-sub">25 Minitab-grade statistical charts • multi-Y &amp; 1–4 level grouping • live preview</p>
           </div>
-          <button className="btn btn-sm" onClick={onClose}>Close</button>
+          <div style={{ display: "inline-flex", alignItems: "center", gap: 8 }}>
+            {!isPopoutWindow && onPopoutWindow && (
+              <button
+                type="button"
+                className="btn btn-sm"
+                onClick={onPopoutWindow}
+                title="Open in separate QualiLab window"
+              >
+                ↗ Pop Out
+              </button>
+            )}
+            <button className="btn btn-sm" onClick={onClose}>Close</button>
+          </div>
         </div>
 
         <div className="gb-layout">
@@ -1189,7 +1207,7 @@ export const GraphBuilderDialog: React.FC<GraphBuilderDialogProps> = ({
             disabled={!needsNoWorksheet && populatedCols.length === 0}
             onClick={() => {
               onAddOutput(spec.title, spec);
-              onClose();
+              if (!isPopoutWindow) onClose();
             }}
           >
             Add to Session Output

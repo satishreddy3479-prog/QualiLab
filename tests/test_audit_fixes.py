@@ -559,4 +559,87 @@ def test_normality_multi_test_subtle_departures_and_ci_band_parity() -> None:
     assert "buildNormalProbPercentAxisConfig" in svg_txt
 
 
+def test_active_sheet_outputs_non_closing_dialogs_and_desktop_multiwindow(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Verify Chart Area filters by active worksheet, tool dialogs stay open on outside click, and DesktopApi manages child windows."""
+    from pathlib import Path
+    import types
+    import desktop_app
+
+    root = Path(__file__).resolve().parents[1]
+    app_txt = (root / "frontend" / "src" / "App.tsx").read_text(encoding="utf-8")
+    assert "activeOutputs" in app_txt
+    assert "activeOutputs.map((item)" in app_txt
+    assert "outputs.map((item)" not in app_txt
+
+    # All 6 tool/data/export dialogs must NEVER dismiss when clicking outside on the backdrop
+    for comp in (
+        "AnalysisDialog.tsx",
+        "WorksheetToolDialog.tsx",
+        "GraphBuilderDialog.tsx",
+        "ExportDialog.tsx",
+        "ImportPreviewDialog.tsx",
+        "SubDialogModal.tsx",
+    ):
+        src = (root / "frontend" / "src" / "components" / comp).read_text(encoding="utf-8")
+        assert 'modal-backdrop" onClick={onClose}' not in src
+        assert 'modal-backdrop subdialog-backdrop" onClick={onClose}' not in src
+
+    # Test DesktopApi native child window registry, reuse, always-on-top, cascade & cleanup
+    created: list[types.SimpleNamespace] = []
+
+    class DummyEvents:
+        def __init__(self) -> None:
+            self.handlers: list = []
+
+        def __iadd__(self, fn):
+            self.handlers.append(fn)
+            return self
+
+    def fake_create_window(**kwargs):
+        win = types.SimpleNamespace(
+            **kwargs,
+            destroyed=False,
+            restored=False,
+            shown_called=False,
+            moved=None,
+            events=types.SimpleNamespace(shown=DummyEvents(), closed=DummyEvents(), closing=DummyEvents()),
+        )
+        win.set_title = lambda t: setattr(win, "title", t)
+        win.restore = lambda: setattr(win, "restored", True)
+        win.show = lambda: setattr(win, "shown_called", True)
+        win.move = lambda mx, my: setattr(win, "moved", (mx, my))
+        win.destroy = lambda: setattr(win, "destroyed", True)
+        win.evaluate_js = lambda s: None
+        created.append(win)
+        return win
+
+    monkeypatch.setattr(desktop_app.webview, "create_window", fake_create_window)
+
+    api_mgr = desktop_app.DesktopApi(base_url="http://127.0.0.1:51234", icon_path=None)
+    main_win = types.SimpleNamespace(x=100, y=80, on_top=False, restore=lambda: None, show=lambda: None, destroy=lambda: None, evaluate_js=lambda s: None)
+    api_mgr.set_window(main_win)
+
+    api_mgr.update_workspace_snapshot('{"activeWsId":"ws-2"}')
+    assert api_mgr.get_workspace_snapshot() == '{"activeWsId":"ws-2"}'
+
+    r1 = api_mgr.open_tool_window("analysis:regression", "popout=analysis&tool=regression", "Regression", 760, 610)
+    assert r1["opened"] is True and r1["reused"] is False
+    assert created[0].url == "http://127.0.0.1:51234/?popout=analysis&tool=regression"
+
+    r_reuse = api_mgr.open_tool_window("analysis:regression", "popout=analysis&tool=regression", "Regression", 760, 610)
+    assert r_reuse["opened"] is True and r_reuse["reused"] is True
+    assert len(created) == 1
+    assert created[0].restored is True and created[0].shown_called is True
+
+    assert api_mgr.set_window_on_top("analysis:regression", True) is True
+    assert created[0].on_top is True
+    assert api_mgr.cascade_windows() == 1
+    assert created[0].moved == (156, 124)
+
+    api_mgr.destroy_all_children()
+    assert created[0].destroyed is True
+    assert api_mgr.list_open_windows() == []
+
+
+
 

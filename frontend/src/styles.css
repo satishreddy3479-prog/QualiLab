@@ -3150,7 +3150,7 @@ textarea {
 }
 
 .subdialog-backdrop {
-  z-index: 160;
+  z-index: 260;
 }
 
 .subdialog-modal {
@@ -4122,4 +4122,78 @@ textarea {
   background: rgba(100, 116, 139, 0.55);
   border: 2px solid transparent;
   background-clip: padding-box;
+}
+
+/* Modeless Floating Dialogs & Standalone Windows Desktop Tool Shell */
+.modal-backdrop.floating-tool-backdrop {
+  background: transparent;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  pointer-events: none;
+}
+
+.modal-backdrop.floating-tool-backdrop > .mt-dialog,
+.modal-backdrop.floating-tool-backdrop > .modal-dialog {
+  pointer-events: auto;
+  box-shadow: 0 22px 54px rgba(2, 6, 23, 0.34), 0 0 0 1px rgba(99, 102, 241, 0.16);
+}
+
+.draggable-dialog-header {
+  cursor: move;
+  user-select: none;
+}
+
+.tool-window-shell {
+  display: flex;
+  flex-direction: column;
+  width: 100vw;
+  height: 100vh;
+  background: var(--mt-bg);
+  color: var(--mt-text);
+  overflow: hidden;
+}
+
+.tool-window-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 6px 12px;
+  background: var(--mt-surface);
+  border-bottom: 1px solid var(--mt-border);
+  flex-shrink: 0;
+}
+
+.tool-window-content {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: auto;
+}
+
+.popout-host-wrap {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.popout-host-wrap > .mt-dialog,
+.popout-host-wrap > .modal-dialog {
+  width: 100% !important;
+  max-width: 100% !important;
+  height: 100%;
+  max-height: none !important;
+  border-radius: 0 !important;
+  border: none !important;
+  box-shadow: none !important;
+  animation: none !important;
+}
+
+.popout-host-wrap .mt-dialog-body,
+.popout-host-wrap .gb-layout {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
 }

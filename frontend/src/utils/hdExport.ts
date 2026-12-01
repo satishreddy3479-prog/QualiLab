@@ -49,10 +49,32 @@ export interface PyWebViewSaveResult {
 declare global {
   interface Window {
     __qualilabOnCloseRequest?: () => void;
+    __qualilabOnBridgeMessage?: (rawJson: string) => void;
     pywebview?: {
       api?: {
         set_dirty?: (dirty: boolean) => Promise<void>;
         force_close?: () => Promise<void>;
+        set_theme_dark?: (isDark: boolean) => Promise<void>;
+        update_workspace_snapshot?: (snapshotJson: string) => Promise<void>;
+        get_workspace_snapshot?: () => Promise<string>;
+        relay_to_main?: (payloadJson: string) => Promise<boolean>;
+        relay_to_children?: (payloadJson: string) => Promise<number>;
+        open_tool_window?: (
+          windowKey: string,
+          queryParams: string,
+          title: string,
+          width?: number,
+          height?: number,
+          alwaysOnTop?: boolean
+        ) => Promise<{ opened: boolean; reused?: boolean; reason?: string; window_key?: string }>;
+        close_tool_window?: (windowKey: string) => Promise<boolean>;
+        close_self?: () => Promise<void>;
+        set_window_on_top?: (
+          onTop: boolean,
+          windowKey?: string
+        ) => Promise<boolean>;
+        focus_main_window?: () => Promise<boolean>;
+        cascade_windows?: () => Promise<number>;
         copy_image?: (base64Png: string) => Promise<{ copied: boolean }>;
         save_file: (
           filename: string,

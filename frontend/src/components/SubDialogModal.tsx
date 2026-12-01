@@ -1211,7 +1211,7 @@ export const SubDialogModal: React.FC<Props> = ({
   };
 
   return (
-    <div className="modal-backdrop subdialog-backdrop" onClick={onClose}>
+    <div className="modal-backdrop subdialog-backdrop">
       <div className="mt-dialog subdialog-modal" onClick={(e) => e.stopPropagation()}>
         <div className="mt-dialog-header">
           <span>

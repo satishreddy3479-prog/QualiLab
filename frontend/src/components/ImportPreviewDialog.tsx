@@ -96,7 +96,7 @@ export const ImportPreviewDialog: React.FC<ImportPreviewDialogProps> = ({
   );
 
   return (
-    <div className="modal-backdrop" onClick={onClose}>
+    <div className="modal-backdrop">
       <div className="mt-dialog import-preview-dialog" onClick={(e) => e.stopPropagation()}>
         <div className="mt-dialog-header">
           <div style={{ display: "flex", alignItems: "center", gap: 8 }}>

@@ -8,6 +8,7 @@ import {
   extractStructuredItemForExport,
   withLightPrintTheme,
 } from "../utils/exportReport";
+import { useDraggableDialog } from "../utils/useDraggableDialog";
 
 interface ExportDialogProps {
   outputs: OutputItem[];
@@ -21,6 +22,8 @@ interface ExportDialogProps {
   onTogglePin?: (id: string) => void;
   onClose: () => void;
   onStatus: (msg: string) => void;
+  isPopoutWindow?: boolean;
+  onPopoutWindow?: () => void;
 }
 
 export const ExportDialog: React.FC<ExportDialogProps> = ({
@@ -35,7 +38,10 @@ export const ExportDialog: React.FC<ExportDialogProps> = ({
   onTogglePin,
   onClose,
   onStatus,
+  isPopoutWindow = false,
+  onPopoutWindow,
 }) => {
+  const { dragStyle, onHeaderMouseDown } = useDraggableDialog(isPopoutWindow);
   // Ordered list of included item IDs: start with pinned order if any, else all outputs
   const [orderedIds, setOrderedIds] = useState<string[]>(() => {
     const validPinned = pinnedIds.filter((id) => outputs.some((o) => o.id === id));
@@ -140,16 +146,29 @@ export const ExportDialog: React.FC<ExportDialogProps> = ({
   };
 
   return (
-    <div className="modal-backdrop" onClick={onClose}>
-      <div className="mt-dialog report-studio-dialog" onClick={(e) => e.stopPropagation()}>
-        <div className="mt-dialog-header">
+    <div className={isPopoutWindow ? "popout-host-wrap" : "modal-backdrop floating-tool-backdrop"}>
+      <div className="mt-dialog report-studio-dialog" style={dragStyle} onClick={(e) => e.stopPropagation()}>
+        <div className={`mt-dialog-header ${isPopoutWindow ? "" : "draggable-dialog-header"}`} onMouseDown={onHeaderMouseDown}>
           <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
             <FileText size={15} />
             <span>Executive Report Studio &amp; Multi-Format Builder</span>
           </div>
-          <button className="btn-secondary" style={{ padding: "2px 8px" }} onClick={onClose}>
-            ✕
-          </button>
+          <div style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
+            {!isPopoutWindow && onPopoutWindow && (
+              <button
+                type="button"
+                className="btn-secondary"
+                style={{ padding: "2px 8px", fontSize: 11.5 }}
+                onClick={onPopoutWindow}
+                title="Open in separate QualiLab window"
+              >
+                ↗ Pop Out
+              </button>
+            )}
+            <button className="btn-secondary" style={{ padding: "2px 8px" }} onClick={onClose}>
+              ✕
+            </button>
+          </div>
         </div>
 
         <div className="mt-dialog-body" style={{ gridTemplateColumns: "1fr" }}>

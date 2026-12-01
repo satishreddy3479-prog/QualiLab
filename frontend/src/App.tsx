@@ -6,6 +6,7 @@ import {
   BookOpen,
   CheckCircle2,
   Database,
+  ExternalLink,
   FileSpreadsheet,
   FileText,
   FlaskConical,
@@ -61,6 +62,14 @@ import { ImportedColSpec } from "./utils/api";
 import { buildRawAuditSnapshot, downloadBackendFile, downloadBlob } from "./utils/exportReport";
 import { StoredColumnEntry, applyStoredColumnsToWorksheet } from "./utils/worksheetStorage";
 import { CategoryMiniIcon, ToolMiniIcon } from "./components/MenuIcons";
+import {
+  makeBridgeMsgId,
+  openToolInSeparateWindow,
+  postBridgeMessage,
+  saveBridgeSnapshot,
+  subscribeBridgeMessages,
+  WorkspaceBridgeSnapshot,
+} from "./utils/windowBridge";
 
 type ThemeMode = "light" | "dark" | "system";
 type AccentPreset = "indigo" | "emerald" | "cyan" | "coral";
@@ -306,6 +315,17 @@ export const App: React.FC = () => {
   const [showNavigator, setShowNavigator] = useState<boolean>(true);
   const [navWidth, setNavWidth] = useState<number>(240);
   const [outputPct, setOutputPct] = useState<number>(56);
+  const [popoutTools, setPopoutTools] = useState<boolean>(() => {
+    const saved = localStorage.getItem("qualilab-popout-tools");
+    if (saved !== null) return saved === "true";
+    return Boolean(typeof window !== "undefined" && window.pywebview);
+  });
+  const [lastToolAction, setLastToolAction] = useState<{
+    kind: "analysis" | "worksheet-tool" | "graph-builder";
+    toolId?: AnalysisToolId;
+    wsToolId?: WorksheetToolId;
+    graphType?: GraphBuilderType | null;
+  } | null>(null);
   const [themeMode, setThemeMode] = useState<ThemeMode>(() => {
     const saved = localStorage.getItem("qualilab-theme-mode") ?? localStorage.getItem("qualilab-theme");
     return saved === "dark" || saved === "system" ? saved : "light";
@@ -417,13 +437,61 @@ export const App: React.FC = () => {
     localStorage.setItem("qualilab-theme-mode", themeMode);
     localStorage.setItem("qualilab-theme", theme);
     localStorage.setItem("qualilab-accent", accentPreset);
+    void window.pywebview?.api?.set_theme_dark?.(theme === "dark");
   }, [theme, themeMode, accentPreset]);
+
+  useEffect(() => {
+    localStorage.setItem("qualilab-popout-tools", String(popoutTools));
+  }, [popoutTools]);
+
+  useEffect(() => {
+    const onPyWebViewReady = () => {
+      if (localStorage.getItem("qualilab-popout-tools") === null) {
+        setPopoutTools(true);
+      }
+      void window.pywebview?.api?.set_theme_dark?.(theme === "dark");
+    };
+    window.addEventListener("pywebviewready", onPyWebViewReady);
+    return () => window.removeEventListener("pywebviewready", onPyWebViewReady);
+  }, [theme]);
 
   const rightStackRef = useRef<HTMLDivElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const projectInputRef = useRef<HTMLInputElement | null>(null);
 
   const activeWs = worksheets.find((w) => w.id === activeWsId) ?? worksheets[0];
+
+  const activeOutputs = useMemo(
+    () =>
+      outputs.filter(
+        (o) =>
+          o.worksheetId === activeWs.id ||
+          (!o.worksheetId && o.worksheetName === activeWs.name)
+      ),
+    [outputs, activeWs.id, activeWs.name]
+  );
+
+  const bridgeSnapshot: WorkspaceBridgeSnapshot = useMemo(
+    () => ({
+      worksheets,
+      activeWsId: activeWs.id,
+      outputs,
+      pinnedIds,
+      reportMeta,
+      studyLock,
+      theme,
+      accentPreset,
+    }),
+    [worksheets, activeWs.id, outputs, pinnedIds, reportMeta, studyLock, theme, accentPreset]
+  );
+
+  useEffect(() => {
+    saveBridgeSnapshot(bridgeSnapshot);
+    postBridgeMessage(
+      { id: makeBridgeMsgId(), type: "SYNC_STATE", snapshot: bridgeSnapshot },
+      "to-children"
+    );
+  }, [bridgeSnapshot]);
 
   useEffect(() => {
     if (!activeWsId && worksheets.length > 0) {
@@ -440,12 +508,17 @@ export const App: React.FC = () => {
     return () => window.removeEventListener("click", close);
   }, []);
 
+  const reopenLastToolRef = useRef<() => void>(() => {});
+
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
         e.preventDefault();
         setOpenMenu(null);
         setShowCommandPalette((cur) => !cur);
+      } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "e") {
+        e.preventDefault();
+        reopenLastToolRef.current();
       }
     };
     window.addEventListener("keydown", onKeyDown);
@@ -756,49 +829,134 @@ export const App: React.FC = () => {
     }
   };
 
-  const handleStoreColumns = (entries: StoredColumnEntry[]) => {
+  const handleStoreColumns = (entries: StoredColumnEntry[], targetWorksheetId?: string) => {
     if (guardStudyLock("store calculated columns")) return;
-    const { nextWorksheet, storedNames } = applyStoredColumnsToWorksheet(activeWs, entries);
+    const targetWs = worksheets.find((w) => w.id === targetWorksheetId) ?? activeWs;
+    const { nextWorksheet, storedNames } = applyStoredColumnsToWorksheet(targetWs, entries);
     if (storedNames.length > 0) {
       handleUpdateWorksheet(nextWorksheet);
-      setStatusMsg(`Stored ${storedNames.length} column(s): ${storedNames.join(", ")}`);
+      setStatusMsg(`Stored ${storedNames.length} column(s) in ${targetWs.name}: ${storedNames.join(", ")}`);
     }
   };
 
   const handleResult = (
     title: string,
     toolId: AnalysisToolId,
-    payload: Record<string, unknown>
+    payload: Record<string, unknown>,
+    targetWorksheetId?: string
   ) => {
-    const rawAudit = buildRawAuditSnapshot(activeWs, payload);
+    const targetWs = worksheets.find((w) => w.id === targetWorksheetId) ?? activeWs;
+    const rawAudit = buildRawAuditSnapshot(targetWs, payload);
     const item: OutputItem = {
       id: `out-${Date.now()}-${Math.random().toString(16).slice(2, 6)}`,
       title,
       toolId,
-      worksheetId: activeWs.id,
-      worksheetName: activeWs.name,
+      worksheetId: targetWs.id,
+      worksheetName: targetWs.name,
       timestamp: new Date().toLocaleTimeString(),
       payload,
       rawAudit,
     };
     setOutputs((prev) => [...prev, item]);
+    if (targetWs.id !== activeWs.id) {
+      setActiveWsId(targetWs.id);
+    }
     setActiveOutputId(item.id);
     setIsDirty(true);
-    setStatusMsg(`Completed: ${title}`);
+    setStatusMsg(`Completed (${targetWs.name}): ${title}`);
     setTimeout(() => {
       document.getElementById(`output-${item.id}`)?.scrollIntoView({ behavior: "smooth" });
     }, 60);
   };
 
-  const openTool = (id: AnalysisToolId) => {
+  const popoutToolWindow = async (
+    kind: "analysis" | "worksheet-tool" | "graph-builder" | "export",
+    opts?: { toolId?: AnalysisToolId; wsToolId?: WorksheetToolId; chartType?: GraphBuilderType | null }
+  ): Promise<boolean> => {
+    saveBridgeSnapshot(bridgeSnapshot);
+    const sp = new URLSearchParams();
+    sp.set("popout", kind);
+    let wkey: string = kind;
+    let title = "Tool";
+    let width = 760;
+    let height = 620;
+    if (kind === "analysis" && opts?.toolId) {
+      sp.set("tool", opts.toolId);
+      wkey = `analysis:${opts.toolId}`;
+      title = opts.toolId.replace(/-/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
+      width = 760;
+      height = 610;
+    } else if (kind === "worksheet-tool" && opts?.wsToolId) {
+      sp.set("tool", opts.wsToolId);
+      wkey = `worksheet-tool:${opts.wsToolId}`;
+      title = opts.wsToolId.replace(/-/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
+      width = 720;
+      height = 580;
+    } else if (kind === "graph-builder") {
+      if (opts?.chartType) sp.set("chart", opts.chartType);
+      wkey = "graph-builder";
+      title = "Graph Suite & Interactive Builder";
+      width = 1140;
+      height = 760;
+    } else if (kind === "export") {
+      wkey = "export-studio";
+      title = "Executive Report Studio";
+      width = 780;
+      height = 650;
+    }
+    sp.set("wkey", wkey);
+    const res = await openToolInSeparateWindow({
+      windowKey: wkey,
+      queryParams: sp.toString(),
+      title,
+      width,
+      height,
+    });
+    return res.opened;
+  };
+
+  const openTool = (id: AnalysisToolId, forceInline = false) => {
     setOpenMenu(null);
+    setLastToolAction({ kind: "analysis", toolId: id });
+    if (popoutTools && !forceInline) {
+      void popoutToolWindow("analysis", { toolId: id }).then((opened) => {
+        if (!opened) {
+          setActiveTool(id);
+          setStatusMsg("Popup blocked by browser — opened floating tool dialog instead.");
+        }
+      });
+      return;
+    }
     setActiveTool(id);
   };
 
-  const openWsTool = (id: WorksheetToolId) => {
+  const openWsTool = (id: WorksheetToolId, forceInline = false) => {
     setOpenMenu(null);
     if (guardStudyLock("modify worksheet data")) return;
+    setLastToolAction({ kind: "worksheet-tool", wsToolId: id });
+    if (popoutTools && !forceInline) {
+      void popoutToolWindow("worksheet-tool", { wsToolId: id }).then((opened) => {
+        if (!opened) {
+          setActiveWsTool(id);
+          setStatusMsg("Popup blocked by browser — opened floating tool dialog instead.");
+        }
+      });
+      return;
+    }
     setActiveWsTool(id);
+  };
+
+  const openExportStudio = (forceInline = false) => {
+    setOpenMenu(null);
+    if (popoutTools && !forceInline) {
+      void popoutToolWindow("export").then((opened) => {
+        if (!opened) {
+          setShowExportDialog(true);
+        }
+      });
+      return;
+    }
+    setShowExportDialog(true);
   };
 
   const startResizeNav = (e: React.MouseEvent) => {
@@ -833,10 +991,33 @@ export const App: React.FC = () => {
     window.addEventListener("mouseup", onUp);
   };
 
-  const openGraph = (type?: GraphBuilderType) => {
+  const openGraph = (type?: GraphBuilderType, forceInline = false) => {
     setOpenMenu(null);
-    setGraphInitialType(type ?? null);
+    const nextType = type ?? null;
+    setLastToolAction({ kind: "graph-builder", graphType: nextType });
+    if (popoutTools && !forceInline) {
+      void popoutToolWindow("graph-builder", { chartType: nextType }).then((opened) => {
+        if (!opened) {
+          setGraphInitialType(nextType);
+          setShowGraphBuilder(true);
+          setStatusMsg("Popup blocked by browser — opened floating Graph Builder instead.");
+        }
+      });
+      return;
+    }
+    setGraphInitialType(nextType);
     setShowGraphBuilder(true);
+  };
+
+  reopenLastToolRef.current = () => {
+    if (!lastToolAction) return;
+    if (lastToolAction.kind === "analysis" && lastToolAction.toolId) {
+      openTool(lastToolAction.toolId);
+    } else if (lastToolAction.kind === "worksheet-tool" && lastToolAction.wsToolId) {
+      openWsTool(lastToolAction.wsToolId);
+    } else if (lastToolAction.kind === "graph-builder") {
+      openGraph(lastToolAction.graphType ?? undefined);
+    }
   };
 
   const handleUpdateOutputNotes = (id: string, notes: string) => {
@@ -858,6 +1039,87 @@ export const App: React.FC = () => {
     );
     setIsDirty(true);
   };
+
+  const bridgeHandlersRef = useRef({
+    snapshot: bridgeSnapshot,
+    handleResult,
+    handleStoreColumns,
+    handleUpdateWorksheet,
+    handleAddPopulatedWorksheet,
+    handleTogglePin,
+    setReportMeta,
+    setIsDirty,
+    setStatusMsg,
+    openTool,
+    openWsTool,
+    openGraph,
+    openExportStudio,
+  });
+  bridgeHandlersRef.current = {
+    snapshot: bridgeSnapshot,
+    handleResult,
+    handleStoreColumns,
+    handleUpdateWorksheet,
+    handleAddPopulatedWorksheet,
+    handleTogglePin,
+    setReportMeta,
+    setIsDirty,
+    setStatusMsg,
+    openTool,
+    openWsTool,
+    openGraph,
+    openExportStudio,
+  };
+
+  useEffect(() => {
+    return subscribeBridgeMessages((msg) => {
+      const h = bridgeHandlersRef.current;
+      switch (msg.type) {
+        case "REQUEST_SYNC":
+          saveBridgeSnapshot(h.snapshot);
+          postBridgeMessage(
+            { id: makeBridgeMsgId(), type: "SYNC_STATE", snapshot: h.snapshot },
+            "to-children"
+          );
+          break;
+        case "TOOL_RESULT":
+          h.handleResult(msg.title, msg.toolId, msg.payload, msg.worksheetId);
+          break;
+        case "STORE_COLUMNS":
+          h.handleStoreColumns(msg.entries, msg.worksheetId);
+          break;
+        case "UPDATE_WORKSHEET":
+          h.handleUpdateWorksheet(msg.worksheet);
+          break;
+        case "ADD_WORKSHEET":
+          h.handleAddPopulatedWorksheet(msg.name, msg.cols);
+          break;
+        case "TOGGLE_PIN":
+          h.handleTogglePin(msg.outputId);
+          break;
+        case "REPORT_META_CHANGE":
+          h.setReportMeta(msg.meta);
+          h.setIsDirty(true);
+          break;
+        case "STATUS_MSG":
+          h.setStatusMsg(msg.msg);
+          break;
+        case "DOCK_TO_MAIN":
+          if (msg.kind === "analysis" && msg.toolId) {
+            h.openTool(msg.toolId, true);
+          } else if (msg.kind === "worksheet-tool" && msg.wsToolId) {
+            h.openWsTool(msg.wsToolId, true);
+          } else if (msg.kind === "graph-builder") {
+            h.openGraph(msg.chartType ?? undefined, true);
+          } else if (msg.kind === "export") {
+            h.openExportStudio(true);
+          }
+          break;
+        default:
+          break;
+      }
+    });
+  }, []);
 
   const paletteActions: PaletteAction[] = useMemo(() => {
     const list: PaletteAction[] = [];
@@ -899,9 +1161,10 @@ export const App: React.FC = () => {
       { id: "ws-import", label: "Import CSV / Excel / Minitab File", category: "File", iconKey: "file-ws", keywords: "xlsx csv mtp mwx mpx mtw mpj minitab open data", run: () => { if (!guardStudyLock("import external data")) fileInputRef.current?.click(); } },
       { id: "ws-save", label: "Save Portable Project (.qlab)", category: "File", iconKey: "file-save", keywords: "save project qprj", run: () => void handleSaveProject() },
       { id: "ws-lock", label: studyLock.locked ? "Manage Study Lock (Read-Only)..." : "Finalize / Lock Study (Read-Only)...", category: "File", iconKey: "file-save", keywords: "lock finalize ppap iatf read only sign off", run: () => openStudyLockDialog() },
-      { id: "ws-report", label: "Open Executive Report Studio (PDF / Excel / Word)", category: "File", iconKey: "file-export", keywords: "pdf export docx xlsx report", run: () => setShowExportDialog(true) },
+      { id: "ws-report", label: "Open Executive Report Studio (PDF / Excel / Word)", category: "File", iconKey: "file-export", keywords: "pdf export docx xlsx report", run: () => openExportStudio() },
       { id: "help-iatf-pdf", label: "Export IATF/QMS Validation Package (PDF)...", category: "Help", iconKey: "file-export", keywords: "iatf 16949 qms validation certificate nist pdf", run: () => void handleExportValidationPackage("pdf") },
       { id: "help-iatf-json", label: "Export IATF/QMS Validation Package (JSON)...", category: "Help", iconKey: "file-export", keywords: "iatf 16949 qms validation certificate nist json", run: () => void handleExportValidationPackage("json") },
+      { id: "ws-popout-mode", label: `Tool Windows Mode: ${popoutTools ? "Separate Windows (Click to Dock)" : "Floating Inline (Click to Pop-Out)"}`, category: "View", iconKey: "view-navigator", keywords: "window popout separate multi window dialog", run: () => setPopoutTools((v) => !v) },
       { id: "ws-theme", label: `Switch to ${theme === "light" ? "Night (Midnight Observatory)" : "Day (Daylight Studio)"} Theme`, category: "View", iconKey: "view-theme", keywords: "theme mode dark light day night", run: () => setThemeMode(theme === "light" ? "dark" : "light") },
     ];
     return [...list, ...extra];
@@ -1022,8 +1285,7 @@ export const App: React.FC = () => {
                 <button
                   className="menu-entry"
                   onClick={() => {
-                    setOpenMenu(null);
-                    setShowExportDialog(true);
+                    openExportStudio();
                   }}
                 >
                   <span className="menu-item-content">
@@ -1290,6 +1552,33 @@ export const App: React.FC = () => {
                     <span>{showNavigator ? "Hide Navigator Pane" : "Show Navigator Pane"}</span>
                   </span>
                 </button>
+                <div className="menu-divider" />
+                <button
+                  className="menu-entry"
+                  onClick={() => {
+                    setPopoutTools((v) => !v);
+                    setOpenMenu(null);
+                  }}
+                >
+                  <span className="menu-item-content">
+                    <span className="menu-icon-slot"><ExternalLink size={13} /></span>
+                    <span>{popoutTools ? "✓ Open Tools in Separate Windows" : "Open Tools in Separate Windows"}</span>
+                  </span>
+                </button>
+                {window.pywebview?.api?.cascade_windows && (
+                  <button
+                    className="menu-entry"
+                    onClick={() => {
+                      setOpenMenu(null);
+                      void window.pywebview?.api?.cascade_windows?.();
+                    }}
+                  >
+                    <span className="menu-item-content">
+                      <span className="menu-icon-slot"><ExternalLink size={13} /></span>
+                      <span>Cascade Open Tool Windows</span>
+                    </span>
+                  </button>
+                )}
               </div>
             )}
 
@@ -1439,7 +1728,7 @@ export const App: React.FC = () => {
 
           <button
             className={`tool-btn compact chrome-pill-btn ${pinnedIds.length > 0 ? "basket-has-items" : ""}`}
-            onClick={() => setShowExportDialog(true)}
+            onClick={() => openExportStudio()}
             title="Report Basket — Export PDF / Word / Excel"
           >
             <Pin size={12} />
@@ -1525,13 +1814,24 @@ export const App: React.FC = () => {
           <span className="ribbon-icon-badge badge-violet"><TrendingUp size={13} /></span>
           <span>Regression</span>
         </button>
-        <button className="ribbon-btn" onClick={() => setShowExportDialog(true)} title="Open Executive Report Studio">
+        <button className="ribbon-btn" onClick={() => openExportStudio()} title="Open Executive Report Studio">
           <span className="ribbon-icon-badge badge-amber"><FileText size={13} /></span>
           <span>Report Studio</span>
         </button>
 
         <div style={{ flex: 1 }} />
 
+        <button
+          className={`tool-btn compact ${popoutTools ? "active-subtle" : ""}`}
+          onClick={() => setPopoutTools((v) => !v)}
+          title={
+            popoutTools
+              ? "Separate QualiLab Windows ON — tools open in dedicated Windows windows (click to dock inline)"
+              : "Docked Mode — tools float over worksheet without closing on outside click (click to open in separate windows)"
+          }
+        >
+          <ExternalLink size={12} /> {popoutTools ? "Pop-Out Windows: ON" : "Pop-Out Windows: OFF"}
+        </button>
         <button className="tool-btn compact" onClick={() => projectInputRef.current?.click()} title="Open saved .qlab project">
           <FolderOpen size={12} /> Open .qlab
         </button>
@@ -1599,10 +1899,15 @@ export const App: React.FC = () => {
                               title={o.title}
                               className={`nav-node ${activeOutputId === o.id ? "active" : ""}`}
                               onClick={() => {
+                                if (o.worksheetId && o.worksheetId !== activeWs.id) {
+                                  setActiveWsId(o.worksheetId);
+                                }
                                 setActiveOutputId(o.id);
-                                document
-                                  .getElementById(`output-${o.id}`)
-                                  ?.scrollIntoView({ behavior: "smooth" });
+                                setTimeout(() => {
+                                  document
+                                    .getElementById(`output-${o.id}`)
+                                    ?.scrollIntoView({ behavior: "smooth" });
+                                }, 50);
                               }}
                             >
                               <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", flex: 1 }}>
@@ -1633,8 +1938,13 @@ export const App: React.FC = () => {
                             key={`pin-${o.id}`}
                             className="nav-node"
                             onClick={() => {
+                              if (o.worksheetId && o.worksheetId !== activeWs.id) {
+                                setActiveWsId(o.worksheetId);
+                              }
                               setActiveOutputId(o.id);
-                              document.getElementById(`output-${o.id}`)?.scrollIntoView({ behavior: "smooth" });
+                              setTimeout(() => {
+                                document.getElementById(`output-${o.id}`)?.scrollIntoView({ behavior: "smooth" });
+                              }, 50);
                             }}
                           >
                             <Pin size={11} style={{ color: "var(--mt-accent)", flexShrink: 0 }} />
@@ -1647,7 +1957,7 @@ export const App: React.FC = () => {
                         <button
                           className="btn-primary"
                           style={{ width: "100%", padding: "5px 8px", fontSize: 11.5 }}
-                          onClick={() => setShowExportDialog(true)}
+                          onClick={() => openExportStudio()}
                         >
                           Open Report Studio ({pinnedIds.length})
                         </button>
@@ -1671,7 +1981,10 @@ export const App: React.FC = () => {
         <div className="right-stack" ref={rightStackRef}>
           <div className="output-pane" style={{ flex: `0 0 ${outputPct}%` }}>
             <div className="pane-header no-print">
-              <span>Output — Session Results &amp; Graphs ({Math.round(outputPct)}%)</span>
+              <span>
+                Output — {activeWs.name} ({activeOutputs.length}
+                {outputs.length > activeOutputs.length ? ` / ${outputs.length} total` : ""} • {Math.round(outputPct)}%)
+              </span>
               <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
                 <button
                   className="tool-btn compact"
@@ -1694,17 +2007,20 @@ export const App: React.FC = () => {
                 >
                   <Minimize2 size={11} /> Expand Data
                 </button>
-                {outputs.length > 0 && (
+                {activeOutputs.length > 0 && (
                   <button
                     className="tool-btn compact"
                     disabled={studyLock.locked}
-                    title={studyLock.locked ? "Study is locked (Read-Only)" : "Clear session output"}
+                    title={studyLock.locked ? "Study is locked (Read-Only)" : `Clear outputs for ${activeWs.name}`}
                     onClick={() => {
                       if (guardStudyLock("clear session output")) return;
-                      setOutputs([]);
+                      const removedIds = new Set(activeOutputs.map((o) => o.id));
+                      setOutputs((prev) => prev.filter((o) => !removedIds.has(o.id)));
+                      setPinnedIds((prev) => prev.filter((id) => !removedIds.has(id)));
+                      setStatusMsg(`Cleared ${removedIds.size} output(s) for ${activeWs.name}.`);
                     }}
                   >
-                    Clear Output
+                    Clear Sheet Output
                   </button>
                 )}
               </div>
@@ -1733,7 +2049,7 @@ export const App: React.FC = () => {
                   </button>
                 </div>
               )}
-              {outputs.length === 0 ? (
+              {activeOutputs.length === 0 ? (
                 <div className="welcome-launchpad">
                   <div className="welcome-hero">
                     <img src="/logo.svg" alt="QualiLab" className="welcome-hero-logo" />
@@ -1799,7 +2115,7 @@ export const App: React.FC = () => {
                   </div>
                 </div>
               ) : (
-                outputs.map((item) => (
+                activeOutputs.map((item) => (
                   <OutputCard
                     key={item.id}
                     item={item}
@@ -1884,6 +2200,12 @@ export const App: React.FC = () => {
             onClose={() => setActiveTool(null)}
             onResult={handleResult}
             onStoreColumns={handleStoreColumns}
+            onPopoutWindow={() => {
+              const id = activeTool;
+              void popoutToolWindow("analysis", { toolId: id }).then((ok) => {
+                if (ok) setActiveTool(null);
+              });
+            }}
           />
         )}
 
@@ -1895,6 +2217,12 @@ export const App: React.FC = () => {
             onUpdateWorksheet={handleUpdateWorksheet}
             onAddPopulatedWorksheet={handleAddPopulatedWorksheet}
             onStatus={setStatusMsg}
+            onPopoutWindow={() => {
+              const id = activeWsTool;
+              void popoutToolWindow("worksheet-tool", { wsToolId: id }).then((ok) => {
+                if (ok) setActiveWsTool(null);
+              });
+            }}
           />
         )}
 
@@ -1914,6 +2242,11 @@ export const App: React.FC = () => {
             onTogglePin={handleTogglePin}
             onClose={() => setShowExportDialog(false)}
             onStatus={setStatusMsg}
+            onPopoutWindow={() => {
+              void popoutToolWindow("export").then((ok) => {
+                if (ok) setShowExportDialog(false);
+              });
+            }}
           />
         )}
 
@@ -1926,6 +2259,12 @@ export const App: React.FC = () => {
             onAddOutput={(title, spec) =>
               handleResult(title, "graph-builder", spec as unknown as Record<string, unknown>)
             }
+            onPopoutWindow={() => {
+              const ct = graphInitialType;
+              void popoutToolWindow("graph-builder", { chartType: ct }).then((ok) => {
+                if (ok) setShowGraphBuilder(false);
+              });
+            }}
           />
         )}
 

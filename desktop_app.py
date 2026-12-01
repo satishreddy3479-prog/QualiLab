@@ -2,7 +2,8 @@
 
 Opens the desktop UI immediately (<1.5s) via an ultra-lightweight ASGI shell
 while loading heavy scientific libraries (backend.api, scipy, statsmodels, pandas)
-in a background thread.
+in a background thread. Supports native multi-window QualiLab tool windows,
+Win32 dark/light titlebars, always-on-top pinning, and cross-window state relay.
 """
 
 from __future__ import annotations
@@ -37,28 +38,306 @@ def _resource_root() -> Path:
     return Path(os.path.abspath("."))
 
 
-class DesktopApi:
-    """Bridge exposed to window.pywebview.api for Save As & unsaved-work close prompt."""
+def _apply_win32_window_appearance(
+    window: webview.Window | None,
+    ico_path: str | None,
+    is_dark: bool = False,
+) -> None:
+    """Apply native Win32 HICON handle and DWM dark/light titlebar theme to a window."""
+    if sys.platform != "win32" or window is None:
+        return
+    try:
+        user32 = ctypes.windll.user32
+        dwmapi = ctypes.windll.dwmapi
+        hwnd = None
+        if getattr(window, "native", None) is not None and hasattr(window.native, "Handle"):
+            hwnd = int(window.native.Handle.ToInt64())
+        if not hwnd:
+            hwnd = user32.GetActiveWindow() or user32.GetForegroundWindow()
+        if not hwnd:
+            return
 
-    def __init__(self) -> None:
+        # Apply crisp 16x16 and 48x48 window/taskbar icons
+        if ico_path:
+            image_icon = 1
+            lr_loadfromfile = 0x0010
+            wm_seticon = 0x0080
+            h_small = user32.LoadImageW(0, ico_path, image_icon, 16, 16, lr_loadfromfile)
+            h_big = user32.LoadImageW(0, ico_path, image_icon, 48, 48, lr_loadfromfile)
+            if h_small:
+                user32.SendMessageW(hwnd, wm_seticon, 0, h_small)
+            if h_big:
+                user32.SendMessageW(hwnd, wm_seticon, 1, h_big)
+
+        # DWMWA_USE_IMMERSIVE_DARK_MODE (20 on Windows 11/10 20H1+, fallback 19)
+        dark_val = ctypes.c_int(1 if is_dark else 0)
+        res = dwmapi.DwmSetWindowAttribute(hwnd, 20, ctypes.byref(dark_val), ctypes.sizeof(dark_val))
+        if res != 0:
+            dwmapi.DwmSetWindowAttribute(hwnd, 19, ctypes.byref(dark_val), ctypes.sizeof(dark_val))
+    except Exception:
+        pass
+
+
+class ChildToolApi:
+    """Bridge exposed to popped-out native QualiLab tool windows."""
+
+    def __init__(self, manager: DesktopApi, window_key: str) -> None:
+        self._manager = manager
+        self._window_key = window_key
         self._window: webview.Window | None = None
-        self._dirty: bool = False
-        self._force_close: bool = False
 
     def set_window(self, window: webview.Window) -> None:
         self._window = window
 
+    def get_window_key(self) -> str:
+        return self._window_key
+
+    def get_workspace_snapshot(self) -> str:
+        return self._manager.get_workspace_snapshot()
+
+    def relay_to_main(self, payload_json: str) -> bool:
+        return self._manager.relay_to_main(payload_json)
+
+    def focus_main_window(self) -> bool:
+        return self._manager.focus_main_window()
+
+    def set_window_on_top(self, on_top: bool, window_key: str | None = None) -> bool:
+        return self._manager.set_window_on_top(window_key or self._window_key, on_top)
+
+    def close_self(self) -> None:
+        self._manager.close_tool_window(self._window_key)
+
+    def save_file(
+        self,
+        filename: str,
+        base64_content: str,
+        file_filter: str = "All files (*.*)",
+    ) -> dict[str, Any]:
+        return self._manager.save_file(filename, base64_content, file_filter, target_window=self._window)
+
+    def copy_image(self, base64_png: str) -> dict[str, Any]:
+        return self._manager.copy_image(base64_png)
+
+
+class DesktopApi:
+    """Native Windows desktop bridge exposed to window.pywebview.api."""
+
+    def __init__(self, base_url: str = "", icon_path: str | None = None) -> None:
+        self._base_url = base_url.rstrip("/")
+        self._icon_path = icon_path
+        self._window: webview.Window | None = None
+        self._child_windows: dict[str, webview.Window] = {}
+        self._child_lock = threading.Lock()
+        self._dirty: bool = False
+        self._force_close: bool = False
+        self._is_dark: bool = False
+        self._workspace_snapshot_json: str = ""
+
+    def set_window(self, window: webview.Window) -> None:
+        self._window = window
+
+    def set_base_url(self, base_url: str) -> None:
+        self._base_url = base_url.rstrip("/")
+
     def set_dirty(self, dirty: bool) -> None:
         self._dirty = bool(dirty)
 
+    def set_theme_dark(self, is_dark: bool) -> None:
+        self._is_dark = bool(is_dark)
+        _apply_win32_window_appearance(self._window, self._icon_path, self._is_dark)
+        with self._child_lock:
+            children = list(self._child_windows.values())
+        for child in children:
+            _apply_win32_window_appearance(child, self._icon_path, self._is_dark)
+
+    def update_workspace_snapshot(self, snapshot_json: str) -> None:
+        self._workspace_snapshot_json = str(snapshot_json or "")
+
+    def get_workspace_snapshot(self) -> str:
+        return self._workspace_snapshot_json
+
+    def _safe_eval_js(self, win: webview.Window | None, script: str) -> None:
+        if win is None:
+            return
+        try:
+            win.evaluate_js(script)
+        except Exception:
+            pass
+
+    def relay_to_main(self, payload_json: str) -> bool:
+        if self._window is None:
+            return False
+        encoded = json.dumps(str(payload_json))
+        script = f"window.__qualilabOnBridgeMessage && window.__qualilabOnBridgeMessage({encoded});"
+        threading.Thread(target=self._safe_eval_js, args=(self._window, script), daemon=True).start()
+        return True
+
+    def relay_to_children(self, payload_json: str) -> int:
+        with self._child_lock:
+            children = list(self._child_windows.values())
+        encoded = json.dumps(str(payload_json))
+        script = f"window.__qualilabOnBridgeMessage && window.__qualilabOnBridgeMessage({encoded});"
+        for child in children:
+            threading.Thread(target=self._safe_eval_js, args=(child, script), daemon=True).start()
+        return len(children)
+
+    def open_tool_window(
+        self,
+        window_key: str,
+        query_params: str,
+        title: str,
+        width: int = 780,
+        height: int = 620,
+        always_on_top: bool = False,
+    ) -> dict[str, Any]:
+        """Open or focus a detached native QualiLab desktop window (same local loopback origin)."""
+        if not self._base_url:
+            return {"opened": False, "reason": "No local server URL configured."}
+
+        clean_query = str(query_params or "").lstrip("?")
+        target_url = f"{self._base_url}/?{clean_query}" if clean_query else f"{self._base_url}/"
+        safe_title = f"{str(title or 'Tool').strip()} — QualiLab"
+        w = max(560, min(1400, int(width)))
+        h = max(420, min(960, int(height)))
+
+        with self._child_lock:
+            existing = self._child_windows.get(window_key)
+
+        if existing is not None:
+            try:
+                existing.set_title(safe_title)
+                existing.restore()
+                existing.show()
+                return {"opened": True, "reused": True, "window_key": window_key}
+            except Exception:
+                with self._child_lock:
+                    self._child_windows.pop(window_key, None)
+
+        # Cascade window position cleanly relative to the main QualiLab frame
+        pos_x: int | None = None
+        pos_y: int | None = None
+        if self._window is not None:
+            try:
+                with self._child_lock:
+                    idx = len(self._child_windows)
+                base_x = int(getattr(self._window, "x", 120) or 120)
+                base_y = int(getattr(self._window, "y", 90) or 90)
+                pos_x = max(24, base_x + 56 + (idx % 6) * 28)
+                pos_y = max(24, base_y + 44 + (idx % 6) * 24)
+            except Exception:
+                pos_x = None
+                pos_y = None
+
+        child_api = ChildToolApi(self, window_key)
+        bg = "#0B1120" if self._is_dark else "#F8FAFC"
+        child = webview.create_window(
+            title=safe_title,
+            url=target_url,
+            js_api=child_api,
+            width=w,
+            height=h,
+            x=pos_x,
+            y=pos_y,
+            resizable=True,
+            min_size=(540, 420),
+            focus=True,
+            on_top=bool(always_on_top),
+            background_color=bg,
+        )
+        if child is None:
+            return {"opened": False, "reason": "Failed to create child window."}
+
+        child_api.set_window(child)
+        with self._child_lock:
+            self._child_windows[window_key] = child
+
+        def _on_shown() -> None:
+            _apply_win32_window_appearance(child, self._icon_path, self._is_dark)
+
+        def _on_closed() -> None:
+            with self._child_lock:
+                self._child_windows.pop(window_key, None)
+
+        child.events.shown += _on_shown
+        child.events.closed += _on_closed
+        return {"opened": True, "reused": False, "window_key": window_key}
+
+    def close_tool_window(self, window_key: str) -> bool:
+        with self._child_lock:
+            child = self._child_windows.pop(window_key, None)
+        if child is None:
+            return False
+        try:
+            threading.Timer(0.02, child.destroy).start()
+            return True
+        except Exception:
+            return False
+
+    def set_window_on_top(self, window_key: str, on_top: bool) -> bool:
+        with self._child_lock:
+            target = self._child_windows.get(window_key)
+        if target is None:
+            return False
+        try:
+            target.on_top = bool(on_top)
+            return True
+        except Exception:
+            return False
+
+    def focus_main_window(self) -> bool:
+        if self._window is None:
+            return False
+        try:
+            self._window.restore()
+            self._window.show()
+            return True
+        except Exception:
+            return False
+
+    def cascade_windows(self) -> int:
+        """Neatly cascade all open tool windows beside/over the main QualiLab frame."""
+        base_x = 120
+        base_y = 90
+        if self._window is not None:
+            try:
+                base_x = int(getattr(self._window, "x", 120) or 120)
+                base_y = int(getattr(self._window, "y", 90) or 90)
+            except Exception:
+                pass
+        with self._child_lock:
+            children = list(self._child_windows.values())
+        for idx, win in enumerate(children):
+            try:
+                win.restore()
+                win.move(max(20, base_x + 56 + idx * 32), max(20, base_y + 44 + idx * 28))
+            except Exception:
+                pass
+        return len(children)
+
+    def list_open_windows(self) -> list[str]:
+        with self._child_lock:
+            return list(self._child_windows.keys())
+
+    def destroy_all_children(self) -> None:
+        with self._child_lock:
+            children = list(self._child_windows.values())
+            self._child_windows.clear()
+        for child in children:
+            try:
+                child.destroy()
+            except Exception:
+                pass
+
     def force_close(self) -> None:
         self._force_close = True
+        self.destroy_all_children()
         if self._window is not None:
             win = self._window
             threading.Timer(0.02, win.destroy).start()
 
     def on_closing(self) -> bool | None:
         if self._force_close or not self._dirty or self._window is None:
+            self.destroy_all_children()
             return True
 
         win = self._window
@@ -75,11 +354,13 @@ class DesktopApi:
         filename: str,
         base64_content: str,
         file_filter: str = "All files (*.*)",
+        target_window: webview.Window | None = None,
     ) -> dict[str, Any]:
-        if self._window is None:
+        win = target_window or self._window
+        if win is None:
             return {"saved": False, "cancelled": True, "path": None}
 
-        result = self._window.create_file_dialog(
+        result = win.create_file_dialog(
             webview.FileDialog.SAVE,
             save_filename=filename,
             file_types=(file_filter, "All files (*.*)"),
@@ -257,25 +538,20 @@ def _resolve_icon_path() -> str | None:
 
 
 def _apply_win32_window_icon(ico_path: str | None) -> None:
-    """Explicitly apply small (16x16) and big (48x48) HICON handles to the native Win32 window."""
+    """Backward-compatible wrapper applying HICON to the active window."""
     if sys.platform != "win32" or not ico_path:
         return
     try:
         user32 = ctypes.windll.user32
-        image_icon = 1
-        lr_loadfromfile = 0x0010
-        wm_seticon = 0x0080
-        icon_small = 0
-        icon_big = 1
         hwnd = user32.GetActiveWindow() or user32.GetForegroundWindow()
         if not hwnd:
             return
-        h_small = user32.LoadImageW(0, ico_path, image_icon, 16, 16, lr_loadfromfile)
-        h_big = user32.LoadImageW(0, ico_path, image_icon, 48, 48, lr_loadfromfile)
+        h_small = user32.LoadImageW(0, ico_path, 1, 16, 16, 0x0010)
+        h_big = user32.LoadImageW(0, ico_path, 1, 48, 48, 0x0010)
         if h_small:
-            user32.SendMessageW(hwnd, wm_seticon, icon_small, h_small)
+            user32.SendMessageW(hwnd, 0x0080, 0, h_small)
         if h_big:
-            user32.SendMessageW(hwnd, wm_seticon, icon_big, h_big)
+            user32.SendMessageW(hwnd, 0x0080, 1, h_big)
     except Exception:
         pass
 
@@ -319,7 +595,7 @@ def main() -> None:
     _wait_for_server(f"{base_url}/api/health")
 
     ico_path = _resolve_icon_path()
-    js_api = DesktopApi()
+    js_api = DesktopApi(base_url=base_url, icon_path=ico_path)
     window = webview.create_window(
         title="QualiLab — Quality & Statistical Analytics Suite",
         url=base_url,
@@ -331,9 +607,13 @@ def main() -> None:
     if window is not None:
         js_api.set_window(window)
         window.events.closing += js_api.on_closing
-        window.events.shown += lambda: _apply_win32_window_icon(ico_path)
+        window.events.closed += js_api.destroy_all_children
+        window.events.shown += lambda: _apply_win32_window_appearance(
+            window, ico_path, js_api._is_dark
+        )
 
     webview.start(icon=ico_path)
+    js_api.destroy_all_children()
     server.should_exit = True
 
 

@@ -6,6 +6,7 @@ import {
   formatColumnDisplay,
 } from "../types/minitab";
 import { postStat } from "../utils/api";
+import { useDraggableDialog } from "../utils/useDraggableDialog";
 
 interface Props {
   toolId: WorksheetToolId;
@@ -14,6 +15,8 @@ interface Props {
   onUpdateWorksheet: (ws: Worksheet) => void;
   onAddPopulatedWorksheet: (name: string, cols: { name: string; type: "numeric" | "text"; values: unknown[] }[]) => void;
   onStatus: (msg: string) => void;
+  isPopoutWindow?: boolean;
+  onPopoutWindow?: () => void;
 }
 
 const TITLES: Record<WorksheetToolId, string> = {
@@ -46,7 +49,10 @@ export const WorksheetToolDialog: React.FC<Props> = ({
   onUpdateWorksheet,
   onAddPopulatedWorksheet,
   onStatus,
+  isPopoutWindow = false,
+  onPopoutWindow,
 }) => {
+  const { dragStyle, onHeaderMouseDown } = useDraggableDialog(isPopoutWindow);
   const populatedCols = useMemo(
     () => worksheet.columns.filter((c) => trimTrailing(c.values).length > 0),
     [worksheet]
@@ -426,7 +432,9 @@ export const WorksheetToolDialog: React.FC<Props> = ({
         ]);
         onStatus(`Created ${res.design_type} (${res.n_runs} runs, G-eff=${res.g_efficiency_pct.toFixed(1)}%) in new worksheet.`);
       }
-      onClose();
+      if (!isPopoutWindow) {
+        onClose();
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     } finally {
@@ -435,11 +443,24 @@ export const WorksheetToolDialog: React.FC<Props> = ({
   };
 
   return (
-    <div className="modal-backdrop" onClick={onClose}>
-      <div className="mt-dialog" onClick={(e) => e.stopPropagation()}>
-        <div className="mt-dialog-header">
+    <div className={isPopoutWindow ? "popout-host-wrap" : "modal-backdrop floating-tool-backdrop"}>
+      <div className="mt-dialog" style={dragStyle} onClick={(e) => e.stopPropagation()}>
+        <div className={`mt-dialog-header ${isPopoutWindow ? "" : "draggable-dialog-header"}`} onMouseDown={onHeaderMouseDown}>
           <span>{TITLES[toolId]}</span>
-          <button className="btn-secondary" style={{ padding: "2px 8px" }} onClick={onClose}>✕</button>
+          <div style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
+            {!isPopoutWindow && onPopoutWindow && (
+              <button
+                type="button"
+                className="btn-secondary"
+                style={{ padding: "2px 8px", fontSize: 11.5 }}
+                onClick={onPopoutWindow}
+                title="Open in separate QualiLab window"
+              >
+                ↗ Pop Out
+              </button>
+            )}
+            <button className="btn-secondary" style={{ padding: "2px 8px" }} onClick={onClose}>✕</button>
+          </div>
         </div>
 
         <div className="mt-dialog-body" style={{ gridTemplateColumns: toolId.startsWith("doe-create") || toolId === "calc-patterned" || toolId === "calc-random" ? "1fr" : "215px 1fr" }}>

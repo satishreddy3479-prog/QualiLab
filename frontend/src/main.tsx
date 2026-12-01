@@ -1,7 +1,11 @@
-import React from "react";
+import React, { Suspense, lazy } from "react";
 import ReactDOM from "react-dom/client";
 import { App } from "./App";
 import "./styles.css";
+
+const ToolWindowApp = lazy(() =>
+  import("./components/ToolWindowApp").then((m) => ({ default: m.ToolWindowApp }))
+);
 
 // The desktop app gives each launch a secret token (in a <meta> tag of index.html). Send it with
 // every same-origin API call so that other web pages cannot use the local statistics server.
@@ -18,8 +22,16 @@ if (apiToken) {
   };
 }
 
+const isPopoutWindow = new URLSearchParams(window.location.search).has("popout");
+
 ReactDOM.createRoot(document.getElementById("root")!).render(
   <React.StrictMode>
-    <App />
+    {isPopoutWindow ? (
+      <Suspense fallback={null}>
+        <ToolWindowApp />
+      </Suspense>
+    ) : (
+      <App />
+    )}
   </React.StrictMode>
 );
