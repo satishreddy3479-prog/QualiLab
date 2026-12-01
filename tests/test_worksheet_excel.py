@@ -288,8 +288,8 @@ def test_undo_redo_stack_integrity():
     assert current["val"] == 999 and future == []
 
 
-def test_ole2_minitab_mtw_returns_clear_conversion_guidance():
-    """Binary OLE2 .mtw without COM should fail safely (400) with export + copy-paste guidance."""
+def test_unsupported_minitab_mtw_rejected_cleanly():
+    """Verify legacy .mtw extension is rejected with Unsupported file format (400)."""
     ole2_stub = b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1" + b"\x00" * 512
     resp = client.post(
         "/api/io/inspect-file",
@@ -298,6 +298,4 @@ def test_ole2_minitab_mtw_returns_clear_conversion_guidance():
     )
     assert resp.status_code == 400
     detail = resp.json().get("detail", "")
-    assert "proprietary compressed binary format" in detail
-    assert "Save Worksheet As" in detail
-    assert "Ctrl+V" in detail
+    assert "Unsupported file format" in detail

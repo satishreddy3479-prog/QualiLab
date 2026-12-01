@@ -265,55 +265,22 @@ def test_chi_square_gof_auto_raw_and_calc_named_columns() -> None:
     assert [float(v) for v in calc_res.json()["values"]] == [20.0, 24.0]
 
 
-def test_minitab_file_importers_mtp_mwx_mpx_and_ole2_guard() -> None:
-    import io
-    import json
-    import zipfile
-
+def test_minitab_extensions_rejected_cleanly() -> None:
+    """Verify Minitab file extensions are completely removed from importer and fail with ValidationError."""
     from backend.importer import import_uploaded_file, inspect_uploaded_file
     from stat_engine.core.validation import ValidationError
 
-    # 1. Classic Minitab Portable Worksheet (.mtp) with '%' descriptors & missing sentinel
-    mtp_text = (
-        "Minitab Portable Worksheet P1.1 2007 523 Rel 15.0 .\n"
-        "% 3 1 4 0 Diameter .\n"
-        " 50.01 50.02 1.23775E+30 49.98\n"
-        "% 3 2 4 1 Flaws .\n"
-        "'Peel' 'Scratch' 'Other' 'Smudge'\n"
-    ).encode("utf-8")
-    res_mtp = import_uploaded_file(mtp_text, "PaintFlaws.mtp")
-    assert len(res_mtp["columns"]) == 2
-    assert res_mtp["columns"][0]["name"] == "Diameter"
-    assert res_mtp["columns"][0]["values"] == [50.01, 50.02, "", 49.98]
-    assert res_mtp["columns"][1]["name"] == "Flaws"
-    assert res_mtp["columns"][1]["values"] == ["Peel", "Scratch", "Other", "Smudge"]
-
-    # 2. Modern Minitab .mpx ZIP project containing multiple worksheets (.xml + .json)
-    xml_ws = (
-        "<Worksheet><Column name='Shift'>"
-        "<Cell>Day</Cell><Cell>Night</Cell>"
-        "</Column><Column name='Count'>"
-        "<Cell>15</Cell><Cell>13</Cell>"
-        "</Column></Worksheet>"
-    )
-    json_ws = json.dumps({"columns": [{"name": "Batch", "values": ["B1", "B2"]}, {"name": "Val", "values": [1.5, 2.5]}]})
-    buf = io.BytesIO()
-    with zipfile.ZipFile(buf, "w") as zf:
-        zf.writestr("SheetOne.xml", xml_ws)
-        zf.writestr("SheetTwo.json", json_ws)
-    mpx_bytes = buf.getvalue()
-
-    insp = inspect_uploaded_file(mpx_bytes, "project.mpx")
-    assert len(insp["sheets"]) == 2
-    imp_all = import_uploaded_file(mpx_bytes, "project.mpx", import_all_sheets=True)
-    assert len(imp_all["worksheets"]) == 2
-    assert imp_all["worksheets"][0]["columns"][0]["name"] == "Shift"
-    assert imp_all["worksheets"][1]["columns"][1]["values"] == [1.5, 2.5]
-
-    # 3. Legacy OLE2 binary .mtw without Minitab COM installed rejects clearly with ValidationError
-    ole2_stub = b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1" + b"\x00" * 512
-    with pytest.raises(ValidationError):
-        import_uploaded_file(ole2_stub, "legacy_binary.mtw")
+    for ext, payload in (
+        (".mtp", b"Minitab Portable Worksheet\n"),
+        (".mwx", b"PK\x03\x04"),
+        (".mpx", b"PK\x03\x04"),
+        (".mtw", b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1" + b"\x00" * 64),
+        (".mpj", b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1" + b"\x00" * 64),
+    ):
+        with pytest.raises(ValidationError, match="Unsupported file format"):
+            inspect_uploaded_file(payload, f"sample{ext}")
+        with pytest.raises(ValidationError, match="Unsupported file format"):
+            import_uploaded_file(payload, f"sample{ext}")
 
 
 def test_multi_pareto_and_minitab_stat_tool_variations() -> None:

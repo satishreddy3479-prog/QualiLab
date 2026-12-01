@@ -20,7 +20,7 @@
 - **Categorical, Time Series & 3D:** Bar Chart (Counts/Values/Clustered/Stacked/100%), **Single & Multi-Pareto (BY Variable)** with Minitab-style bottom summary matrix & configurable "Other" % combining, Heatmap, Pie Chart, Time Series Plot, Area Graph, Contour Plot, interactive 3D Scatter & 3D Surface.
 
 ### 3. Data Import, Project Workspace & Executive Reporting
-- **File Import:** CSV, TSV, Excel (`.xlsx`/`.xls` multi-sheet preview & column type auto-detection), JSON, and Minitab XML worksheets (`.mtp`/`.mpx`, plus batch COM converter in [scripts/convert_minitab_to_mtp.ps1](scripts/convert_minitab_to_mtp.ps1) for binary `.mtw`/`.mpj`).
+- **File Import:** CSV, TSV, TXT, and multi-sheet Excel (`.xlsx`/`.xls` live preview & column type auto-detection).
 - **Sample Dataset Library:** 5 built-in industry datasets accessible from **Help → Sample Datasets** (Six Sigma Capability, Crossed Gage R&R, Multi-Pareto Defects, $2^3$ DOE Factorial, Censored Reliability).
 - **Reporting:** Study Lock / Electronic Sign-off, Report Basket pinning, **Report Studio** export to **PDF**, **DOCX**, **HTML**, and **XLSX** + IATF/QMS Validation Certificate.
 

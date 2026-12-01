@@ -1170,7 +1170,7 @@ export const App: React.FC = () => {
       { id: "calc-pat", label: "Make Patterned Data", category: "Calc", iconKey: "calc-patterned", run: () => openWsTool("calc-patterned") },
       { id: "calc-rand", label: "Random Data Generator", category: "Calc", iconKey: "calc-random", run: () => openWsTool("calc-random") },
       { id: "calc-expr", label: "Calculator (Column Expression)", category: "Calc", iconKey: "calc-expression", run: () => openWsTool("calc-expression") },
-      { id: "ws-import", label: "Import CSV / Excel / Minitab File", category: "File", iconKey: "file-ws", keywords: "xlsx csv mtp mwx mpx mtw mpj minitab open data", run: () => { if (!guardStudyLock("import external data")) fileInputRef.current?.click(); } },
+      { id: "ws-import", label: "Import CSV / Excel File", category: "File", iconKey: "file-ws", keywords: "xlsx xls csv tsv txt excel open data", run: () => { if (!guardStudyLock("import external data")) fileInputRef.current?.click(); } },
       { id: "ws-save", label: "Save Portable Project (.qlab)", category: "File", iconKey: "file-save", keywords: "save project qprj", run: () => void handleSaveProject() },
       { id: "ws-lock", label: studyLock.locked ? "Manage Study Lock (Read-Only)..." : "Finalize / Lock Study (Read-Only)...", category: "File", iconKey: "file-save", keywords: "lock finalize ppap iatf read only sign off", run: () => openStudyLockDialog() },
       { id: "ws-report", label: "Open Executive Report Studio (PDF / Excel / Word)", category: "File", iconKey: "file-export", keywords: "pdf export docx xlsx report", run: () => openExportStudio() },
@@ -1196,7 +1196,7 @@ export const App: React.FC = () => {
       <input
         ref={fileInputRef}
         type="file"
-        accept=".csv,.tsv,.txt,.xlsx,.xls,.mtp,.mwx,.mpx,.mtw,.mpj"
+        accept=".csv,.tsv,.txt,.xlsx,.xls"
         style={{ display: "none" }}
         onChange={handleImportData}
       />
@@ -1275,7 +1275,7 @@ export const App: React.FC = () => {
                 >
                   <span className="menu-item-content">
                     <span className="menu-icon-slot"><ToolMiniIcon id="file-ws" category="File" /></span>
-                    <span>Open Worksheet (CSV / Excel / Minitab)...</span>
+                    <span>Open Worksheet (CSV / Excel)...</span>
                   </span>
                 </button>
                 <div className="menu-divider" />
