@@ -1,14 +1,14 @@
 {
   "app_name": "QualiLab Desktop",
   "app_version": "0.1.0",
-  "build_id": "QLB-A5D3378C-20261129",
-  "build_timestamp": "2026-11-29T18:09:31.300033+00:00",
-  "engine_sha256": "a5d3378c1a11f9a99cd3e81288900f63af78e51ddd659cb59febacfe6043cc91",
-  "short_hash": "a5d3378c",
+  "build_id": "QLB-226BBD31-20261201",
+  "build_timestamp": "2026-12-01T03:08:17.367347+00:00",
+  "engine_sha256": "226bbd31e80ec076d332c8763812bf131c4163b83686ac6bde6e791f725db56b",
+  "short_hash": "226bbd31",
   "engine_file_count": 43,
   "tolerance": 0.001,
-  "passed_checks": 238,
-  "total_checks": 238,
+  "passed_checks": 240,
+  "total_checks": 240,
   "reference_cases": {
     "passed": 73,
     "total": 73,
@@ -307,7 +307,7 @@
     ]
   },
   "pytest_suite": {
-    "passed": 134,
+    "passed": 136,
     "failed": 0,
     "skipped": 0
   },

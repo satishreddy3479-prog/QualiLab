@@ -515,3 +515,120 @@ console.log(JSON.stringify({{
     assert out["axisOnZero"] is False
     assert out["tblRows"] == 4
 
+
+def test_all_chart_options_layout_geometry_and_sample_datasets(tmp_path: Path) -> None:
+    """Smoke & layout-overlap audit across all ECharts chart option builders and built-in sample datasets."""
+    builder_ts = FRONTEND / "src" / "utils" / "graphChartOptionBuilder.ts"
+    engine_ts = FRONTEND / "src" / "utils" / "chartEngine.ts"
+    datasets_ts = FRONTEND / "src" / "utils" / "sampleDatasets.ts"
+
+    builder_out = tmp_path / "builder.cjs"
+    engine_out = tmp_path / "engine.cjs"
+    datasets_out = tmp_path / "datasets.cjs"
+
+    for src, dst in ((builder_ts, builder_out), (engine_ts, engine_out), (datasets_ts, datasets_out)):
+        subprocess.run(
+            [
+                str(ESBUILD),
+                str(src),
+                "--bundle",
+                "--platform=node",
+                "--format=cjs",
+                "--external:echarts",
+                f"--outfile={dst}",
+            ],
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+
+    js_audit = f"""
+const {{ buildGraphChartOption }} = require({json.dumps(str(builder_out))});
+const engine = require({json.dumps(str(engine_out))});
+const {{ SAMPLE_DATASETS }} = require({json.dumps(str(datasets_out))});
+
+const pal = {{
+  dark: false,
+  bg: "#ffffff",
+  surface: "#ffffff",
+  text: "#0f172a",
+  muted: "#475569",
+  grid: "#e2e8f0",
+  axis: "#cbd5e1",
+  accent: "#4f46e5",
+  danger: "#e11d48",
+  success: "#059669",
+  amber: "#d97706",
+}};
+
+const n = 24;
+const xVals = Array.from({{ length: n }}, (_, i) => i + 1);
+const y1 = Array.from({{ length: n }}, (_, i) => 50 + 0.4 * i + ((i % 4) - 1.5) * 0.6);
+const y2 = Array.from({{ length: n }}, (_, i) => 20 + 0.25 * i + ((i % 3) - 1) * 0.8);
+const zVals = Array.from({{ length: n }}, (_, i) => 10 + 0.2 * i + (i % 5));
+const cats = Array.from({{ length: n }}, (_, i) => ["Peel", "Scratch", "Void", "Smudge"][i % 4]);
+const grps = Array.from({{ length: n }}, (_, i) => ["North", "South", "West"][i % 3]);
+
+const baseSpecs = [
+  {{ chartType: "scatter", title: "Scatter", xLabel: "X", yLabel: "Y1", xValues: xVals, ySeries: [{{ name: "Y1", values: y1 }}], groups: grps, trendline: "ols" }},
+  {{ chartType: "binned-scatter", title: "Binned Scatter", xLabel: "X", yLabel: "Y1", xValues: xVals, ySeries: [{{ name: "Y1", values: y1 }}] }},
+  {{ chartType: "bubble", title: "Bubble", xLabel: "X", yLabel: "Y1", xValues: xVals, ySeries: [{{ name: "Y1", values: y1 }}], sizes: zVals, groups: grps }},
+  {{ chartType: "marginal-plot", title: "Marginal", xLabel: "X", yLabel: "Y1", xValues: xVals, ySeries: [{{ name: "Y1", values: y1 }}], marginalType: "histogram" }},
+  {{ chartType: "histogram", title: "Histogram", xLabel: "Y1", yLabel: "Count", xValues: [], ySeries: [{{ name: "Y1", values: y1 }}], showDensity: true }},
+  {{ chartType: "dotplot", title: "Dotplot", xLabel: "Y1", yLabel: "Count", xValues: [], ySeries: [{{ name: "Y1", values: y1 }}], groupCols: [{{ name: "Region", values: grps }}] }},
+  {{ chartType: "ecdf", title: "ECDF", xLabel: "Y1", yLabel: "%", xValues: [], ySeries: [{{ name: "Y1", values: y1 }}], groups: grps }},
+  {{ chartType: "boxplot", title: "Boxplot", xLabel: "Group", yLabel: "Y1", xValues: [], ySeries: [{{ name: "Y1", values: y1 }}], groupCols: [{{ name: "Region", values: grps }}] }},
+  {{ chartType: "interval", title: "Interval", xLabel: "Group", yLabel: "Y1", xValues: [], ySeries: [{{ name: "Y1", values: y1 }}], groupCols: [{{ name: "Region", values: grps }}] }},
+  {{ chartType: "individual-value", title: "IV Plot", xLabel: "Group", yLabel: "Y1", xValues: [], ySeries: [{{ name: "Y1", values: y1 }}, {{ name: "Y2", values: y2 }}], variation: "multi-y-grouped", groupCols: [{{ name: "Region", values: grps }}] }},
+  {{ chartType: "line-summary", title: "Line Summary", xLabel: "Cat", yLabel: "Y1", xValues: cats, ySeries: [{{ name: "Y1", values: y1 }}], groups: grps }},
+  {{ chartType: "parallel-coords", title: "Parallel Coords", xLabel: "", yLabel: "", xValues: [], ySeries: [{{ name: "Y1", values: y1 }}, {{ name: "Y2", values: y2 }}, {{ name: "Z", values: zVals }}] }},
+  {{ chartType: "bar", title: "Bar Chart", xLabel: "Defect", yLabel: "Count", xValues: cats, ySeries: [{{ name: "Y1", values: y1 }}], groups: grps, barMode: "clustered" }},
+  {{ chartType: "pareto", title: "Pareto", xLabel: "Defect", yLabel: "Count", xValues: cats, ySeries: [], paretoByValues: grps, paretoByName: "Region", paretoLayout: "all-one-same" }},
+  {{ chartType: "heatmap", title: "Heatmap", xLabel: "Defect", yLabel: "Region", xValues: cats, ySeries: [{{ name: "Y1", values: y1 }}], groups: grps }},
+  {{ chartType: "pie", title: "Pie", xLabel: "Defect", yLabel: "Count", xValues: cats, ySeries: [{{ name: "Y1", values: y1 }}], variation: "counts-simple" }},
+  {{ chartType: "time-series", title: "Time Series", xLabel: "Order", yLabel: "Y1", xValues: xVals, ySeries: [{{ name: "Y1", values: y1 }}, {{ name: "Y2", values: y2 }}] }},
+  {{ chartType: "area-graph", title: "Area Graph", xLabel: "Order", yLabel: "Y1", xValues: xVals, ySeries: [{{ name: "Y1", values: y1 }}, {{ name: "Y2", values: y2 }}], areaStacked: true }},
+  {{ chartType: "contour-plot", title: "Contour Plot", xLabel: "X", yLabel: "Y1", zLabel: "Z", xValues: xVals, ySeries: [{{ name: "Y1", values: y1 }}], zValues: zVals }},
+];
+
+const results = baseSpecs.map((spec) => {{
+  const rawOpt = buildGraphChartOption(spec, pal, 760, spec.title, false, n);
+  const opt = engine.applyPublicationPlateDefaults(rawOpt, pal.text, pal.muted, false, false);
+  const seriesCount = Array.isArray(opt.series) ? opt.series.length : (opt.series ? 1 : 0);
+  const hasTopLegendOverlap = opt.legend && opt.legend.show !== false && opt.legend.top !== undefined && opt.legend.bottom === undefined;
+  return {{
+    chartType: spec.chartType,
+    seriesCount,
+    hasTopLegendOverlap: Boolean(hasTopLegendOverlap),
+    pieRadius: spec.chartType === "pie" ? opt.series[0]?.radius : null,
+  }};
+}});
+
+const sampleChecks = SAMPLE_DATASETS.map((ds) => ({{
+  id: ds.id,
+  cols: ds.columns.length,
+  rows: ds.columns[0]?.values.length ?? 0,
+  equalLengths: ds.columns.every((c) => c.values.length === (ds.columns[0]?.values.length ?? 0)),
+}}));
+
+console.log(JSON.stringify({{ results, sampleChecks }}));
+"""
+    script_file = tmp_path / "audit_all_charts.cjs"
+    script_file.write_text(js_audit, encoding="utf-8")
+    res = subprocess.run(["node", str(script_file)], capture_output=True, text=True, check=True)
+    out = json.loads(res.stdout)
+
+    assert len(out["results"]) == 19
+    for r in out["results"]:
+        assert r["seriesCount"] >= 1, f"{r['chartType']} produced empty series"
+        assert r["hasTopLegendOverlap"] is False, f"{r['chartType']} placed legend at top overlapping header"
+        if r["chartType"] == "pie":
+            assert r["pieRadius"] in ("58%", "52%", "46%")
+
+    assert len(out["sampleChecks"]) == 5
+    for ds in out["sampleChecks"]:
+        assert ds["cols"] >= 3
+        assert ds["rows"] >= 16
+        assert ds["equalLengths"] is True
+
+

@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from "react";
+import React, { Suspense, lazy, useEffect, useMemo, useRef, useState } from "react";
 import {
   Activity,
   ArrowRight,
@@ -28,15 +28,27 @@ import {
   Unlock,
 } from "lucide-react";
 import { useValidationStatus } from "./utils/chartVerification";
-import { AnalysisDialog } from "./components/AnalysisDialog";
 import { CommandPalette, PaletteAction } from "./components/CommandPalette";
-import { ExportDialog } from "./components/ExportDialog";
-import { GraphBuilderDialog, GRAPH_MENU_GROUPS } from "./components/GraphBuilderDialog";
-import type { GraphBuilderType } from "./components/GraphBuilderChart";
-import { ImportPreviewDialog } from "./components/ImportPreviewDialog";
+import { GRAPH_MENU_GROUPS, GraphBuilderType } from "./utils/graphMenu";
+import { SAMPLE_DATASETS } from "./utils/sampleDatasets";
 import { OutputCard } from "./components/OutputCard";
 import { WorksheetGrid } from "./components/WorksheetGrid";
-import { WorksheetToolDialog } from "./components/WorksheetToolDialog";
+
+const AnalysisDialog = lazy(() =>
+  import("./components/AnalysisDialog").then((m) => ({ default: m.AnalysisDialog }))
+);
+const ExportDialog = lazy(() =>
+  import("./components/ExportDialog").then((m) => ({ default: m.ExportDialog }))
+);
+const GraphBuilderDialog = lazy(() =>
+  import("./components/GraphBuilderDialog").then((m) => ({ default: m.GraphBuilderDialog }))
+);
+const ImportPreviewDialog = lazy(() =>
+  import("./components/ImportPreviewDialog").then((m) => ({ default: m.ImportPreviewDialog }))
+);
+const WorksheetToolDialog = lazy(() =>
+  import("./components/WorksheetToolDialog").then((m) => ({ default: m.WorksheetToolDialog }))
+);
 import {
   AnalysisToolId,
   OutputItem,
@@ -833,39 +845,11 @@ export const App: React.FC = () => {
     setIsDirty(true);
   };
 
-  const handleLoadSampleDataset = () => {
+  const handleLoadSampleDataset = (datasetId = "six-sigma") => {
     if (guardStudyLock("load a sample dataset")) return;
-    const sampleDia = [
-      "50.02", "49.98", "50.05", "50.01", "49.97",
-      "50.03", "50.00", "50.04", "49.99", "50.02",
-      "50.01", "50.06", "49.96", "50.00", "50.03",
-      "50.04", "49.99", "50.01", "50.02", "49.98",
-      "50.05", "50.03", "50.00", "50.01", "49.99",
-      "50.02", "50.04", "50.01", "49.97", "50.03",
-    ];
-    const sampleBatch = sampleDia.map((_, i) => `Batch ${Math.floor(i / 5) + 1}`);
-    const sampleShift = sampleDia.map((_, i) => (i < 15 ? "Shift A" : "Shift B"));
-    const sampleTemp = sampleDia.map((_, i) => String(185 + (i % 6) * 4));
-    const samplePart = sampleDia.map((_, i) => `Part ${(i % 5) + 1}`);
-    const sampleOp = sampleDia.map((_, i) => (Math.floor(i / 5) % 2 === 0 ? "Operator 1" : "Operator 2"));
-    const sampleGage = [
-      "10.02", "10.18", "10.45", "9.89", "10.31",
-      "10.04", "10.20", "10.43", "9.91", "10.29",
-      "10.01", "10.17", "10.46", "9.88", "10.32",
-      "10.05", "10.21", "10.44", "9.90", "10.30",
-      "10.03", "10.19", "10.47", "9.92", "10.28",
-      "10.02", "10.18", "10.45", "9.89", "10.31",
-    ];
-    handleAddPopulatedWorksheet("Sample Six Sigma Data", [
-      { name: "Diameter_mm", type: "numeric", values: sampleDia },
-      { name: "Subgroup_ID", type: "text", values: sampleBatch },
-      { name: "Shift", type: "text", values: sampleShift },
-      { name: "Temp_C", type: "numeric", values: sampleTemp },
-      { name: "Part", type: "text", values: samplePart },
-      { name: "Operator", type: "text", values: sampleOp },
-      { name: "Gage_Value", type: "numeric", values: sampleGage },
-    ]);
-    setStatusMsg("Loaded Sample Six Sigma Data (30 rows × 7 columns) — ready for Capability, SPC, Regression, or Gage R&R.");
+    const ds = SAMPLE_DATASETS.find((d) => d.id === datasetId) ?? SAMPLE_DATASETS[0];
+    handleAddPopulatedWorksheet(ds.worksheetName, ds.columns);
+    setStatusMsg(`Loaded ${ds.worksheetName} (${ds.columns[0]?.values.length ?? 0} rows × ${ds.columns.length} columns) — ${ds.subtitle}`);
   };
 
   const handleTogglePin = (id: string) => {
@@ -1311,18 +1295,26 @@ export const App: React.FC = () => {
 
             {openMenu === menu && menu === "Help" && (
               <div className="menu-dropdown">
-                <button
-                  className="menu-entry"
-                  onClick={() => {
-                    setOpenMenu(null);
-                    handleLoadSampleDataset();
-                  }}
-                >
-                  <span className="menu-item-content">
-                    <span className="menu-icon-slot"><FlaskConical size={13} /></span>
-                    <span>Load Sample Six Sigma Dataset</span>
-                  </span>
-                </button>
+                <div className="menu-section-hdr" style={{ padding: "4px 10px", fontSize: 10.5, fontWeight: 700, color: "var(--mt-muted)", textTransform: "uppercase" }}>
+                  Sample Datasets
+                </div>
+                {SAMPLE_DATASETS.map((ds) => (
+                  <button
+                    key={ds.id}
+                    className="menu-entry"
+                    onClick={() => {
+                      setOpenMenu(null);
+                      handleLoadSampleDataset(ds.id);
+                    }}
+                    title={ds.subtitle}
+                  >
+                    <span className="menu-item-content">
+                      <span className="menu-icon-slot"><FlaskConical size={13} /></span>
+                      <span>{ds.label}</span>
+                    </span>
+                  </button>
+                ))}
+                <div className="menu-divider" />
                 <button
                   className="menu-entry"
                   onClick={() => {
@@ -1764,11 +1756,11 @@ export const App: React.FC = () => {
                       </div>
                       <ArrowRight size={14} className="launchpad-arrow" />
                     </button>
-                    <button type="button" className="launchpad-card" onClick={handleLoadSampleDataset}>
+                    <button type="button" className="launchpad-card" onClick={() => handleLoadSampleDataset("six-sigma")}>
                       <span className="launchpad-icon badge-indigo"><FlaskConical size={18} /></span>
                       <div className="launchpad-text">
-                        <strong>Load Sample Six Sigma Dataset</strong>
-                        <span>30-row dataset ready for Cpk, SPC &amp; Gage R&amp;R</span>
+                        <strong>Load Sample Dataset Library (5 Studies)</strong>
+                        <span>Six Sigma, Gage R&amp;R, Multi-Pareto, 2³ DOE &amp; Weibull (via Help menu)</span>
                       </div>
                       <ArrowRight size={14} className="launchpad-arrow" />
                     </button>
@@ -1884,69 +1876,73 @@ export const App: React.FC = () => {
         </span>
       </div>
 
-      {activeTool && (
-        <AnalysisDialog
-          toolId={activeTool}
-          worksheet={activeWs}
-          onClose={() => setActiveTool(null)}
-          onResult={handleResult}
-          onStoreColumns={handleStoreColumns}
-        />
-      )}
+      <Suspense fallback={null}>
+        {activeTool && (
+          <AnalysisDialog
+            toolId={activeTool}
+            worksheet={activeWs}
+            onClose={() => setActiveTool(null)}
+            onResult={handleResult}
+            onStoreColumns={handleStoreColumns}
+          />
+        )}
 
-      {activeWsTool && (
-        <WorksheetToolDialog
-          toolId={activeWsTool}
-          worksheet={activeWs}
-          onClose={() => setActiveWsTool(null)}
-          onUpdateWorksheet={handleUpdateWorksheet}
-          onAddPopulatedWorksheet={handleAddPopulatedWorksheet}
-          onStatus={setStatusMsg}
-        />
-      )}
+        {activeWsTool && (
+          <WorksheetToolDialog
+            toolId={activeWsTool}
+            worksheet={activeWs}
+            onClose={() => setActiveWsTool(null)}
+            onUpdateWorksheet={handleUpdateWorksheet}
+            onAddPopulatedWorksheet={handleAddPopulatedWorksheet}
+            onStatus={setStatusMsg}
+          />
+        )}
 
-      {showExportDialog && (
-        <ExportDialog
-          outputs={outputs}
-          pinnedIds={pinnedIds}
-          worksheets={worksheets}
-          studyLock={studyLock}
-          reportTitle={reportMeta.reportTitle}
-          author={reportMeta.author}
-          projectNotes={reportMeta.projectNotes}
-          onChangeMetadata={(meta) => {
-            setReportMeta(meta);
-            setIsDirty(true);
-          }}
-          onTogglePin={handleTogglePin}
-          onClose={() => setShowExportDialog(false)}
-          onStatus={setStatusMsg}
-        />
-      )}
+        {showExportDialog && (
+          <ExportDialog
+            outputs={outputs}
+            pinnedIds={pinnedIds}
+            worksheets={worksheets}
+            studyLock={studyLock}
+            reportTitle={reportMeta.reportTitle}
+            author={reportMeta.author}
+            projectNotes={reportMeta.projectNotes}
+            onChangeMetadata={(meta) => {
+              setReportMeta(meta);
+              setIsDirty(true);
+            }}
+            onTogglePin={handleTogglePin}
+            onClose={() => setShowExportDialog(false)}
+            onStatus={setStatusMsg}
+          />
+        )}
+
+        {showGraphBuilder && (
+          <GraphBuilderDialog
+            isOpen={showGraphBuilder}
+            initialType={graphInitialType}
+            onClose={() => setShowGraphBuilder(false)}
+            columns={activeWs.columns}
+            onAddOutput={(title, spec) =>
+              handleResult(title, "graph-builder", spec as unknown as Record<string, unknown>)
+            }
+          />
+        )}
+
+        {pendingImportFile && (
+          <ImportPreviewDialog
+            file={pendingImportFile}
+            onClose={() => setPendingImportFile(null)}
+            onImportSheets={handleConfirmImportSheets}
+            onStatus={setStatusMsg}
+          />
+        )}
+      </Suspense>
 
       {showCommandPalette && (
         <CommandPalette
           actions={paletteActions}
           onClose={() => setShowCommandPalette(false)}
-        />
-      )}
-
-      <GraphBuilderDialog
-        isOpen={showGraphBuilder}
-        initialType={graphInitialType}
-        onClose={() => setShowGraphBuilder(false)}
-        columns={activeWs.columns}
-        onAddOutput={(title, spec) =>
-          handleResult(title, "graph-builder", spec as unknown as Record<string, unknown>)
-        }
-      />
-
-      {pendingImportFile && (
-        <ImportPreviewDialog
-          file={pendingImportFile}
-          onClose={() => setPendingImportFile(null)}
-          onImportSheets={handleConfirmImportSheets}
-          onStatus={setStatusMsg}
         />
       )}
 

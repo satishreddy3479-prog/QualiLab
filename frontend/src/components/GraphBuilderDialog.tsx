@@ -13,6 +13,8 @@ import {
   StemAndLeafResponse,
 } from "../utils/api";
 import { GraphBuilderChart, GraphBuilderSpec, GraphBuilderType } from "./GraphBuilderChart";
+import { GRAPH_MENU_GROUPS } from "../utils/graphMenu";
+export { GRAPH_MENU_GROUPS };
 import type { ChartVariation, IvViewOptions } from "../utils/chartStatsHelper";
 
 interface GraphBuilderDialogProps {
@@ -22,68 +24,6 @@ interface GraphBuilderDialogProps {
   columns: WorksheetColumn[];
   onAddOutput: (title: string, spec: GraphBuilderSpec) => void;
 }
-
-export const GRAPH_MENU_GROUPS: {
-  group: string;
-  items: { id: GraphBuilderType; label: string; hint: string }[];
-}[] = [
-  {
-    group: "Scatter & Multivariate",
-    items: [
-      { id: "scatter", label: "Scatterplot", hint: "Simple, With Groups, Regression (Linear/Quad/Cubic/LOESS)" },
-      { id: "binned-scatter", label: "Binned Scatterplot", hint: "2D density heatmap for large datasets" },
-      { id: "matrix-plot", label: "Matrix Plot", hint: "All-pairs N×N scatter matrix & Pearson r" },
-      { id: "correlogram", label: "Correlogram", hint: "Correlation matrix with r, stars & clustering" },
-      { id: "bubble", label: "Bubble Plot", hint: "X vs Y scaled by 3rd numeric Size variable" },
-      { id: "marginal-plot", label: "Marginal Plot", hint: "Scatterplot + top X & right Y histograms" },
-    ],
-  },
-  {
-    group: "Distribution",
-    items: [
-      { id: "histogram", label: "Histogram", hint: "One/Multiple Y's • Simple / Grouped • Fit Curve" },
-      { id: "dotplot", label: "Dotplot", hint: "One/Multiple Y's • Simple / With Groups (1–4 cols)" },
-      { id: "stem-and-leaf", label: "Stem-and-Leaf", hint: "Visual bars + monospace depth table" },
-      { id: "probability-plot", label: "Probability Plot", hint: "Single / Multiple Y's / Grouped + AD normality test" },
-      { id: "ecdf", label: "Empirical CDF", hint: "Single / Multiple Y's / Grouped ECDF + Normal CDF" },
-      { id: "prob-dist", label: "Probability Distribution Plot", hint: "Interactive PDF/PMF with shaded tail areas" },
-    ],
-  },
-  {
-    group: "Group Comparison",
-    items: [
-      { id: "boxplot", label: "Boxplot", hint: "One/Multiple Y's • Simple / With Groups (1–4 cols)" },
-      { id: "interval", label: "Interval Plot", hint: "One/Multiple Y's • Simple / Grouped 95% CI" },
-      { id: "individual-value", label: "Individual Value Plot", hint: "One/Multiple Y's • Beeswarm + 1–4 Group Cols" },
-      { id: "line-summary", label: "Line Plot", hint: "Mean / Median / Sum across X & Group levels" },
-      { id: "parallel-coords", label: "Parallel Coordinates Plot", hint: "Multi-variable normalized/raw profiles" },
-    ],
-  },
-  {
-    group: "Categorical & Matrix",
-    items: [
-      { id: "bar", label: "Bar Chart", hint: "Counts (Simple/Clustered/Stacked) or Table Values" },
-      { id: "pareto", label: "Pareto Chart", hint: "Single or Multi-Pareto (BY Variable) + 95% Combine" },
-      { id: "heatmap", label: "Heatmap", hint: "2D matrix with Viridis / Coolwarm / Accent" },
-      { id: "pie", label: "Pie Chart", hint: "Counts of Unique Values or Values from a Table" },
-    ],
-  },
-  {
-    group: "Time Series",
-    items: [
-      { id: "time-series", label: "Time Series Plot", hint: "Simple / Multiple Y's / Grouped with DataZoom" },
-      { id: "area-graph", label: "Area Graph", hint: "Simple / Multiple Y's / Stacked cumulative area" },
-    ],
-  },
-  {
-    group: "3D & Surface",
-    items: [
-      { id: "contour-plot", label: "Contour Plot", hint: "Interpolated 2D (X, Y, Z) contour map" },
-      { id: "scatter-3d", label: "3D Scatterplot", hint: "Interactive drag-to-rotate 3D scatter" },
-      { id: "surface-3d", label: "3D Surface Plot", hint: "Interactive drag-to-rotate shaded 3D mesh" },
-    ],
-  },
-];
 
 const FLAT_CHART_TYPES = GRAPH_MENU_GROUPS.flatMap((g) => g.items);
 

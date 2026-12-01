@@ -170,6 +170,11 @@ def test_orthogonal_and_pls_regression():
     assert r_yx.status_code == 200 and r_xy.status_code == 200
     # True Orthogonal (Deming delta=1) slope symmetry: slope(Y~X) * slope(X~Y) == 1.0
     assert math.isclose(r_yx.json()["slope"] * r_xy.json()["slope"], 1.0, rel_tol=1e-5)
+    assert r_yx.json()["se_slope"] > 0 and r_yx.json()["se_intercept"] > 0
+    assert r_yx.json()["residual_variance"] > 0
+
+    r_deming = client.post("/api/regression/orthogonal", json={"x_name": "X", "y_name": "Y", "x_values": x_vals, "y_values": y_vals, "error_variance_ratio": 2.5})
+    assert r_deming.status_code == 200 and math.isfinite(r_deming.json()["slope"])
 
     assert client.post("/api/regression/orthogonal", json={"x_values": x_vals, "y_values": y_vals, "error_variance_ratio": 0.0}).status_code == 422
 

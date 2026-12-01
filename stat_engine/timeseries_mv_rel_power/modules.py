@@ -258,7 +258,7 @@ def acf_pacf(
     from statsmodels.tsa.stattools import acf as sm_acf
     from statsmodels.tsa.stattools import pacf as sm_pacf
 
-    acf_vals, q_stat, p_vals = sm_acf(y, nlags=nlags, qstat=True, fft=False)
+    acf_vals, q_stat, p_vals = sm_acf(y, nlags=nlags, qstat=True, fft=False, result_object=False)
     pacf_vals = sm_pacf(y, nlags=nlags, method="ywm")
 
     # Bartlett SE for ACF: sqrt((1 + 2 * sum_{j=1}^{k-1} r_j^2) / n)
@@ -309,7 +309,9 @@ def adf_stationarity_test(
 
     from statsmodels.tsa.stattools import adfuller
 
-    stat_val, p_val, used_lag, nobs, crit_vals, _ = adfuller(y, regression=regression, autolag="AIC")
+    stat_val, p_val, used_lag, nobs, crit_vals, _ = adfuller(
+        y, regression=regression, autolag="AIC", result_object=False
+    )
     stationary = float(p_val) < alpha
     return {
         "test": "Augmented Dickey-Fuller Test",

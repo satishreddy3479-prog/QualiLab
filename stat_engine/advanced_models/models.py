@@ -809,31 +809,53 @@ def orthogonal_regression(
     if float(np.ptp(x)) == 0.0 or float(np.ptp(y)) == 0.0:
         raise ValidationError("Both X and Y must have nonzero variance for Orthogonal Regression.")
 
-    from scipy import odr
+    n = int(x.size)
+    x_bar = float(np.mean(x))
+    y_bar = float(np.mean(y))
+    dx = x - x_bar
+    dy = y - y_bar
+    sxx = float(np.sum(dx * dx) / (n - 1.0))
+    syy = float(np.sum(dy * dy) / (n - 1.0))
+    sxy = float(np.sum(dx * dy) / (n - 1.0))
 
-    # Initialize from OLS for guaranteed global optimum alignment
-    ols_reg = stats.linregress(x, y)
-    # In scipy.odr.RealData: weight for X is 1/sx^2 and Y is 1/sy^2.
-    # Ratio Var(Y)/Var(X) = delta -> sx = 1.0, sy = sqrt(delta)
-    data = odr.RealData(x, y, sx=1.0, sy=math.sqrt(error_variance_ratio))
-    odr_run = odr.ODR(data, odr.unilinear, beta0=[float(ols_reg.slope), float(ols_reg.intercept)])
-    out = odr_run.run()
+    if sxx <= 1e-15:
+        raise ValidationError("X variance is zero; Orthogonal Regression requires non-constant predictor X.")
 
-    slope = float(out.beta[0])
-    intercept = float(out.beta[1])
-    se_slope = float(out.sd_beta[0])
-    se_intercept = float(out.sd_beta[1])
-    res_var = float(out.res_var)
-    if out.info >= 5 or not all(math.isfinite(v) for v in (slope, intercept, se_slope, se_intercept, res_var)):
+    # Closed-form Deming / Orthogonal TLS solution for error variance ratio delta = Var(Y)/Var(X).
+    if abs(sxy) < 1e-15:
+        slope = 0.0
+    else:
+        diff = syy - error_variance_ratio * sxx
+        disc = math.sqrt(diff * diff + 4.0 * error_variance_ratio * sxy * sxy)
+        slope = (diff + disc) / (2.0 * sxy)
+    intercept = y_bar - slope * x_bar
+
+    denom = error_variance_ratio + slope * slope
+    resid = y - (slope * x + intercept)
+    res_var = float(np.sum((resid * resid) / denom) / (n - 2.0))
+
+    # Gauss-Newton ODR distance residual Jacobian: d_i = (y_i - (b0 + b1*x_i)) / sqrt(delta + b1^2)
+    s_denom = math.sqrt(denom)
+    dd_db0 = -1.0 / s_denom
+    dd_db1 = (-x * denom - resid * slope) / (denom * s_denom)
+    jac = np.column_stack([dd_db1, np.full(n, dd_db0, dtype=float)])
+    jtj = jac.T @ jac
+    try:
+        cov = np.linalg.inv(jtj) * res_var
+    except np.linalg.LinAlgError as exc:
+        raise ValidationError("Orthogonal Regression design matrix is singular.") from exc
+
+    se_slope = float(math.sqrt(max(0.0, float(cov[0, 0]))))
+    se_intercept = float(math.sqrt(max(0.0, float(cov[1, 1]))))
+    if not all(math.isfinite(v) for v in (slope, intercept, se_slope, se_intercept, res_var)):
         raise ValidationError("Orthogonal Regression failed to converge cleanly on the given data.")
 
-    n = int(x.size)
     df = n - 2
     t_crit = float(stats.t.ppf(1.0 - (1.0 - confidence) / 2.0, df))
 
     # Estimated error variances from residual variance scale factor
-    est_var_x = float(out.res_var)
-    est_var_y = float(out.res_var) * error_variance_ratio
+    est_var_x = float(res_var)
+    est_var_y = float(res_var) * error_variance_ratio
 
     x_grid = np.linspace(float(np.min(x)), float(np.max(x)), 60)
     y_grid = intercept + slope * x_grid
@@ -855,7 +877,7 @@ def orthogonal_regression(
         "slope_ci": [slope - t_crit * se_slope, slope + t_crit * se_slope],
         "estimated_var_x": est_var_x,
         "estimated_var_y": est_var_y,
-        "residual_variance": float(out.res_var),
+        "residual_variance": float(res_var),
         "points": {"x": x.tolist(), "y": y.tolist()},
         "curve": {"x": x_grid.tolist(), "fit": y_grid.tolist()},
     }
