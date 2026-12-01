@@ -14,12 +14,14 @@ import os
 import re
 import subprocess
 import sys
+import zipfile
 from pathlib import Path
 
 import httpx
 
 ROOT = Path(__file__).resolve().parents[1]
 EXE_PATH = ROOT / "dist" / "QualiLabDesktop.exe"
+NOEXE_ZIP_PATH = ROOT / "dist" / "QualiLab-NoEXE-SourceBundle.zip"
 MANIFEST_PATH = ROOT / "backend" / "validation_manifest.json"
 RELEASE_TAG = "latest"
 
@@ -53,6 +55,44 @@ def _github_token() -> str:
     if not tok:
         raise RuntimeError("No GitHub credential available from env or git credential fill.")
     return tok
+
+
+def _build_noexe_source_zip(dest_zip: Path) -> int:
+    """Bundle pre-built frontend/dist + Python backend/stat_engine without custom unsigned .exe binaries."""
+    dest_zip.parent.mkdir(parents=True, exist_ok=True)
+    dirs = ["backend", "stat_engine", "frontend/dist", "assets"]
+    files = [
+        "desktop_app.py",
+        "pyproject.toml",
+        "scripts/launch_edge_app.py",
+        "scripts/launch_from_source.ps1",
+    ]
+    guide = (
+        "QualiLab — Zero-Unsigned-EXE Launch Guide (Company / Managed Windows PC)\n"
+        "=======================================================================\n\n"
+        "Prerequisites: IT-approved Python 3.11+ and Microsoft Edge (or Chrome).\n"
+        "Node.js is NOT required (frontend/dist is pre-built).\n\n"
+        "Steps:\n"
+        "  1. python -m venv .venv\n"
+        "  2. .\\.venv\\Scripts\\python.exe -m pip install -e .\n"
+        "  3. .\\.venv\\Scripts\\python.exe scripts\\launch_edge_app.py\n\n"
+        "QualiLab opens as a standalone desktop window inside signed Microsoft Edge (--app mode).\n"
+    )
+    with zipfile.ZipFile(dest_zip, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+        for rel_dir in dirs:
+            base = ROOT / rel_dir
+            if not base.is_dir():
+                continue
+            for p in sorted(base.rglob("*")):
+                if p.is_dir() or "__pycache__" in p.parts or p.suffix == ".pyc":
+                    continue
+                zf.write(p, arcname=p.relative_to(ROOT).as_posix())
+        for rel_file in files:
+            p = ROOT / rel_file
+            if p.is_file():
+                zf.write(p, arcname=rel_file)
+        zf.writestr("README_COMPANY_PC.txt", guide)
+    return dest_zip.stat().st_size
 
 
 def _sha256_file(path: Path) -> str:
@@ -94,10 +134,10 @@ def _build_release_notes(commit_sha: str, exe_sha256: str, exe_bytes: int) -> st
             f"- **Validation:** {val_line}",
             "",
             "### Corporate / Managed Windows PCs",
-            "- If Microsoft Defender SmartScreen displays *\"Unknown publisher\"* without a *Run anyway* button, corporate IT policy requires either:",
-            "  1. Allowlisting the binary SHA-256 above (`QualiLabDesktop.exe.sha256`) in Defender/AppLocker, **or**",
-            "  2. Authenticode-signing the EXE via `scripts/sign_release.ps1` using your organization's internal code-signing PKI or commercial EV/OV certificate, **or**",
-            "  3. Running from source in an IT-approved Python environment via `scripts/launch_from_source.ps1`.",
+            "- If Microsoft Defender SmartScreen displays *\"Unknown publisher\"* without a *Run anyway* button (because the standalone EXE does not carry an organization/commercial Authenticode signature):",
+            "  1. **Zero-EXE Edge App Option:** Download **`QualiLab-NoEXE-SourceBundle.zip`**, unzip it, run `pip install -e .`, and launch `python scripts/launch_edge_app.py` (uses signed `python.exe` + signed `msedge.exe --app=...` with pre-built UI and zero unsigned custom `.exe`).",
+            "  2. **IT Hash Allowlist:** Send your IT admin `QualiLabDesktop.exe.sha256` to allowlist `QualiLabDesktop.exe` in Defender/AppLocker.",
+            "  3. **Authenticode Signing:** Sign `QualiLabDesktop.exe` using `scripts/sign_release.ps1` with your organization's internal PKI or commercial certificate.",
             "",
             "> This is a single rolling release; every new update refreshes this release cleanly so only one release is kept.",
         ]
@@ -115,6 +155,7 @@ def main() -> int:
     short_sha = commit_sha[:7]
     exe_bytes = EXE_PATH.stat().st_size
     exe_sha256 = _sha256_file(EXE_PATH)
+    noexe_bytes = _build_noexe_source_zip(NOEXE_ZIP_PATH)
     notes = _build_release_notes(commit_sha, exe_sha256, exe_bytes)
 
     # Point rolling tag 'latest' strictly at HEAD and push cleanly
@@ -195,6 +236,17 @@ def main() -> int:
             content=sha_text,
         )
         r_sha.raise_for_status()
+
+        # Upload QualiLab-NoEXE-SourceBundle.zip (for managed PCs blocking unsigned EXEs)
+        print(f"Uploading {NOEXE_ZIP_PATH.name} ({noexe_bytes:,} bytes)...")
+        with NOEXE_ZIP_PATH.open("rb") as f_zip:
+            r_zip = client.post(
+                upload_url,
+                params={"name": "QualiLab-NoEXE-SourceBundle.zip"},
+                headers={**headers, "Content-Type": "application/zip"},
+                content=f_zip.read(),
+            )
+            r_zip.raise_for_status()
 
         # Verify exactly one release exists
         r_verify = client.get(f"{api_base}/releases")
