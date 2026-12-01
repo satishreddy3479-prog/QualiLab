@@ -65,7 +65,7 @@ function PCell({ p }: { p: number | null | undefined }) {
   return <td className={sig ? "p-significant" : undefined}>{p.toFixed(4)}</td>;
 }
 
-export const OutputCard: React.FC<{
+export const OutputCard = React.memo<{
   item: OutputItem;
   isPinned?: boolean;
   onTogglePin?: (id: string) => void;
@@ -73,7 +73,7 @@ export const OutputCard: React.FC<{
   onUpdateNotes?: (id: string, notes: string) => void;
   onStatus?: (msg: string) => void;
   readOnly?: boolean;
-}> = ({ item, isPinned = false, onTogglePin, onDelete, onUpdateNotes, onStatus, readOnly = false }) => {
+}>(({ item, isPinned = false, onTogglePin, onDelete, onUpdateNotes, onStatus, readOnly = false }) => {
   const p = item.payload as Record<string, any>;
   const [showNotes, setShowNotes] = useState<boolean>(Boolean(item.notes));
   const [collapsed, setCollapsed] = useState<boolean>(false);
@@ -87,6 +87,16 @@ export const OutputCard: React.FC<{
   const auditMeta = useMemo(
     () => extractAuditMetadata(item.toolId, p, validationStatus.method_specs),
     [item.toolId, p, validationStatus.method_specs]
+  );
+  const chartAuthValue = useMemo(
+    () => ({
+      toolId: item.toolId,
+      title: item.title,
+      datasetHash: auditMeta.datasetHash,
+      methodSpec: auditMeta.methodSpec,
+      parametersSummary: auditMeta.parametersSummary,
+    }),
+    [item.toolId, item.title, auditMeta]
   );
 
   useEffect(() => {
@@ -1866,15 +1876,7 @@ export const OutputCard: React.FC<{
         </div>
       )}
       {!collapsed && (
-        <ChartAuthProvider
-          value={{
-            toolId: item.toolId,
-            title: item.title,
-            datasetHash: auditMeta.datasetHash,
-            methodSpec: auditMeta.methodSpec,
-            parametersSummary: auditMeta.parametersSummary,
-          }}
-        >
+        <ChartAuthProvider value={chartAuthValue}>
           <div className="output-card-body">{renderBody()}</div>
         </ChartAuthProvider>
       )}
@@ -1895,4 +1897,4 @@ export const OutputCard: React.FC<{
       )}
     </div>
   );
-};
+});

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from contextlib import asynccontextmanager
 import hmac
 import importlib
 import io
@@ -9,6 +10,7 @@ import json
 import math
 import os
 import sys
+import threading
 from pathlib import Path
 from typing import Any, Literal
 
@@ -16,6 +18,7 @@ from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
+from starlette.middleware.gzip import GZipMiddleware
 
 from stat_engine.core.validation import ValidationError, is_missing
 
@@ -175,6 +178,15 @@ for _sym, (_mod_path, _attr_name) in _LAZY_IMPORTS.items():
 
 def _sanitize_json_value(obj: Any) -> Any:
     """Recursively replace non-finite floats (NaN, +/-Inf) with None so JSON serialization never crashes."""
+    t = type(obj)
+    if t is int or t is str or t is bool or obj is None:
+        return obj
+    if t is float:
+        return obj if math.isfinite(obj) else None
+    if t is dict:
+        return {k: _sanitize_json_value(v) for k, v in obj.items()}
+    if t is list or t is tuple:
+        return [_sanitize_json_value(v) for v in obj]
     if isinstance(obj, float):
         return obj if math.isfinite(obj) else None
     if isinstance(obj, dict):
@@ -182,7 +194,7 @@ def _sanitize_json_value(obj: Any) -> Any:
     if isinstance(obj, (list, tuple)):
         return [_sanitize_json_value(v) for v in obj]
     # Handle NumPy scalar types gracefully without eagerly importing numpy at module startup
-    if type(obj).__module__ == "numpy":
+    if t.__module__ == "numpy":
         if hasattr(obj, "tolist"):
             return _sanitize_json_value(obj.tolist())
         try:
@@ -191,6 +203,30 @@ def _sanitize_json_value(obj: Any) -> Any:
         except (TypeError, ValueError):
             return str(obj)
     return obj
+
+
+def _warm_scientific_modules() -> None:
+    """Pre-import heavy statistical modules in a background thread after server startup."""
+    for mod_name in (
+        "numpy",
+        "scipy.stats",
+        "pandas",
+        "stat_engine.descriptive.stats",
+        "stat_engine.capability.normal",
+        "stat_engine.spc.charts",
+        "stat_engine.hypothesis.tests",
+    ):
+        try:
+            importlib.import_module(mod_name)
+        except Exception:
+            pass
+
+
+@asynccontextmanager
+async def _app_lifespan(_fastapi_app: FastAPI):
+    if os.environ.get("SIXSIGMA_SKIP_WARMUP") != "1" and os.environ.get("PYTEST_CURRENT_TEST") is None:
+        threading.Thread(target=_warm_scientific_modules, daemon=True).start()
+    yield
 
 
 class FiniteJSONResponse(JSONResponse):
@@ -208,7 +244,9 @@ app = FastAPI(
     title="Six Sigma Desktop Statistical Engine",
     version="0.1.0",
     default_response_class=FiniteJSONResponse,
+    lifespan=_app_lifespan,
 )
+app.add_middleware(GZipMiddleware, minimum_size=500)
 
 # The UI is served from the same origin as the API, so no CORS headers are sent: other web
 # pages open in a browser cannot read API responses. In the desktop app every launch also

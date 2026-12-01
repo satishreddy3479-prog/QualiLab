@@ -1,4 +1,4 @@
-import React, { Suspense, lazy, useEffect, useMemo, useRef, useState } from "react";
+import React, { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Activity,
   ArrowRight,
@@ -1024,11 +1024,14 @@ export const App: React.FC = () => {
     }
   };
 
-  const handleUpdateOutputNotes = (id: string, notes: string) => {
-    if (guardStudyLock("edit analyst notes")) return;
+  const guardStudyLockRef = useRef(guardStudyLock);
+  guardStudyLockRef.current = guardStudyLock;
+
+  const handleUpdateOutputNotes = useCallback((id: string, notes: string) => {
+    if (guardStudyLockRef.current("edit analyst notes")) return;
     setOutputs((prev) => prev.map((o) => (o.id === id ? { ...o, notes } : o)));
     setIsDirty(true);
-  };
+  }, []);
 
   const handleLoadSampleDataset = (datasetId = "six-sigma") => {
     if (guardStudyLock("load a sample dataset")) return;
@@ -1037,12 +1040,18 @@ export const App: React.FC = () => {
     setStatusMsg(`Loaded ${ds.worksheetName} (${ds.columns[0]?.values.length ?? 0} rows × ${ds.columns.length} columns) — ${ds.subtitle}`);
   };
 
-  const handleTogglePin = (id: string) => {
+  const handleTogglePin = useCallback((id: string) => {
     setPinnedIds((prev) =>
       prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]
     );
     setIsDirty(true);
-  };
+  }, []);
+
+  const handleDeleteOutput = useCallback((id: string) => {
+    if (guardStudyLockRef.current("delete output cards")) return;
+    setOutputs((prev) => prev.filter((x) => x.id !== id));
+    setPinnedIds((prev) => prev.filter((x) => x !== id));
+  }, []);
 
   const bridgeHandlersRef = useRef({
     snapshot: bridgeSnapshot,
@@ -2126,11 +2135,7 @@ export const App: React.FC = () => {
                     readOnly={studyLock.locked}
                     isPinned={pinnedIds.includes(item.id)}
                     onTogglePin={handleTogglePin}
-                    onDelete={(id) => {
-                      if (guardStudyLock("delete output cards")) return;
-                      setOutputs((prev) => prev.filter((x) => x.id !== id));
-                      setPinnedIds((prev) => prev.filter((x) => x !== id));
-                    }}
+                    onDelete={handleDeleteOutput}
                     onUpdateNotes={handleUpdateOutputNotes}
                     onStatus={setStatusMsg}
                   />

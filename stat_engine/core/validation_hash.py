@@ -48,29 +48,34 @@ METHOD_SPECS: dict[str, str] = {
 }
 
 
-def compute_engine_sha256(base_dir: Path) -> tuple[str, int]:
-    """Compute a deterministic SHA-256 fingerprint across all Python source files in stat_engine/."""
+_STATUS_CACHE: dict[Path, tuple[tuple[tuple[str, int], ...], int | None, dict[str, Any]]] = {}
+
+
+def _engine_py_files(base_dir: Path) -> list[Path]:
     engine_dir = base_dir / "stat_engine"
     if not engine_dir.is_dir():
+        return []
+    return sorted(
+        (p for p in engine_dir.rglob("*.py") if "__pycache__" not in p.parts),
+        key=lambda p: p.relative_to(base_dir).as_posix(),
+    )
+
+
+def compute_engine_sha256(base_dir: Path, py_files: list[Path] | None = None) -> tuple[str, int]:
+    """Compute a deterministic SHA-256 fingerprint across all Python source files in stat_engine/."""
+    files = py_files if py_files is not None else _engine_py_files(base_dir)
+    if not files:
         return "", 0
 
     hasher = hashlib.sha256()
-    py_files = sorted(
-        (
-            p
-            for p in engine_dir.rglob("*.py")
-            if "__pycache__" not in p.parts
-        ),
-        key=lambda p: p.relative_to(base_dir).as_posix(),
-    )
-    for path in py_files:
+    for path in files:
         rel = path.relative_to(base_dir).as_posix()
         normalized = path.read_bytes().replace(b"\r\n", b"\n")
         hasher.update(rel.encode("utf-8"))
         hasher.update(b"\n")
         hasher.update(normalized)
         hasher.update(b"\n")
-    return hasher.hexdigest(), len(py_files)
+    return hasher.hexdigest(), len(files)
 
 
 def evaluate_validation_status(base_dir: Path) -> dict[str, Any]:
@@ -79,8 +84,16 @@ def evaluate_validation_status(base_dir: Path) -> dict[str, Any]:
     "verified" means: the manifest exists, every check recorded in it passed when it was built,
     and the engine code has not changed since. The text fields state exactly what was checked.
     """
-    manifest_path = base_dir / "backend" / "validation_manifest.json"
-    live_hash, live_file_count = compute_engine_sha256(base_dir)
+    resolved_base = base_dir.resolve()
+    manifest_path = resolved_base / "backend" / "validation_manifest.json"
+    py_files = _engine_py_files(resolved_base)
+    mtimes = tuple((p.relative_to(resolved_base).as_posix(), p.stat().st_mtime_ns) for p in py_files)
+    manifest_mtime = manifest_path.stat().st_mtime_ns if manifest_path.is_file() else None
+    cached = _STATUS_CACHE.get(resolved_base)
+    if cached is not None and cached[0] == mtimes and cached[1] == manifest_mtime:
+        return cached[2]
+
+    live_hash, live_file_count = compute_engine_sha256(resolved_base, py_files)
 
     if not manifest_path.is_file():
         return {
@@ -128,7 +141,7 @@ def evaluate_validation_status(base_dir: Path) -> dict[str, Any]:
         f"{int(pytest_info.get('passed', 0))} automated tests"
     )
 
-    return {
+    result = {
         "verified": verified,
         "status": status,
         "status_label": label,
@@ -136,7 +149,7 @@ def evaluate_validation_status(base_dir: Path) -> dict[str, Any]:
         "engine_hash": expected_hash or live_hash,
         "runtime_hash": live_hash,
         "short_hash": (expected_hash or live_hash)[:8],
-        "build_id": str(manifest.get("build_id") or "QLB-UNKNOWN"),
+        "build_id": str(manifest.get("build_id") or "SIG-UNKNOWN"),
         "app_version": str(manifest.get("app_version") or "0.1.0"),
         "build_timestamp": manifest.get("build_timestamp"),
         "tolerance": float(manifest.get("tolerance", 1e-3)),
@@ -151,3 +164,5 @@ def evaluate_validation_status(base_dir: Path) -> dict[str, Any]:
         "standards": list(manifest.get("standards") or []),
         "method_specs": manifest.get("method_specs") or METHOD_SPECS,
     }
+    _STATUS_CACHE[resolved_base] = (mtimes, manifest_mtime, result)
+    return result

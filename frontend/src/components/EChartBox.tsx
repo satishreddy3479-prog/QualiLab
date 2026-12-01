@@ -16,9 +16,10 @@ import {
 import {
   buildWatermarkText,
   canonicalStringify,
+  getCachedValidationStatus,
   sha256Hex,
   stampExportedSvg,
-  useValidationStatus,
+  useChartAuth,
 } from "../utils/chartVerification";
 import {
   copyChartHdPng,
@@ -121,7 +122,7 @@ interface EChartBoxProps {
   summaryStats?: SummaryStatsSpec;
 }
 
-export const EChartBox: React.FC<EChartBoxProps> = ({
+export const EChartBox: React.FC<EChartBoxProps> = React.memo(({
   buildOption,
   height = 360,
   pointCount = 0,
@@ -143,6 +144,7 @@ export const EChartBox: React.FC<EChartBoxProps> = ({
   const palette = useMemo(() => getThemePalette(isDark, accentKey), [isDark, accentKey]);
 
   const [containerWidth, setContainerWidth] = useState<number>(640);
+  const widthRef = useRef<number>(640);
   const [aspectPreset, setAspectPreset] = useState<AspectPreset>("auto");
   const [customHeight, setCustomHeight] = useState<number | null>(null);
   const [lightboxOpen, setLightboxOpen] = useState<boolean>(false);
@@ -152,7 +154,7 @@ export const EChartBox: React.FC<EChartBoxProps> = ({
   const [hdPreset, setHdPreset] = useState<HdResolutionPreset>("print");
   const [preserveDark, setPreserveDark] = useState<boolean>(false);
   const [copyToast, setCopyToast] = useState<string | null>(null);
-  const validationStatus = useValidationStatus();
+  const chartAuth = useChartAuth();
 
   useEffect(() => {
     if (!showChartMenu) return;
@@ -175,19 +177,39 @@ export const EChartBox: React.FC<EChartBoxProps> = ({
 
     const instance = echarts.init(el, undefined, { renderer: "svg" });
     chartRef.current = instance;
+    let rafId: number | null = null;
+    let widthTimer: ReturnType<typeof setTimeout> | null = null;
+
+    const initialW = Math.round(el.getBoundingClientRect().width || 640);
+    if (initialW > 0 && Math.abs(initialW - widthRef.current) > 8) {
+      widthRef.current = initialW;
+      setContainerWidth(initialW);
+    }
 
     const ro = new ResizeObserver((entries) => {
       const w = entries[0]?.contentRect?.width;
-      if (w && Math.abs(w - containerWidth) > 4) {
-        setContainerWidth(Math.round(w));
+      if (w) {
+        const rounded = Math.round(w);
+        if (Math.abs(rounded - widthRef.current) > 8) {
+          widthRef.current = rounded;
+          if (widthTimer) clearTimeout(widthTimer);
+          widthTimer = setTimeout(() => setContainerWidth(rounded), 80);
+        }
       }
-      if (chartRef.current && !chartRef.current.isDisposed()) {
-        chartRef.current.resize();
+      if (rafId === null) {
+        rafId = requestAnimationFrame(() => {
+          rafId = null;
+          if (chartRef.current && !chartRef.current.isDisposed()) {
+            chartRef.current.resize();
+          }
+        });
       }
     });
     ro.observe(el);
 
     return () => {
+      if (rafId !== null) cancelAnimationFrame(rafId);
+      if (widthTimer) clearTimeout(widthTimer);
       ro.disconnect();
       instance.dispose();
       chartRef.current = null;
@@ -216,8 +238,11 @@ export const EChartBox: React.FC<EChartBoxProps> = ({
     const hasBottomLeg = Boolean(
       plated.legend && !Array.isArray(plated.legend) && (plated.legend as Record<string, any>).bottom !== undefined
     );
+    const animateFast = !compact && pointCount <= 350;
     return {
-      animationDuration: 220,
+      animation: animateFast,
+      animationDuration: animateFast ? 80 : 0,
+      animationDurationUpdate: 0,
       backgroundColor: palette.bg,
       textStyle: {
         fontFamily: 'Inter, "Segoe UI", -apple-system, BlinkMacSystemFont, sans-serif',
@@ -255,10 +280,11 @@ export const EChartBox: React.FC<EChartBoxProps> = ({
     } as EChartsOption;
   }, [buildOption, palette, containerWidth, customConfig, isDark, compact, subtitle, zoomable, pointCount]);
 
-  const chartFallbackHash = useMemo(
-    () => sha256Hex(canonicalStringify((finalOption as Record<string, unknown>).series ?? finalOption)),
-    [finalOption]
-  );
+  const chartSeriesRef = (finalOption as Record<string, unknown>).series;
+  const chartFallbackHash = useMemo(() => {
+    if (compact || chartAuth.datasetHash) return "";
+    return sha256Hex(canonicalStringify(chartSeriesRef ?? finalOption));
+  }, [compact, chartAuth.datasetHash, chartSeriesRef]);
 
   useEffect(() => {
     const inst = chartRef.current;
@@ -318,7 +344,7 @@ export const EChartBox: React.FC<EChartBoxProps> = ({
     if (!svg) return;
     const clone = svg.cloneNode(true) as SVGSVGElement;
     clone.setAttribute("xmlns", "http://www.w3.org/2000/svg");
-    stampExportedSvg(clone, buildWatermarkText(validationStatus), palette.muted, palette.bg);
+    stampExportedSvg(clone, buildWatermarkText(getCachedValidationStatus()), palette.muted, palette.bg);
     const markup = new XMLSerializer().serializeToString(clone);
     await downloadBlob(new Blob([markup], { type: "image/svg+xml;charset=utf-8" }), `${safe}.svg`);
   };
@@ -719,4 +745,4 @@ export const EChartBox: React.FC<EChartBoxProps> = ({
       )}
     </div>
   );
-};
+});

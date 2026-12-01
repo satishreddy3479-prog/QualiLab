@@ -166,13 +166,21 @@ export function canonicalStringify(val: unknown): string {
   return `{${keys.map((k) => `${JSON.stringify(k)}:${canonicalStringify(obj[k])}`).join(",")}}`;
 }
 
+const _payloadHashCache = new WeakMap<object, string>();
+
 export function extractAuditMetadata(
   toolId: string,
   payload: Record<string, unknown>,
   specs?: Record<string, string>
 ): { datasetHash: string; methodSpec: string; parametersSummary: string } {
-  const { _uiOptions, ...corePayload } = payload;
-  const datasetHash = sha256Hex(canonicalStringify(corePayload));
+  let datasetHash = _payloadHashCache.get(payload);
+  if (!datasetHash) {
+    const { _uiOptions, ...corePayload } = payload;
+    datasetHash = sha256Hex(canonicalStringify(corePayload));
+    _payloadHashCache.set(payload, datasetHash);
+  }
+  const corePayload = payload;
+  const { _uiOptions } = corePayload;
   const specMap = specs && Object.keys(specs).length > 0 ? specs : DEFAULT_METHOD_SPECS;
   const methodSpec = specMap[toolId] || specMap.default || DEFAULT_METHOD_SPECS.default;
 
