@@ -360,7 +360,7 @@ export const CapabilityHistogramMinitabSvg: React.FC<{
       if (target != null) allX.push(target);
       const minX = Math.min(...allX);
       const maxX = Math.max(...allX);
-      const tickSpec = computeUniformAxisTicks(minX, maxX, 0.04, 7);
+      const tickSpec = computeUniformAxisTicks(minX, maxX, 0.02, 7);
 
       const markLines: any[] = [];
       if (lsl != null) markLines.push(topSpecMarkLine(lsl, "LSL", pal.danger));
@@ -370,7 +370,7 @@ export const CapabilityHistogramMinitabSvg: React.FC<{
       const yMax = Math.max(...counts, ...overallCurveY, ...withinCurveY, 1) * 1.12;
 
       return {
-        grid: { left: 16, right: 22, top: 32, bottom: 34 },
+        grid: { left: 18, right: 22, top: 32, bottom: 48 },
         tooltip: {
           trigger: "axis",
           axisPointer: { type: "cross" },
@@ -482,7 +482,7 @@ export const HistogramChartSvg: React.FC<{
       if (target != null) allX.push(target);
       const minX = Math.min(...allX);
       const maxX = Math.max(...allX);
-      const tickSpec = computeUniformAxisTicks(minX, maxX, 0.04, 7);
+      const tickSpec = computeUniformAxisTicks(minX, maxX, 0.02, 7);
       const yMax = Math.max(...counts, ...(curveY ?? []), ...(secondCurveY ?? []), 1) * 1.12;
 
       const markLines: any[] = [];
@@ -535,7 +535,7 @@ export const HistogramChartSvg: React.FC<{
 
       return {
         title: { text: title, left: 10, top: 6, textStyle: { fontSize: 12.5, fontWeight: 600, color: pal.text } },
-        grid: { left: 44, right: 20, top: 38, bottom: 32 },
+        grid: { left: 44, right: 20, top: 38, bottom: 44 },
         tooltip: { trigger: "axis" },
         xAxis: {
           type: "value",

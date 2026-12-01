@@ -641,5 +641,46 @@ def test_active_sheet_outputs_non_closing_dialogs_and_desktop_multiwindow(monkey
     assert api_mgr.list_open_windows() == []
 
 
+def test_capability_and_summary_curves_render_full_tails() -> None:
+    """Bounded in-spec data must still plot full ±4σ bell tails down to near-zero density."""
+    from stat_engine.capability.nonnormal import compute_capability_nonnormal
+    from stat_engine.descriptive.stats import compute_graphical_summary
+
+    rng = np.random.default_rng(7)
+    bounded = rng.uniform(146.5, 148.5, size=100).tolist()
+    cap = compute_capability_normal(bounded, "Mounting Height", lsl=146.5, usl=148.5)
+    h = cap["histogram"]
+    x_grid = h["x_grid"]
+    ov_y = h["overall_curve_y"]
+    wi_y = h["within_curve_y"]
+    tail_sigma = max(cap["sigma_overall"], cap["sigma_within"])
+
+    assert x_grid[0] <= cap["mean"] - 3.99 * tail_sigma
+    assert x_grid[-1] >= cap["mean"] + 3.99 * tail_sigma
+    assert ov_y[0] < 0.01 * max(ov_y)
+    assert ov_y[-1] < 0.01 * max(ov_y)
+    assert wi_y[0] < 0.01 * max(wi_y)
+    assert wi_y[-1] < 0.01 * max(wi_y)
+
+    gs = compute_graphical_summary(bounded, "Mounting Height")
+    g_curve = gs["histogram"]["normal_curve_y"]
+    assert gs["histogram"]["normal_curve_x"][0] <= gs["descriptive"]["mean"] - 3.99 * gs["descriptive"]["stdev"]
+    assert gs["histogram"]["normal_curve_x"][-1] >= gs["descriptive"]["mean"] + 3.99 * gs["descriptive"]["stdev"]
+    assert g_curve[0] < 0.01 * max(g_curve)
+    assert g_curve[-1] < 0.01 * max(g_curve)
+
+    pos_vals = rng.weibull(2.2, size=80) * 10.0 + 5.0
+    cap_bc = compute_capability_nonnormal(pos_vals.tolist(), "Strength", lsl=4.0, usl=30.0, distribution="boxcox")
+    bc_y = cap_bc["histogram"]["curve_y"]
+    assert bc_y[0] < 0.01 * max(bc_y)
+    assert bc_y[-1] < 0.01 * max(bc_y)
+
+    cap_w = compute_capability_nonnormal(pos_vals.tolist(), "Strength", lsl=4.0, usl=30.0, distribution="weibull")
+    w_y = cap_w["histogram"]["curve_y"]
+    assert w_y[0] < 0.02 * max(w_y)
+    assert w_y[-1] < 0.02 * max(w_y)
+
+
+
 
 

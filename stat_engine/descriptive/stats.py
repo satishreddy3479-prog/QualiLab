@@ -260,10 +260,10 @@ def compute_graphical_summary(
     counts, bin_edges, bin_width = compute_pretty_histogram(arr)
     bin_centers = 0.5 * (bin_edges[:-1] + bin_edges[1:])
 
-    # Normal curve evaluated across range extended smoothly to ±2.3σ
-    curve_min = min(float(bin_edges[0]), desc.mean - 2.3 * desc.stdev)
-    curve_max = max(float(bin_edges[-1]), desc.mean + 2.3 * desc.stdev)
-    x_grid = np.linspace(curve_min, curve_max, 120)
+    # Normal curve evaluated across range extended smoothly to full ±4σ tails
+    curve_min = min(float(bin_edges[0]), desc.mean - 4.0 * desc.stdev)
+    curve_max = max(float(bin_edges[-1]), desc.mean + 4.0 * desc.stdev)
+    x_grid = np.linspace(curve_min, curve_max, 160)
     y_pdf = stats.norm.pdf(x_grid, loc=desc.mean, scale=desc.stdev)
     y_counts = y_pdf * n * bin_width
 

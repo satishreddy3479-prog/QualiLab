@@ -312,20 +312,21 @@ def compute_capability_normal(
     else:
         obs_tot = obs_lt_lsl if obs_lt_lsl is not None else obs_gt_usl
 
-    # Histogram & Within/Overall curves (Minitab-style round bin edges)
+    # Histogram & Within/Overall curves extending smoothly across full ±4σ tails
     counts, bin_edges, bin_width = compute_pretty_histogram(calc_arr)
     bin_centers = 0.5 * (bin_edges[:-1] + bin_edges[1:])
+    tail_sigma = max(sigma_overall, sigma_within)
     x_min = min(
         float(bin_edges[0]),
-        mean - 2.3 * max(sigma_overall, sigma_within),
+        mean - 4.0 * tail_sigma,
         calc_lsl if calc_lsl is not None else float(bin_edges[0]),
     )
     x_max = max(
         float(bin_edges[-1]),
-        mean + 2.3 * max(sigma_overall, sigma_within),
+        mean + 4.0 * tail_sigma,
         calc_usl if calc_usl is not None else float(bin_edges[-1]),
     )
-    x_grid = np.linspace(x_min, x_max, 140)
+    x_grid = np.linspace(x_min, x_max, 180)
     within_curve = stats.norm.pdf(x_grid, loc=mean, scale=sigma_within) * n * bin_width
     overall_curve = stats.norm.pdf(x_grid, loc=mean, scale=sigma_overall) * n * bin_width
 

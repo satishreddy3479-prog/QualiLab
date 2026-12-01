@@ -209,7 +209,17 @@ def compute_capability_nonnormal(
         exp_tot = (exp_lt + exp_gt) if (exp_lt is not None and exp_gt is not None) else (exp_lt if exp_lt is not None else exp_gt)
 
         counts, bin_edges, bw = compute_pretty_histogram(trans)
-        x_grid = np.linspace(float(bin_edges[0]), float(bin_edges[-1]), 120)
+        x_min = min(
+            float(bin_edges[0]),
+            t_mean - 4.0 * t_std,
+            t_lsl if t_lsl is not None else float(bin_edges[0]),
+        )
+        x_max = max(
+            float(bin_edges[-1]),
+            t_mean + 4.0 * t_std,
+            t_usl if t_usl is not None else float(bin_edges[-1]),
+        )
+        x_grid = np.linspace(x_min, x_max, 180)
         y_grid = stats.norm.pdf(x_grid, loc=t_mean, scale=t_std) * n * bw
 
         obs_lt = float(np.sum(arr < lsl) / n * 1e6) if lsl is not None else None
@@ -267,9 +277,21 @@ def compute_capability_nonnormal(
     obs_tot = (obs_lt + obs_gt) if (obs_lt is not None and obs_gt is not None) else (obs_lt if obs_lt is not None else obs_gt)
 
     counts, bin_edges, bw = compute_pretty_histogram(arr)
-    x_min = min(float(bin_edges[0]), lsl if lsl is not None else float(bin_edges[0]))
-    x_max = max(float(bin_edges[-1]), usl if usl is not None else float(bin_edges[-1]))
-    x_grid = np.linspace(max(1e-9, x_min) if distribution != "normal" and distribution != "logistic" else x_min, x_max, 140)
+    q_low = float(dist.ppf(0.001))
+    q_high = float(dist.ppf(0.999))
+    x_min = min(
+        float(bin_edges[0]),
+        q_low if math.isfinite(q_low) else float(bin_edges[0]),
+        lsl if lsl is not None else float(bin_edges[0]),
+    )
+    x_max = max(
+        float(bin_edges[-1]),
+        q_high if math.isfinite(q_high) else float(bin_edges[-1]),
+        usl if usl is not None else float(bin_edges[-1]),
+    )
+    if distribution not in ("normal", "logistic"):
+        x_min = max(1e-9, x_min)
+    x_grid = np.linspace(x_min, x_max, 180)
     y_grid = dist.pdf(x_grid) * n * bw
 
     return {
