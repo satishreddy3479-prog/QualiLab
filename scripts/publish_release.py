@@ -217,6 +217,11 @@ def main() -> int:
                 r_del = client.delete(f"{api_base}/releases/{rel_id}")
                 r_del.raise_for_status()
 
+        if target_release is None:
+            r_tag = client.get(f"{api_base}/releases/tags/{RELEASE_TAG}")
+            if r_tag.status_code == 200:
+                target_release = r_tag.json()
+
         payload = {
             "tag_name": RELEASE_TAG,
             "target_commitish": commit_sha,
@@ -225,6 +230,17 @@ def main() -> int:
             "draft": False,
             "prerelease": False,
         }
+
+        if target_release is None:
+            print(f"Creating release '{RELEASE_TAG}'...")
+            r_new = client.post(f"{api_base}/releases", json=payload)
+            if r_new.status_code == 422:
+                r_tag = client.get(f"{api_base}/releases/tags/{RELEASE_TAG}")
+                r_tag.raise_for_status()
+                target_release = r_tag.json()
+            else:
+                r_new.raise_for_status()
+                release_obj = r_new.json()
 
         if target_release is not None:
             rel_id = target_release["id"]
@@ -237,11 +253,6 @@ def main() -> int:
             r_up = client.patch(f"{api_base}/releases/{rel_id}", json=payload)
             r_up.raise_for_status()
             release_obj = r_up.json()
-        else:
-            print(f"Creating release '{RELEASE_TAG}'...")
-            r_new = client.post(f"{api_base}/releases", json=payload)
-            r_new.raise_for_status()
-            release_obj = r_new.json()
 
         upload_url = release_obj["upload_url"].split("{")[0]
 
