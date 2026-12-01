@@ -201,7 +201,10 @@ def main() -> int:
     }
     api_base = f"https://api.github.com/repos/{repo}"
 
-    with httpx.Client(headers=headers, timeout=300.0) as client:
+    with httpx.Client(
+        headers=headers,
+        timeout=httpx.Timeout(connect=30.0, read=600.0, write=600.0, pool=30.0),
+    ) as client:
         # 1. Inspect existing releases & enforce single release policy
         r_list = client.get(f"{api_base}/releases")
         r_list.raise_for_status()
@@ -256,19 +259,28 @@ def main() -> int:
 
         upload_url = release_obj["upload_url"].split("{")[0]
 
-        # Upload SixSigmaDesktop.exe
+        # Upload SixSigmaDesktop.exe (streamed in chunks for reliable large uploads)
         print(f"Uploading {EXE_PATH.name} ({exe_bytes:,} bytes)...")
-        with EXE_PATH.open("rb") as f_exe:
-            r_exe = client.post(
-                upload_url,
-                params={"name": "SixSigmaDesktop.exe"},
-                headers={**headers, "Content-Type": "application/octet-stream"},
-                content=f_exe.read(),
-            )
-            r_exe.raise_for_status()
-            asset_exe = r_exe.json()
-            if asset_exe.get("size") != exe_bytes:
-                raise RuntimeError(f"Uploaded size mismatch: {asset_exe.get('size')} vs {exe_bytes}")
+
+        def _stream_file(path: Path):
+            with path.open("rb") as f_stream:
+                while chunk := f_stream.read(1024 * 1024):
+                    yield chunk
+
+        r_exe = client.post(
+            upload_url,
+            params={"name": "SixSigmaDesktop.exe"},
+            headers={
+                **headers,
+                "Content-Type": "application/octet-stream",
+                "Content-Length": str(exe_bytes),
+            },
+            content=_stream_file(EXE_PATH),
+        )
+        r_exe.raise_for_status()
+        asset_exe = r_exe.json()
+        if asset_exe.get("size") != exe_bytes:
+            raise RuntimeError(f"Uploaded size mismatch: {asset_exe.get('size')} vs {exe_bytes}")
 
         # Upload SixSigmaDesktop.exe.sha256
         sha_text = f"{exe_sha256}  SixSigmaDesktop.exe\n".encode("utf-8")
