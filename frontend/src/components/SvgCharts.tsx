@@ -77,6 +77,58 @@ function topSpecMarkLine(value: number, label: string, color: string) {
   };
 }
 
+function formatHistogramAxisTooltip(params: any, binEdges: number[], counts: number[]): string {
+  const arr = Array.isArray(params) ? params : [params];
+  if (arr.length === 0 || counts.length === 0 || binEdges.length < 2) return "";
+
+  const totalN = counts.reduce((acc, v) => acc + v, 0);
+  const barPt = arr.find((p: any) => Array.isArray(p?.value) && p.value.length === 3);
+  let binIdx = -1;
+  if (barPt) {
+    binIdx = typeof barPt.dataIndex === "number" ? barPt.dataIndex : -1;
+  } else {
+    const rawX = Number(arr[0]?.axisValue ?? (Array.isArray(arr[0]?.value) ? arr[0].value[0] : NaN));
+    if (Number.isFinite(rawX)) {
+      for (let i = 0; i < counts.length; i += 1) {
+        const lo = binEdges[i];
+        const hi = binEdges[i + 1];
+        if (rawX >= lo - 1e-12 && (rawX < hi || (i === counts.length - 1 && rawX <= hi + 1e-12))) {
+          binIdx = i;
+          break;
+        }
+      }
+    }
+  }
+
+  const lines: string[] = [];
+  if (binIdx >= 0 && binIdx < counts.length) {
+    const lo = binEdges[binIdx];
+    const hi = binEdges[binIdx + 1];
+    const cnt = counts[binIdx];
+    const width = hi - lo;
+    const mid = 0.5 * (lo + hi);
+    const pct = totalN > 0 ? (cnt / totalN) * 100 : 0;
+    const closeBracket = binIdx === counts.length - 1 ? "]" : ")";
+    lines.push(`<strong>Bin [${fmtNum(lo, 4)}, ${fmtNum(hi, 4)}${closeBracket}</strong>`);
+    lines.push(`Bin Size: <b>${fmtNum(width, 4)}</b> &nbsp;|&nbsp; Midpoint: <b>${fmtNum(mid, 4)}</b>`);
+    lines.push(`Value (Count): <b>${cnt}</b> (${pct.toFixed(1)}% of N=${totalN})`);
+  } else {
+    const rawX = Number(arr[0]?.axisValue ?? (Array.isArray(arr[0]?.value) ? arr[0].value[0] : NaN));
+    if (Number.isFinite(rawX)) {
+      lines.push(`<strong>X: ${fmtNum(rawX, 4)}</strong>`);
+    }
+  }
+
+  for (const pt of arr) {
+    if (Array.isArray(pt?.value) && pt.value.length === 3) continue;
+    const yVal = Array.isArray(pt?.value) ? Number(pt.value[1]) : Number(pt?.value);
+    if (pt?.seriesName && Number.isFinite(yVal)) {
+      lines.push(`${pt.marker ?? ""}${pt.seriesName}: <b>${fmtNum(yVal, 3)}</b>`);
+    }
+  }
+  return lines.join("<br/>");
+}
+
 export const ControlChartSvg: React.FC<{
   title: string;
   subtitle?: string;
@@ -374,6 +426,7 @@ export const CapabilityHistogramMinitabSvg: React.FC<{
         tooltip: {
           trigger: "axis",
           axisPointer: { type: "cross" },
+          formatter: (params: any) => formatHistogramAxisTooltip(params, binEdges, counts),
         },
         legend: {
           show: false,
@@ -413,9 +466,6 @@ export const CapabilityHistogramMinitabSvg: React.FC<{
               };
             },
             data: bars,
-            tooltip: {
-              valueFormatter: (v: any) => String(v),
-            },
             markLine: markLines.length > 0 ? { silent: true, symbol: ["none", "none"], data: markLines } : undefined,
           },
           {
@@ -533,10 +583,15 @@ export const HistogramChartSvg: React.FC<{
         });
       }
 
+      const hasCurve = Boolean(curveX && curveY && curveX.length === curveY.length);
       return {
         title: { text: title, left: 10, top: 6, textStyle: { fontSize: 12.5, fontWeight: 600, color: pal.text } },
         grid: { left: 44, right: 20, top: 38, bottom: 44 },
-        tooltip: { trigger: "axis" },
+        tooltip: {
+          trigger: hasCurve ? "axis" : "item",
+          ...(hasCurve ? { axisPointer: { type: "shadow" as const } } : {}),
+          formatter: (params: any) => formatHistogramAxisTooltip(params, binEdges, counts),
+        },
         xAxis: {
           type: "value",
           min: tickSpec.min,

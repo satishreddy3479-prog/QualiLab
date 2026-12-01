@@ -278,7 +278,7 @@ def test_export_full_capability_plate_hd_png_pdf_docx():
 
 
 def test_histogram_nice_interval_granular_binning():
-    """Verify Minitab granular binning produces step=0.05 (~16-18 bars) and aligned edges on N=100 data."""
+    """Verify Minitab-style midpoint binning produces step=0.05 (~16-18 bars) and midpoint-aligned edges."""
     import numpy as np
     from stat_engine.core.histogram import compute_pretty_histogram
 
@@ -289,5 +289,15 @@ def test_histogram_nice_interval_granular_binning():
     assert abs(step - 0.05) < 1e-9
     assert 15 <= len(counts) <= 20
     assert int(counts.sum()) == 100
-    for edge in edges:
-        assert abs(edge / step - round(edge / step)) < 1e-6
+    midpoints = 0.5 * (edges[:-1] + edges[1:])
+    for mid in midpoints:
+        assert abs(mid / step - round(mid / step)) < 1e-6
+
+    # Minitab midpoint alignment check on [146.5, 148.5] (Mounting Height range):
+    # midpoints sit on 146.6, 146.8, ..., 148.6 with edges [146.5, 146.7, ..., 148.5, 148.7]
+    bounded = np.linspace(146.5, 148.5, 100)
+    b_counts, b_edges, b_step = compute_pretty_histogram(bounded)
+    assert abs(b_step - 0.2) < 1e-9
+    assert len(b_counts) == 11
+    assert abs(b_edges[0] - 146.5) < 1e-9 and abs(b_edges[-1] - 148.7) < 1e-9
+    assert int(b_counts[-1]) == 1  # value 148.5 enters [148.5, 148.7) just like Minitab

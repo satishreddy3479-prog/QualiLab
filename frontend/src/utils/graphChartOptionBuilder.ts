@@ -579,7 +579,34 @@ export function buildGraphChartOption(
       title: { text: title, left: 10, top: 6, textStyle: { fontSize: compact ? 11 : 12.5, fontWeight: 600, color: pal.text } },
       legend: compact ? undefined : { top: 6, right: 12, textStyle: { color: pal.muted, fontSize: 10 } },
       grid: { left: 16, right: 18, top: compact ? 30 : 40, bottom: 36, containLabel: true },
-      tooltip: { trigger: "axis" },
+      tooltip: {
+        trigger: "axis",
+        axisPointer: { type: "shadow" },
+        formatter: (params: any) => {
+          const arr = Array.isArray(params) ? params : [params];
+          if (arr.length === 0) return "";
+          const rawX = Number(arr[0]?.axisValue ?? (Array.isArray(arr[0]?.value) ? arr[0].value[0] : NaN));
+          const lines: string[] = [];
+          if (Number.isFinite(rawX) && rawX >= histStart - 1e-12 && rawX <= histEnd + 1e-12) {
+            const bi = Math.min(binCount - 1, Math.max(0, Math.floor((rawX - histStart) / binW)));
+            const lo = histStart + bi * binW;
+            const hi = lo + binW;
+            const mid = centers[bi] ?? 0.5 * (lo + hi);
+            lines.push(`<strong>Bin [${fmtVal(lo, 4)}, ${fmtVal(hi, 4)}${bi === binCount - 1 ? "]" : ")"}</strong>`);
+            lines.push(`Bin Size: <b>${fmtVal(binW, 4)}</b> &nbsp;|&nbsp; Midpoint: <b>${fmtVal(mid, 4)}</b>`);
+          } else if (Number.isFinite(rawX)) {
+            lines.push(`<strong>X: ${fmtVal(rawX, 4)}</strong>`);
+          }
+          for (const pt of arr) {
+            const val = Array.isArray(pt?.value) ? Number(pt.value[1]) : Number(pt?.value);
+            if (pt?.seriesName && Number.isFinite(val)) {
+              const unit = histScale === "percent" ? "%" : "";
+              lines.push(`${pt.marker ?? ""}${pt.seriesName}: <b>${fmtVal(val, histScale === "frequency" ? 0 : 3)}${unit}</b>`);
+            }
+          }
+          return lines.join("<br/>");
+        },
+      },
       xAxis: {
         type: "value",
         min: xTickSpec.min,

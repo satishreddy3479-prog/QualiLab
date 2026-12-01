@@ -408,10 +408,10 @@ export function computeNiceHistogramSpec(
   );
 
   const curveMin =
-    stdev > 1e-12 ? Math.min(edges[0], mean - 2.3 * stdev) : edges[0];
+    stdev > 1e-12 ? Math.min(edges[0], mean - 4.0 * stdev) : edges[0];
   const curveMax =
     stdev > 1e-12
-      ? Math.max(edges[binCount], mean + 2.3 * stdev)
+      ? Math.max(edges[binCount], mean + 4.0 * stdev)
       : edges[binCount];
 
   return {
