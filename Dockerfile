@@ -15,13 +15,14 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     PIP_NO_CACHE_DIR=1
 
-COPY pyproject.toml ./
+COPY requirements.txt pyproject.toml ./
+RUN pip install --upgrade pip setuptools && pip install -r requirements.txt
+
 COPY stat_engine/ ./stat_engine/
 COPY backend/ ./backend/
 COPY assets/ ./assets/
 COPY --from=frontend-builder /app/frontend/dist ./frontend/dist
-
-RUN pip install --upgrade pip && pip install .
+RUN pip install --no-deps --no-build-isolation .
 
 EXPOSE 8000
 CMD ["sh", "-c", "uvicorn backend.api:app --host 0.0.0.0 --port ${PORT:-8000}"]
