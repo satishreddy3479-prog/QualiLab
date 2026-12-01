@@ -307,3 +307,42 @@ console.log(JSON.stringify({{
     assert parsed["presets"]["standard"]["dpi"] == 150
     assert parsed["presets"]["print"]["dpi"] == 300
     assert parsed["presets"]["poster"]["dpi"] == 600
+
+
+def test_global_collision_guards_in_plate_defaults():
+    """Verify title/subtext clearance, vertical markLine inner clamping & staggering, and Y-axis title centering."""
+    js_script = """
+const opt = {
+  title: { text: "Probability Distribution Plot", subtext: "Shaded P = 0.2119 (21.19%) • x1=360" },
+  grid: { left: 18, right: 20, top: 52, bottom: 38, containLabel: true },
+  xAxis: { type: "value", name: "X" },
+  yAxis: { type: "value", name: "Density" },
+  series: [{
+    name: "Density",
+    type: "line",
+    data: [[200, 0], [400, 0.008]],
+    markLine: {
+      data: [
+        { xAxis: 360, label: { formatter: "360" } },
+        { xAxis: 440, label: { formatter: "440" } },
+      ],
+    },
+  }],
+};
+const plated = ce.applyPublicationPlateDefaults(opt, "#0F172A", "#64748B", false, false);
+console.log(JSON.stringify({
+  top: plated.grid.top,
+  xLoc: plated.xAxis.nameLocation,
+  yLoc: plated.yAxis.nameLocation,
+  yGap: plated.yAxis.nameGap,
+  mlLabels: plated.series[0].markLine.data.map((d) => d.label),
+}));
+"""
+    res = _run_chart_engine_node(js_script)
+    assert res["top"] >= 68
+    assert res["xLoc"] == "middle"
+    assert res["yLoc"] == "middle"
+    assert res["yGap"] >= 48
+    assert res["mlLabels"][0]["position"] == "insideEndTop"
+    assert res["mlLabels"][1]["position"] == "insideEndTop"
+    assert res["mlLabels"][0]["distance"] != res["mlLabels"][1]["distance"]

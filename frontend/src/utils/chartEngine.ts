@@ -487,16 +487,57 @@ export function applyPublicationPlateDefaults(
     };
   }
 
-  // Keep title/subtitle clearance clean at top (no legend crowding top!)
+  // Keep title/subtitle clearance clean at top (no legend or markLine crowding top!)
   const minTop = hasMainTitle
     ? hasSub
       ? compact
-        ? 44
-        : 54
+        ? 54
+        : 68
       : compact
-        ? 28
-        : 38
+        ? 34
+        : 44
     : 16;
+
+  // Prevent vertical markLine labels (cutoffs, LSL/USL, critical lines) from colliding with
+  // centered titles/subtitles or each other across ALL charts globally.
+  if (hasMainTitle && Array.isArray(out.series)) {
+    const vertCount = out.series.reduce(
+      (acc: number, s: any) =>
+        acc +
+        (Array.isArray(s?.markLine?.data)
+          ? s.markLine.data.filter((d: any) => d && typeof d === "object" && !Array.isArray(d) && d.xAxis !== undefined).length
+          : 0),
+      0
+    );
+    if (vertCount > 0) {
+      let vertIdx = 0;
+      const pillBg = isDark ? "rgba(15, 23, 42, 0.88)" : "rgba(255, 255, 255, 0.92)";
+      out.series = out.series.map((s: any) => {
+        if (!Array.isArray(s?.markLine?.data)) return s;
+        const nextData = s.markLine.data.map((d: any) => {
+          if (!d || typeof d !== "object" || Array.isArray(d) || d.xAxis === undefined) return d;
+          const lbl = d.label ?? {};
+          const rawPos = lbl.position;
+          const sticksAboveFrame = !rawPos || rawPos === "end" || rawPos === "start";
+          const staggeredDist = lbl.distance ?? (vertCount > 1 && vertIdx % 2 === 1 ? 24 : 6);
+          vertIdx += 1;
+          return {
+            ...d,
+            label: {
+              ...lbl,
+              ...(sticksAboveFrame ? { position: "insideEndTop" } : {}),
+              distance: staggeredDist,
+              backgroundColor: lbl.backgroundColor ?? pillBg,
+              borderRadius: lbl.borderRadius ?? 3,
+              padding: lbl.padding ?? [2, 5],
+              fontSize: lbl.fontSize ?? (compact ? 9.5 : 10.5),
+            },
+          };
+        });
+        return { ...s, markLine: { ...s.markLine, data: nextData } };
+      });
+    }
+  }
 
   // When a pie chart sits in a compact facet card, guarantee radial margin from title & bottom legend
   if (isPieChart && Array.isArray(out.series)) {
@@ -519,10 +560,21 @@ export function applyPublicationPlateDefaults(
     });
   }
 
+  const firstYAxis = Array.isArray(out.yAxis) ? out.yAxis[0] : out.yAxis;
+  const hasVisibleYName = Boolean(firstYAxis && firstYAxis.show !== false && firstYAxis.name);
+
   const enhanceGrid = (g: any, isSingle: boolean) => {
     const rawTop = g?.top;
     const numericTop = typeof rawTop === "number" ? rawTop : Number.isFinite(Number(rawTop)) ? Number(rawTop) : 0;
     const resolvedTop = typeof rawTop === "string" && rawTop.includes("%") ? rawTop : Math.max(numericTop, minTop);
+    const rawLeft = g?.left;
+    const numericLeft = typeof rawLeft === "number" ? rawLeft : Number.isFinite(Number(rawLeft)) ? Number(rawLeft) : 0;
+    const resolvedLeft =
+      typeof rawLeft === "string" && rawLeft.includes("%")
+        ? rawLeft
+        : g?.containLabel
+          ? g?.left
+          : Math.max(numericLeft, hasVisibleYName ? (compact ? 50 : 58) : numericLeft || 22);
     const rawBottom = g?.bottom;
     const baseBottom =
       typeof rawBottom === "number"
@@ -540,7 +592,7 @@ export function applyPublicationPlateDefaults(
       borderColor: frameBorder,
       borderWidth: 1,
       ...(g ?? {}),
-      ...(isSingle ? { top: resolvedTop, bottom: resolvedBottom } : {}),
+      ...(isSingle ? { top: resolvedTop, left: resolvedLeft, bottom: resolvedBottom } : {}),
     };
   };
 
@@ -550,7 +602,7 @@ export function applyPublicationPlateDefaults(
     out.grid = enhanceGrid(out.grid, true);
   }
 
-  const enhanceAxis = (ax: any) => {
+  const enhanceAxis = (ax: any, isY: boolean) => {
     if (!ax || ax.show === false) return ax;
     const prevFontSize = Number(ax.axisLabel?.fontSize ?? 12);
     let uniformFormatter = ax.axisLabel?.formatter;
@@ -572,8 +624,25 @@ export function applyPublicationPlateDefaults(
         uniformFormatter = (v: number) => formatUniformTick(v, roughStep.decimals);
       }
     }
+    const centerNameCfg =
+      ax.name && !ax.nameLocation
+        ? isY
+          ? {
+              nameLocation: "middle" as const,
+              nameGap: ax.nameGap ?? (compact ? 38 : 48),
+              nameTextStyle: { color: mutedColor, fontSize: compact ? 10 : 11, ...(ax.nameTextStyle ?? {}) },
+            }
+          : ax.type === "value"
+            ? {
+                nameLocation: "middle" as const,
+                nameGap: ax.nameGap ?? 24,
+                nameTextStyle: { color: mutedColor, fontSize: compact ? 10 : 11, ...(ax.nameTextStyle ?? {}) },
+              }
+            : {}
+        : {};
     return {
       ...ax,
+      ...centerNameCfg,
       ...(resolvedInterval !== undefined ? { interval: resolvedInterval } : {}),
       axisLabel: {
         ...(ax.axisLabel ?? {}),
@@ -599,10 +668,10 @@ export function applyPublicationPlateDefaults(
   };
 
   if (out.xAxis) {
-    out.xAxis = Array.isArray(out.xAxis) ? out.xAxis.map(enhanceAxis) : enhanceAxis(out.xAxis);
+    out.xAxis = Array.isArray(out.xAxis) ? out.xAxis.map((a: any) => enhanceAxis(a, false)) : enhanceAxis(out.xAxis, false);
   }
   if (out.yAxis) {
-    out.yAxis = Array.isArray(out.yAxis) ? out.yAxis.map(enhanceAxis) : enhanceAxis(out.yAxis);
+    out.yAxis = Array.isArray(out.yAxis) ? out.yAxis.map((a: any) => enhanceAxis(a, true)) : enhanceAxis(out.yAxis, true);
   }
 
   return out;

@@ -983,8 +983,8 @@ export function buildGraphChartOption(
 
     if (pd.is_discrete) {
       return {
-        title: { text: title, subtext: subText, left: 10, top: 4, textStyle: { fontSize: 12.5, fontWeight: 600, color: pal.text }, subtextStyle: { color: pal.accent, fontWeight: 600, fontSize: 11 } },
-        grid: { left: 18, right: 20, top: 52, bottom: 36, containLabel: true },
+        title: { text: title, subtext: subText, left: "center", top: 6, textStyle: { fontSize: 12.5, fontWeight: 600, color: pal.text }, subtextStyle: { color: pal.accent, fontWeight: 600, fontSize: 11 } },
+        grid: { left: 18, right: 20, top: 68, bottom: 36, containLabel: true },
         tooltip: {
           trigger: "axis",
           formatter: (par: any) => {
@@ -1005,7 +1005,7 @@ export function buildGraphChartOption(
           },
         },
         xAxis: { type: "category", data: pd.xs.map(String), axisLabel: { color: pal.muted, fontSize: 10 } },
-        yAxis: { type: "value", min: 0, name: "Probability", splitLine: { lineStyle: { color: pal.grid } }, axisLabel: { color: pal.muted, fontSize: 10 } },
+        yAxis: { type: "value", min: 0, name: "Probability", nameLocation: "middle", nameGap: 48, splitLine: { lineStyle: { color: pal.grid } }, axisLabel: { color: pal.muted, fontSize: 10 } },
         series: [
           {
             name: "PMF",
@@ -1020,12 +1020,29 @@ export function buildGraphChartOption(
     }
 
     const markLines: any[] = [];
-    if (pd.c_low != null) markLines.push({ xAxis: pd.c_low, lineStyle: { color: pal.danger, type: "dashed", width: 1.6 }, label: { formatter: fmtVal(pd.c_low, 3) } });
-    if (pd.c_high != null) markLines.push({ xAxis: pd.c_high, lineStyle: { color: pal.danger, type: "dashed", width: 1.6 }, label: { formatter: fmtVal(pd.c_high, 3) } });
+    const buildCutoffPill = (val: number, dist: number) => ({
+      xAxis: val,
+      lineStyle: { color: pal.danger, type: "dashed", width: 1.6 },
+      label: {
+        show: true,
+        formatter: fmtVal(val, 3),
+        position: "insideEndTop" as const,
+        distance: dist,
+        backgroundColor: pal.danger,
+        color: "#ffffff",
+        padding: [2, 6],
+        borderRadius: 3,
+        fontSize: 10,
+        fontWeight: 600,
+      },
+    });
+    if (pd.c_low != null) markLines.push(buildCutoffPill(pd.c_low, 6));
+    if (pd.c_high != null) markLines.push(buildCutoffPill(pd.c_high, pd.c_low != null ? 26 : 6));
+    const maxPdfY = Math.max(...pd.ys.filter((v) => typeof v === "number" && Number.isFinite(v)), 1e-6);
 
     return {
-      title: { text: title, subtext: subText, left: 10, top: 4, textStyle: { fontSize: 12.5, fontWeight: 600, color: pal.text }, subtextStyle: { color: pal.accent, fontWeight: 600, fontSize: 11 } },
-      grid: { left: 18, right: 20, top: 52, bottom: 38, containLabel: true },
+      title: { text: title, subtext: subText, left: "center", top: 6, textStyle: { fontSize: 12.5, fontWeight: 600, color: pal.text }, subtextStyle: { color: pal.accent, fontWeight: 600, fontSize: 11 } },
+      grid: { left: 18, right: 20, top: 68, bottom: 38, containLabel: true },
       tooltip: {
         trigger: "axis",
         formatter: (par: any) => {
@@ -1038,8 +1055,17 @@ export function buildGraphChartOption(
           });
         },
       },
-      xAxis: { type: "value", scale: true, name: "X", nameLocation: "middle", nameGap: 22, splitLine: { lineStyle: { color: pal.grid } }, axisLabel: { color: pal.muted, fontSize: 10 } },
-      yAxis: { type: "value", min: 0, name: "Density", splitLine: { lineStyle: { color: pal.grid } }, axisLabel: { color: pal.muted, fontSize: 10 } },
+      xAxis: { type: "value", scale: true, name: "X", nameLocation: "middle", nameGap: 24, splitLine: { lineStyle: { color: pal.grid } }, axisLabel: { color: pal.muted, fontSize: 10 } },
+      yAxis: {
+        type: "value",
+        min: 0,
+        max: Number((maxPdfY * 1.2).toPrecision(4)),
+        name: "Density",
+        nameLocation: "middle",
+        nameGap: 50,
+        splitLine: { lineStyle: { color: pal.grid } },
+        axisLabel: { color: pal.muted, fontSize: 10 },
+      },
       series: [
         {
           name: "Shaded Probability",

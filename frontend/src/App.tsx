@@ -1,6 +1,5 @@
 import React, { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
-  Activity,
   ArrowRight,
   BarChart2,
   BookOpen,
@@ -10,7 +9,6 @@ import {
   FileSpreadsheet,
   FileText,
   FlaskConical,
-  FolderOpen,
   Lock,
   Maximize2,
   Minimize2,
@@ -19,13 +17,11 @@ import {
   Palette,
   PanelLeft,
   Pin,
-  Save,
   Search,
   ShieldCheck,
   Sparkles,
   Sun,
   Target,
-  TrendingUp,
   Unlock,
 } from "lucide-react";
 import { useValidationStatus } from "./utils/chartVerification";
@@ -313,6 +309,9 @@ export const App: React.FC = () => {
   });
   const [isDirty, setIsDirty] = useState<boolean>(false);
   const [showNavigator, setShowNavigator] = useState<boolean>(true);
+  const closeNavigatorForPresentation = useCallback(() => {
+    setShowNavigator((prev) => (prev ? false : prev));
+  }, []);
   const [navWidth, setNavWidth] = useState<number>(240);
   const [outputPct, setOutputPct] = useState<number>(56);
   const [popoutTools, setPopoutTools] = useState<boolean>(() => {
@@ -1669,6 +1668,16 @@ export const App: React.FC = () => {
 
         <div className="menu-bar-right">
           <button
+            type="button"
+            className={`tool-btn compact chrome-pill-btn ${showNavigator ? "active-subtle" : ""}`}
+            onClick={() => setShowNavigator((s) => !s)}
+            title={showNavigator ? "Hide Project Navigator" : "Show Project Navigator"}
+          >
+            <PanelLeft size={12} />
+            <span>Navigator</span>
+          </button>
+
+          <button
             className="tool-btn cmdk-trigger"
             onClick={() => setShowCommandPalette(true)}
             title="Quick Search Any Tool (Ctrl+K)"
@@ -1787,70 +1796,6 @@ export const App: React.FC = () => {
             <span>{engineReady ? (validationStatus.verified ? "VALIDATED" : "ENGINE") : "BOOTING"}</span>
           </button>
         </div>
-      </div>
-
-      {/* Row 2: Contextual Quick-Action Ribbon (8 Core Actions) */}
-      <div className="toolbar no-print">
-        <button
-          className="ribbon-btn"
-          onClick={() => {
-            if (guardStudyLock("import external data")) return;
-            fileInputRef.current?.click();
-          }}
-          title={studyLock.locked ? "Study is locked (Read-Only)" : "Import Excel / CSV worksheet"}
-        >
-          <span className="ribbon-icon-badge badge-emerald"><FileSpreadsheet size={13} /></span>
-          <span>Import Excel</span>
-        </button>
-        <button className="ribbon-btn" onClick={handleSaveProject} title="Save portable .qlab project">
-          <span className="ribbon-icon-badge badge-indigo"><Save size={13} /></span>
-          <span>Save .qlab</span>
-        </button>
-        <div className="tool-sep" />
-        <button className="ribbon-btn" onClick={() => openGraph("scatter")} title="Launch Interactive Graph Builder">
-          <span className="ribbon-icon-badge badge-sky"><BarChart2 size={13} /></span>
-          <span>Graph Builder</span>
-        </button>
-        <button className="ribbon-btn" onClick={() => openTool("capability-sixpack")} title="Process Capability Sixpack & Cpk">
-          <span className="ribbon-icon-badge badge-emerald"><ShieldCheck size={13} /></span>
-          <span>Capability</span>
-        </button>
-        <button className="ribbon-btn" onClick={() => openTool("imr-chart")} title="Individuals & Moving Range SPC Chart">
-          <span className="ribbon-icon-badge badge-sky"><Activity size={13} /></span>
-          <span>I-MR Chart</span>
-        </button>
-        <button className="ribbon-btn" onClick={() => openTool("gage-rr")} title="Gage R&R Crossed ANOVA Study">
-          <span className="ribbon-icon-badge badge-teal"><Target size={13} /></span>
-          <span>Gage R&amp;R</span>
-        </button>
-        <button className="ribbon-btn" onClick={() => openTool("regression")} title="Fit Regression Model & VIF">
-          <span className="ribbon-icon-badge badge-violet"><TrendingUp size={13} /></span>
-          <span>Regression</span>
-        </button>
-        <button className="ribbon-btn" onClick={() => openExportStudio()} title="Open Executive Report Studio">
-          <span className="ribbon-icon-badge badge-amber"><FileText size={13} /></span>
-          <span>Report Studio</span>
-        </button>
-
-        <div style={{ flex: 1 }} />
-
-        <button
-          className={`tool-btn compact ${popoutTools ? "active-subtle" : ""}`}
-          onClick={() => setPopoutTools((v) => !v)}
-          title={
-            popoutTools
-              ? "Separate Six Sigma Windows ON — tools open in dedicated Windows windows (click to dock inline)"
-              : "Docked Mode — tools float over worksheet without closing on outside click (click to open in separate windows)"
-          }
-        >
-          <ExternalLink size={12} /> {popoutTools ? "Pop-Out Windows: ON" : "Pop-Out Windows: OFF"}
-        </button>
-        <button className="tool-btn compact" onClick={() => projectInputRef.current?.click()} title="Open saved .qlab project">
-          <FolderOpen size={12} /> Open .qlab
-        </button>
-        <button className={`tool-btn compact ${showNavigator ? "active-subtle" : ""}`} onClick={() => setShowNavigator((s) => !s)}>
-          <PanelLeft size={12} /> Navigator
-        </button>
       </div>
 
       {/* 3-Pane Workspace */}
@@ -1992,7 +1937,11 @@ export const App: React.FC = () => {
         )}
 
         <div className="right-stack" ref={rightStackRef}>
-          <div className="output-pane" style={{ flex: `0 0 ${outputPct}%` }}>
+          <div
+            className="output-pane"
+            style={{ flex: `0 0 ${outputPct}%` }}
+            onMouseDown={closeNavigatorForPresentation}
+          >
             <div className="pane-header no-print">
               <span>
                 Output — {activeWs.name} ({activeOutputs.length}
@@ -2153,7 +2102,11 @@ export const App: React.FC = () => {
             <div className="splitter-grip-h" />
           </div>
 
-          <div className="bottom-ws-wrap no-print" style={{ flex: 1, minHeight: 0, display: "flex", overflow: "hidden" }}>
+          <div
+            className="bottom-ws-wrap no-print"
+            style={{ flex: 1, minHeight: 0, display: "flex", overflow: "hidden" }}
+            onMouseDown={closeNavigatorForPresentation}
+          >
             <WorksheetGrid
               worksheets={worksheets}
               activeWorksheetId={activeWs.id}
