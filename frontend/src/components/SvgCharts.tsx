@@ -2,13 +2,16 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import type { EChartsOption } from "echarts";
 import { EChartBox, ChartThemePalette } from "./EChartBox";
 import {
+  buildNormalProbPercentAxisConfig,
   computeHorizontalBarHeight,
   computeRightMarginForPills,
   computeSmartCategoryAxis,
+  computeSnappedUniformAxis,
   computeTightBounds,
   computeUniformAxisTicks,
   formatUniformTick,
   lttbDownsampleXY,
+  normCdfChart,
 } from "../utils/chartEngine";
 import { SummaryStatRow, SummaryStatsSpec } from "../utils/hdExport";
 import { computeBasicStats, computePearsonStats, fmtStat } from "../utils/chartStatsHelper";
@@ -600,8 +603,17 @@ export const HistogramChartSvg: React.FC<{
 };
 
 /* ============================================================================
- * 4. NORMAL PROBABILITY PLOT WITH 95% TRANSLUCENT CI BAND
+ * 4. NORMAL PROBABILITY PLOT WITH 95% CI BANDS, PERCENT SCALE & WORM VIEW
  * ==========================================================================*/
+
+export interface DetrendedWormSpec {
+  z_expected: number[];
+  z_observed?: number[];
+  delta_z: number[];
+  delta_x?: number[];
+  band_low_delta_z: number[];
+  band_high_delta_z: number[];
+}
 
 export const NormalProbPlotSvg: React.FC<{
   title: string;
@@ -611,23 +623,210 @@ export const NormalProbPlotSvg: React.FC<{
   pointsZ: number[];
   fitX: number[];
   fitZ: number[];
+  bandZ?: number[];
   bandLowX?: number[];
   bandHighX?: number[];
+  detrended?: DetrendedWormSpec;
+  outsideCiIndices?: number[];
+  viewMode?: "percent" | "worm" | "zscore";
   adText?: string;
   compact?: boolean;
   width?: number;
   height?: number;
-}> = ({ title, subtitle, summaryStats, pointsX, pointsZ, fitX, fitZ, bandLowX, bandHighX, adText, compact, height = 360 }) => {
+}> = ({
+  title,
+  subtitle,
+  summaryStats,
+  pointsX,
+  pointsZ,
+  fitX,
+  fitZ,
+  bandZ,
+  bandLowX,
+  bandHighX,
+  detrended,
+  outsideCiIndices,
+  viewMode = "percent",
+  adText,
+  compact,
+  height = 370,
+}) => {
+  const isCompact = compact ?? height < 260;
+
   const buildOption = useCallback(
     (pal: ChartThemePalette): EChartsOption => {
-      const pts = pointsX.map((x, i) => [x, pointsZ[i]]);
-      const fitPts = fitX.map((x, i) => [x, fitZ[i]]);
-      const series: any[] = [];
+      // Detrended Worm Plot view (flattens diagonal to highlight minor localized departures)
+      if (viewMode === "worm" && detrended && detrended.z_expected.length === detrended.delta_z.length) {
+        const dz = detrended.delta_z;
+        const zx = detrended.z_expected;
+        const loDz = detrended.band_low_delta_z;
+        const hiDz = detrended.band_high_delta_z;
+        const outSet = new Set(outsideCiIndices ?? []);
 
-      if (bandLowX && bandHighX && bandLowX.length === fitZ.length && bandHighX.length === fitZ.length) {
+        const series: any[] = [];
+        if (loDz && hiDz && loDz.length === zx.length && hiDz.length === zx.length) {
+          const polygonPts = [
+            ...zx.map((z, i) => [z, loDz[i]]),
+            ...zx.slice().reverse().map((z, i) => [z, hiDz[zx.length - 1 - i]]),
+          ];
+          series.push({
+            name: "95% CI Funnel",
+            type: "custom",
+            silent: true,
+            encode: { x: -1, y: -1 },
+            renderItem: (_params: any, api: any) => {
+              if (_params.dataIndex !== 0) return null;
+              const coords = polygonPts.map((pt) => api.coord(pt));
+              return {
+                type: "polygon",
+                shape: { points: coords },
+                style: { fill: "rgba(37, 99, 235, 0.08)", stroke: "none" },
+              };
+            },
+            data: [0],
+          });
+          series.push(
+            {
+              name: "95% Lower Funnel",
+              type: "line",
+              symbol: "none",
+              smooth: 0.18,
+              data: zx.map((z, i) => [z, loDz[i]]),
+              lineStyle: { color: pal.danger, type: "dashed", width: 1.2, opacity: 0.75 },
+            },
+            {
+              name: "95% Upper Funnel",
+              type: "line",
+              symbol: "none",
+              smooth: 0.18,
+              data: zx.map((z, i) => [z, hiDz[i]]),
+              lineStyle: { color: pal.danger, type: "dashed", width: 1.2, opacity: 0.75 },
+            }
+          );
+        }
+
+        const inPts: number[][] = [];
+        const outPts: number[][] = [];
+        zx.forEach((z, i) => {
+          const row = [z, dz[i], pointsX[i] ?? z];
+          if (outSet.has(i) || (loDz && hiDz && (dz[i] < loDz[i] || dz[i] > hiDz[i]))) {
+            outPts.push(row);
+          } else {
+            inPts.push(row);
+          }
+        });
+
+        series.push({
+          name: "Expected Normal (ΔZ=0)",
+          type: "line",
+          symbol: "none",
+          data: [
+            [Math.min(-3.0, ...(zx.length ? zx : [-3])), 0],
+            [Math.max(3.0, ...(zx.length ? zx : [3])), 0],
+          ],
+          lineStyle: { color: pal.text, width: 1.5, type: "solid", opacity: 0.65 },
+        });
+        series.push({
+          name: "Inside 95% CI",
+          type: "scatter",
+          symbolSize: isCompact ? 4.5 : 6,
+          data: inPts,
+          itemStyle: { color: pal.accent, opacity: 0.88 },
+        });
+        if (outPts.length > 0) {
+          series.push({
+            name: "Outside 95% CI",
+            type: "scatter",
+            symbolSize: isCompact ? 6.5 : 8,
+            data: outPts,
+            itemStyle: { color: pal.danger, borderColor: "#FFFFFF", borderWidth: 1.2 },
+          });
+        }
+
+        const yAll = [...dz, ...(loDz ?? []), ...(hiDz ?? []), 0];
+        const xSpec = computeSnappedUniformAxis(zx, 0.04, 6);
+        const ySpec = computeSnappedUniformAxis(yAll, 0.08, 5);
+        return {
+          title: {
+            text: `${title} — Detrended Worm Plot`,
+            subtext: adText ? `${adText}  •  Flattened 10× minor-departure view` : undefined,
+            left: "center",
+            top: 4,
+            textStyle: { fontSize: 12.5, fontWeight: 600, color: pal.text },
+            subtextStyle: { fontSize: 10.5, color: pal.muted },
+          },
+          legend: {
+            bottom: 4,
+            left: "center",
+            data: ["Inside 95% CI", ...(outPts.length > 0 ? ["Outside 95% CI"] : []), "95% Lower Funnel", "Expected Normal (ΔZ=0)"],
+          },
+          grid: { left: 56, right: 20, top: adText ? 54 : 38, bottom: 58 },
+          tooltip: {
+            trigger: "item",
+            formatter: (par: any) => {
+              if (!Array.isArray(par.value)) return "";
+              const pct = (normCdfChart(par.value[0]) * 100).toFixed(2);
+              return `Expected Z: <b>${fmtNum(par.value[0], 3)}</b> (${pct}%)<br/>Deviation ΔZ: <b>${fmtNum(par.value[1], 4)}</b><br/>Value: <b>${fmtNum(par.value[2], 4)}</b>`;
+            },
+          },
+          xAxis: {
+            type: "value",
+            ...xSpec,
+            name: "Expected Normal Score (Z)",
+            nameLocation: "middle",
+            nameGap: 24,
+            splitLine: { lineStyle: { color: pal.grid } },
+            axisLabel: { color: pal.muted, fontSize: 10.5, showMinLabel: true, showMaxLabel: true },
+          },
+          yAxis: {
+            type: "value",
+            ...ySpec,
+            name: "Deviation (ΔZ)",
+            nameLocation: "middle",
+            nameGap: 40,
+            splitLine: { lineStyle: { color: pal.grid } },
+            axisLabel: { color: pal.muted, fontSize: 10.5, showMinLabel: true, showMaxLabel: true },
+          },
+          series,
+        };
+      }
+
+      // Standard Minitab-grade Percent Probability Plot (or optional Z-score mode)
+      const resolvedBandZ =
+        bandZ && bandLowX && bandZ.length === bandLowX.length
+          ? bandZ
+          : bandLowX && pointsZ.length === bandLowX.length
+            ? pointsZ
+            : fitZ;
+      const hasValidBands = Boolean(
+        bandLowX &&
+          bandHighX &&
+          bandLowX.length > 1 &&
+          bandHighX.length === bandLowX.length &&
+          resolvedBandZ.length === bandLowX.length
+      );
+      const outSet = new Set(outsideCiIndices ?? []);
+
+      const inPts: number[][] = [];
+      const outPts: number[][] = [];
+      for (let i = 0; i < pointsX.length; i += 1) {
+        const x = pointsX[i];
+        const z = pointsZ[i];
+        const isOut =
+          outSet.has(i) ||
+          (hasValidBands && bandLowX![i] !== undefined && bandHighX![i] !== undefined && (x < bandLowX![i] || x > bandHighX![i]));
+        if (isOut) {
+          outPts.push([x, z]);
+        } else {
+          inPts.push([x, z]);
+        }
+      }
+
+      const series: any[] = [];
+      if (hasValidBands) {
         const polygonPts = [
-          ...bandLowX.map((x, i) => [x, fitZ[i]]),
-          ...bandHighX.slice().reverse().map((x, i) => [x, fitZ[fitZ.length - 1 - i]]),
+          ...bandLowX!.map((x, i) => [x, resolvedBandZ[i]]),
+          ...bandHighX!.slice().reverse().map((x, i) => [x, resolvedBandZ[resolvedBandZ.length - 1 - i]]),
         ];
         series.push({
           name: "95% CI Band",
@@ -640,70 +839,136 @@ export const NormalProbPlotSvg: React.FC<{
             return {
               type: "polygon",
               shape: { points: coords },
-              style: { fill: "rgba(37, 99, 235, 0.10)", stroke: "rgba(37, 99, 235, 0.28)", lineWidth: 1 },
+              style: { fill: "rgba(37, 99, 235, 0.08)", stroke: "none" },
             };
           },
           data: [0],
         });
+        series.push(
+          {
+            name: "95% Lower CI",
+            type: "line",
+            symbol: "none",
+            smooth: 0.15,
+            data: bandLowX!.map((x, i) => [x, resolvedBandZ[i]]),
+            lineStyle: { color: pal.danger, type: "solid", width: 1.15, opacity: 0.72 },
+          },
+          {
+            name: "95% Upper CI",
+            type: "line",
+            symbol: "none",
+            smooth: 0.15,
+            data: bandHighX!.map((x, i) => [x, resolvedBandZ[i]]),
+            lineStyle: { color: pal.danger, type: "solid", width: 1.15, opacity: 0.72 },
+          }
+        );
       }
 
+      const allZ = [...pointsZ, ...fitZ, ...(hasValidBands ? resolvedBandZ : [])];
+      const usePercentAxis = viewMode !== "zscore";
+      const percentCfg = usePercentAxis
+        ? buildNormalProbPercentAxisConfig(allZ, pal.grid, pal.muted, isCompact, "Percent")
+        : null;
+
+      const fitPts = fitX.map((x, i) => [x, fitZ[i]]);
       series.push(
         {
-          name: "Normal Line",
+          name: "Normal Reference",
           type: "line",
           symbol: "none",
           data: fitPts,
-          lineStyle: { color: pal.danger, width: 1.8 },
+          lineStyle: { color: pal.danger, width: 1.9 },
+          ...(percentCfg
+            ? {
+                markLine: {
+                  symbol: ["none", "none"],
+                  silent: true,
+                  animation: false,
+                  data: percentCfg.markLineData,
+                },
+              }
+            : {}),
         },
         {
           name: "Observations",
           type: "scatter",
-          symbolSize: 6.5,
-          data: pts,
+          symbolSize: isCompact ? 4.5 : 6.2,
+          data: inPts,
           itemStyle: { color: pal.accent, opacity: 0.9 },
         }
       );
+
+      if (outPts.length > 0) {
+        series.push({
+          name: "Outside 95% CI",
+          type: "scatter",
+          symbolSize: isCompact ? 6.5 : 7.8,
+          data: outPts,
+          itemStyle: { color: pal.amber, borderColor: pal.danger, borderWidth: 1.2 },
+        });
+      }
+
+      const allX = [...pointsX, ...fitX, ...(bandLowX ?? []), ...(bandHighX ?? [])];
+      const xAxisSpec = computeSnappedUniformAxis(allX, 0.04, 6);
+      const yZSpec = computeSnappedUniformAxis(allZ, 0.06, 6);
 
       return {
         title: {
           text: title,
           subtext: adText ?? undefined,
-          left: 10,
+          left: "center",
           top: 4,
           textStyle: { fontSize: 12.5, fontWeight: 600, color: pal.text },
           subtextStyle: { fontSize: 10.5, color: pal.muted },
         },
-        grid: { left: 48, right: 20, top: adText ? 46 : 36, bottom: 32 },
+        legend: isCompact
+          ? { show: false }
+          : {
+              bottom: 4,
+              left: "center",
+              data: [
+                "Observations",
+                ...(outPts.length > 0 ? ["Outside 95% CI"] : []),
+                "Normal Reference",
+                ...(hasValidBands ? ["95% Lower CI", "95% Upper CI"] : []),
+              ],
+            },
+        grid: {
+          left: isCompact ? 46 : 58,
+          right: 20,
+          top: adText ? (isCompact ? 42 : 54) : 36,
+          bottom: isCompact ? 28 : 56,
+        },
         tooltip: {
           trigger: "item",
           formatter: (par: any) => {
             if (!Array.isArray(par.value)) return "";
-            return `Value: <b>${fmtNum(par.value[0], 4)}</b><br/>Normal Z: <b>${fmtNum(par.value[1], 3)}</b>`;
+            const pct = (normCdfChart(par.value[1]) * 100).toFixed(2);
+            return `Value: <b>${fmtNum(par.value[0], 4)}</b><br/>Percent: <b>${pct}%</b><br/>Normal Z: <b>${fmtNum(par.value[1], 3)}</b>`;
           },
         },
         xAxis: {
           type: "value",
-          scale: true,
-          ...computeTightBounds([...pointsX, ...fitX, ...(bandLowX ?? []), ...(bandHighX ?? [])], 0.08),
+          ...xAxisSpec,
           splitLine: { lineStyle: { color: pal.grid } },
-          axisLabel: { color: pal.muted, fontSize: 11 },
+          axisLabel: { color: pal.muted, fontSize: isCompact ? 9.5 : 11, showMinLabel: true, showMaxLabel: true },
         },
-        yAxis: {
-          type: "value",
-          scale: true,
-          ...computeTightBounds([...pointsZ, ...fitZ], 0.08),
-          name: "Z-Score",
-          nameTextStyle: { color: pal.muted, fontSize: 11 },
-          splitLine: { lineStyle: { color: pal.grid } },
-          axisLabel: { color: pal.muted, fontSize: 11 },
-        },
+        yAxis: percentCfg
+          ? percentCfg.yAxisConfig
+          : {
+              type: "value",
+              ...yZSpec,
+              name: "Normal Z",
+              nameTextStyle: { color: pal.muted, fontSize: 11 },
+              splitLine: { lineStyle: { color: pal.grid } },
+              axisLabel: { color: pal.muted, fontSize: 11, showMinLabel: true, showMaxLabel: true },
+            },
         series,
       };
     },
-    [title, pointsX, pointsZ, fitX, fitZ, bandLowX, bandHighX, adText]
+    [title, pointsX, pointsZ, fitX, fitZ, bandZ, bandLowX, bandHighX, detrended, outsideCiIndices, viewMode, adText, isCompact]
   );
 
-  const isCompact = compact ?? height < 260;
   const probAutoSummary = useMemo<SummaryStatsSpec | undefined>(() => {
     if (summaryStats) return summaryStats;
     if (isCompact) return undefined;

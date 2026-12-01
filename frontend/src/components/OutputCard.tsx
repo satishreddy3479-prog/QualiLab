@@ -78,6 +78,7 @@ export const OutputCard: React.FC<{
   const [showNotes, setShowNotes] = useState<boolean>(Boolean(item.notes));
   const [collapsed, setCollapsed] = useState<boolean>(false);
   const [chartSize, setChartSize] = useState<"sm" | "md" | "lg">("md");
+  const [probViewMode, setProbViewMode] = useState<"percent" | "worm" | "zscore">("percent");
   const [showPngMenu, setShowPngMenu] = useState<boolean>(false);
   const insight = useMemo(() => computeInsightBanner(item), [item]);
   const kpiTiles = useMemo(() => computeKpiTiles(item), [item]);
@@ -346,42 +347,179 @@ export const OutputCard: React.FC<{
       }
 
       case "probability-plot": {
+        const nt = p.normality_test;
         const testLabel =
-          p.normality_test === "rj"
-            ? "Ryan-Joiner"
-            : p.normality_test === "ks"
-              ? "Kolmogorov-Smirnov"
-              : "Anderson-Darling";
+          nt === "sw" && p.shapiro_wilk
+            ? "Shapiro-Wilk"
+            : nt === "rj"
+              ? "Ryan-Joiner"
+              : nt === "lilliefors" && p.lilliefors
+                ? "Lilliefors (Corrected KS)"
+                : nt === "dagostino" && p.dagostino_pearson
+                  ? "D'Agostino-Pearson K²"
+                  : nt === "ks"
+                    ? "Kolmogorov-Smirnov"
+                    : "Anderson-Darling";
         const statVal =
-          p.normality_test === "rj" && p.ryan_joiner
-            ? p.ryan_joiner.r
-            : p.normality_test === "ks" && p.kolmogorov_smirnov
-              ? p.kolmogorov_smirnov.ks
-              : p.anderson_darling?.a2_adjusted;
+          nt === "sw" && p.shapiro_wilk
+            ? p.shapiro_wilk.w
+            : nt === "rj" && p.ryan_joiner
+              ? p.ryan_joiner.r
+              : nt === "lilliefors" && p.lilliefors
+                ? p.lilliefors.ks
+                : nt === "dagostino" && p.dagostino_pearson
+                  ? p.dagostino_pearson.k2
+                  : nt === "ks" && p.kolmogorov_smirnov
+                    ? p.kolmogorov_smirnov.ks
+                    : p.anderson_darling?.a2_adjusted;
         const testTag =
-          p.normality_test === "rj" && p.ryan_joiner
-            ? `RJ=${fmt(p.ryan_joiner.r, 4)}, P=${fmt(p.ryan_joiner.p_value, 3)}`
-            : p.normality_test === "ks" && p.kolmogorov_smirnov
-              ? `KS=${fmt(p.kolmogorov_smirnov.ks, 4)}, P=${fmt(p.kolmogorov_smirnov.p_value, 3)}`
-              : `AD=${fmt(p.anderson_darling.a2_adjusted, 3)}, P=${fmt(p.anderson_darling.p_value, 3)}`;
+          nt === "sw" && p.shapiro_wilk
+            ? `W=${fmt(p.shapiro_wilk.w, 4)}, P=${fmt(p.shapiro_wilk.p_value, 3)}`
+            : nt === "rj" && p.ryan_joiner
+              ? `RJ=${fmt(p.ryan_joiner.r, 4)}, P=${fmt(p.ryan_joiner.p_value, 3)}`
+              : nt === "lilliefors" && p.lilliefors
+                ? `Lilliefors D=${fmt(p.lilliefors.ks, 4)}, P=${fmt(p.lilliefors.p_value, 3)}`
+                : nt === "dagostino" && p.dagostino_pearson
+                  ? `K²=${fmt(p.dagostino_pearson.k2, 3)}, P=${fmt(p.dagostino_pearson.p_value, 3)}`
+                  : nt === "ks" && p.kolmogorov_smirnov
+                    ? `KS=${fmt(p.kolmogorov_smirnov.ks, 4)}, P=${fmt(p.kolmogorov_smirnov.p_value, 3)}`
+                    : `AD=${fmt(p.anderson_darling.a2_adjusted, 3)}, P=${fmt(p.anderson_darling.p_value, 3)}`;
         const xsPts: number[] = Array.isArray(p.points?.x) ? p.points.x : [];
         const pValNorm =
-          p.normality_test === "rj" && p.ryan_joiner
-            ? p.ryan_joiner.p_value
-            : p.normality_test === "ks" && p.kolmogorov_smirnov
-              ? p.kolmogorov_smirnov.p_value
-              : p.anderson_darling?.p_value;
+          nt === "sw" && p.shapiro_wilk
+            ? p.shapiro_wilk.p_value
+            : nt === "rj" && p.ryan_joiner
+              ? p.ryan_joiner.p_value
+              : nt === "lilliefors" && p.lilliefors
+                ? p.lilliefors.p_value
+                : nt === "dagostino" && p.dagostino_pearson
+                  ? p.dagostino_pearson.p_value
+                  : nt === "ks" && p.kolmogorov_smirnov
+                    ? p.kolmogorov_smirnov.p_value
+                    : p.anderson_darling?.p_value;
+        const subtle = p.subtle_diagnostics as Record<string, any> | undefined;
+        const sensitivityFlags: string[] = Array.isArray(subtle?.sensitivity_flags)
+          ? subtle.sensitivity_flags
+          : [];
+        const batteryRows: { test: string; stat: string; pVal: number | null | undefined; focus: string }[] = [
+          {
+            test: "Anderson-Darling (AD)",
+            stat: fmt(p.anderson_darling?.a2_adjusted, 4),
+            pVal: p.anderson_darling?.p_value,
+            focus: "Tail sensitivity (Stephens 1986)",
+          },
+          ...(p.shapiro_wilk
+            ? [
+                {
+                  test: "Shapiro-Wilk (W)",
+                  stat: fmt(p.shapiro_wilk.w, 4),
+                  pVal: p.shapiro_wilk.p_value,
+                  focus: "Highest overall omnibus power",
+                },
+              ]
+            : []),
+          ...(p.ryan_joiner
+            ? [
+                {
+                  test: "Ryan-Joiner (Rp)",
+                  stat: fmt(p.ryan_joiner.r, 4),
+                  pVal: p.ryan_joiner.p_value,
+                  focus: `Blom correlation (CV₅%=${fmt(p.ryan_joiner.cv_05, 4)})`,
+                },
+              ]
+            : []),
+          ...(p.dagostino_pearson
+            ? [
+                {
+                  test: "D'Agostino-Pearson (K²)",
+                  stat: fmt(p.dagostino_pearson.k2, 3),
+                  pVal: p.dagostino_pearson.p_value,
+                  focus: `Skew Z=${fmt(p.dagostino_pearson.skewness_z, 2)} • Kurt Z=${fmt(p.dagostino_pearson.kurtosis_z, 2)}`,
+                },
+              ]
+            : []),
+          ...(p.lilliefors
+            ? [
+                {
+                  test: "Lilliefors (Corrected KS)",
+                  stat: fmt(p.lilliefors.ks, 4),
+                  pVal: p.lilliefors.p_value,
+                  focus: "EDF max deviation (estimated params)",
+                },
+              ]
+            : []),
+          ...(p.jarque_bera
+            ? [
+                {
+                  test: "Jarque-Bera (JB)",
+                  stat: fmt(p.jarque_bera.jb, 3),
+                  pVal: p.jarque_bera.p_value,
+                  focus: `g₁=${fmt(p.jarque_bera.skewness, 3)} • g₂=${fmt(p.jarque_bera.excess_kurtosis, 3)}`,
+                },
+              ]
+            : []),
+          ...(p.unimodality
+            ? [
+                {
+                  test: "Hartigan's Dip Test (D)",
+                  stat: fmt(p.unimodality.dip, 4),
+                  pVal: p.unimodality.p_value,
+                  focus: `Multimodality check (BC=${fmt(p.unimodality.bimodality_coeff, 3)})`,
+                },
+              ]
+            : []),
+        ];
+
         return (
-          <div className="unified-report-plate" data-export-plate="true" style={{ maxWidth: 880, margin: "0 auto" }}>
+          <div className="unified-report-plate" data-export-plate="true" style={{ maxWidth: 900, margin: "0 auto" }}>
+            <div
+              style={{
+                display: "flex",
+                flexWrap: "wrap",
+                alignItems: "center",
+                justifyContent: "space-between",
+                gap: 8,
+                marginBottom: 8,
+                padding: "4px 6px",
+              }}
+            >
+              <div style={{ display: "inline-flex", gap: 4, flexWrap: "wrap" }}>
+                {(
+                  [
+                    { id: "percent", label: "Probability Plot (Percent Scale)" },
+                    { id: "worm", label: "Detrended Worm Plot (Minor Variations)" },
+                    { id: "zscore", label: "Z-Score Q-Q" },
+                  ] as const
+                ).map((tab) => (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    className={`btn btn-xs ${probViewMode === tab.id ? "btn-primary" : ""}`}
+                    onClick={() => setProbViewMode(tab.id)}
+                  >
+                    {tab.label}
+                  </button>
+                ))}
+              </div>
+              {subtle?.shape_classification && (
+                <span
+                  className={`badge ${subtle.consensus_normal ? "badge-good" : "badge-warn"}`}
+                  style={{ fontSize: 11, fontWeight: 600 }}
+                >
+                  Shape: {subtle.shape_classification}
+                </span>
+              )}
+            </div>
+
             <NormalProbPlotSvg
-              title={`Normal Probability Plot of ${p.variable}`}
+              title={`Probability Plot of ${p.variable}`}
               subtitle={`Normal — 95% CI  •  ${testTag}`}
               summaryStats={{
                 heading: "Normality Stats",
                 rows: [
+                  { label: "Mean", value: typeof p.mean === "number" ? fmt(p.mean, 4) : "*" },
+                  { label: "StDev", value: typeof p.stdev === "number" ? fmt(p.stdev, 4) : "*" },
                   { label: "N", value: String(xsPts.length) },
-                  ...(typeof p.mean === "number" ? [{ label: "Mean", value: fmt(p.mean) }] : []),
-                  ...(typeof p.stdev === "number" ? [{ label: "StDev", value: fmt(p.stdev) }] : []),
                   ...(p.anderson_darling
                     ? [{ label: "AD", value: fmt(p.anderson_darling.a2_adjusted, 3) }]
                     : []),
@@ -394,16 +532,60 @@ export const OutputCard: React.FC<{
                         },
                       ]
                     : []),
+                  ...(p.shapiro_wilk
+                    ? [
+                        {
+                          label: "SW P",
+                          value: fmt(p.shapiro_wilk.p_value, 3),
+                          tone: (p.shapiro_wilk.p_value >= 0.05 ? "good" : "warn") as "good" | "warn",
+                        },
+                      ]
+                    : []),
+                  ...(subtle && typeof subtle.outside_ci_count === "number"
+                    ? [
+                        {
+                          label: "Out 95% CI",
+                          value: `${subtle.outside_ci_count} (${fmt(subtle.outside_ci_pct, 1)}%)`,
+                          tone: (subtle.outside_ci_count === 0 ? "good" : "warn") as "good" | "warn",
+                        },
+                      ]
+                    : []),
                 ],
               }}
               pointsX={p.points.x}
               pointsZ={p.points.z}
               fitX={p.fit_line.x}
               fitZ={p.fit_line.z}
-              bandLowX={p.confidence_bands.x_low}
-              bandHighX={p.confidence_bands.x_high}
+              bandZ={p.confidence_bands?.z}
+              bandLowX={p.confidence_bands?.x_low}
+              bandHighX={p.confidence_bands?.x_high}
+              detrended={p.detrended}
+              outsideCiIndices={subtle?.outside_ci_indices}
+              viewMode={probViewMode}
               adText={testTag}
             />
+
+            {sensitivityFlags.length > 0 && (
+              <div
+                style={{
+                  marginTop: 8,
+                  padding: "8px 12px",
+                  borderRadius: 6,
+                  border: "1px solid var(--mt-border)",
+                  background: "var(--mt-panel-alt, rgba(245, 158, 11, 0.06))",
+                  fontSize: 11.5,
+                  lineHeight: 1.45,
+                }}
+              >
+                <div style={{ fontWeight: 700, marginBottom: 3 }}>Subtle Departure &amp; Sensitivity Signals</div>
+                <ul style={{ margin: 0, paddingLeft: 18 }}>
+                  {sensitivityFlags.map((flag, i) => (
+                    <li key={i}>{flag}</li>
+                  ))}
+                </ul>
+              </div>
+            )}
+
             <div className="plate-bottom-table-wrap">
               <div className="plate-bottom-table-hdr">Normality &amp; Distribution Parameters</div>
               <table className="mt-table plate-bottom-table">
@@ -413,7 +595,7 @@ export const OutputCard: React.FC<{
                     <th>N</th>
                     <th>Mean</th>
                     <th>StDev</th>
-                    <th>Test Method</th>
+                    <th>Primary Test</th>
                     <th>Statistic</th>
                     <th>P-Value</th>
                   </tr>
@@ -428,6 +610,30 @@ export const OutputCard: React.FC<{
                     <td>{fmt(statVal, 4)}</td>
                     <PCell p={pValNorm} />
                   </tr>
+                </tbody>
+              </table>
+            </div>
+
+            <div className="plate-bottom-table-wrap" style={{ marginTop: 8 }}>
+              <div className="plate-bottom-table-hdr">Multi-Test Normality &amp; Minor-Variation Battery</div>
+              <table className="mt-table plate-bottom-table">
+                <thead>
+                  <tr>
+                    <th>Diagnostic Test</th>
+                    <th className="num">Statistic</th>
+                    <th className="num">P-Value</th>
+                    <th>Sensitivity &amp; Shape Focus</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {batteryRows.map((row) => (
+                    <tr key={row.test}>
+                      <td>{row.test}</td>
+                      <td className="num">{row.stat}</td>
+                      <PCell p={row.pVal} />
+                      <td>{row.focus}</td>
+                    </tr>
+                  ))}
                 </tbody>
               </table>
             </div>
@@ -1057,9 +1263,14 @@ export const OutputCard: React.FC<{
                   pointsZ={prob.points.z}
                   fitX={prob.fit_line.x}
                   fitZ={prob.fit_line.z}
+                  bandZ={prob.confidence_bands?.z}
+                  bandLowX={prob.confidence_bands?.x_low}
+                  bandHighX={prob.confidence_bands?.x_high}
+                  outsideCiIndices={prob.subtle_diagnostics?.outside_ci_indices}
                   adText={`AD=${fmt(prob.anderson_darling.a2_adjusted, 3)}, P=${fmt(prob.anderson_darling.p_value, 3)}`}
+                  compact
                   width={460}
-                  height={190}
+                  height={210}
                 />
               </div>
               <div className="panel-box">

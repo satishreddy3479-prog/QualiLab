@@ -589,6 +589,7 @@ const baseSpecs = [
   {{ chartType: "time-series", title: "Time Series", xLabel: "Order", yLabel: "Y1", xValues: xVals, ySeries: [{{ name: "Y1", values: y1 }}, {{ name: "Y2", values: y2 }}] }},
   {{ chartType: "area-graph", title: "Area Graph", xLabel: "Order", yLabel: "Y1", xValues: xVals, ySeries: [{{ name: "Y1", values: y1 }}, {{ name: "Y2", values: y2 }}], areaStacked: true }},
   {{ chartType: "contour-plot", title: "Contour Plot", xLabel: "X", yLabel: "Y1", zLabel: "Z", xValues: xVals, ySeries: [{{ name: "Y1", values: y1 }}], zValues: zVals }},
+  {{ chartType: "probability-plot", title: "Probability Plot", xLabel: "Y1", yLabel: "Y1", xValues: [], ySeries: [{{ name: "Y1", values: y1 }}, {{ name: "Y2", values: y2 }}], variation: "multi-y-simple" }},
 ];
 
 const results = baseSpecs.map((spec) => {{
@@ -601,6 +602,8 @@ const results = baseSpecs.map((spec) => {{
     seriesCount,
     hasTopLegendOverlap: Boolean(hasTopLegendOverlap),
     pieRadius: spec.chartType === "pie" ? opt.series[0]?.radius : null,
+    yName: opt.yAxis?.name ?? null,
+    probMarkLines: spec.chartType === "probability-plot" ? (opt.series?.[0]?.markLine?.data?.length ?? 0) : null,
   }};
 }});
 
@@ -618,12 +621,15 @@ console.log(JSON.stringify({{ results, sampleChecks }}));
     res = subprocess.run(["node", str(script_file)], capture_output=True, text=True, check=True)
     out = json.loads(res.stdout)
 
-    assert len(out["results"]) == 19
+    assert len(out["results"]) == 20
     for r in out["results"]:
         assert r["seriesCount"] >= 1, f"{r['chartType']} produced empty series"
         assert r["hasTopLegendOverlap"] is False, f"{r['chartType']} placed legend at top overlapping header"
         if r["chartType"] == "pie":
             assert r["pieRadius"] in ("58%", "52%", "46%")
+        if r["chartType"] == "probability-plot":
+            assert r["yName"] == "Percent"
+            assert r["probMarkLines"] == 15
 
     assert len(out["sampleChecks"]) == 5
     for ds in out["sampleChecks"]:

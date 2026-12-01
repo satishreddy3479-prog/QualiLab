@@ -9,6 +9,7 @@ from typing import Any
 
 METHOD_SPECS: dict[str, str] = {
     "descriptive": "Sample Variance ddof=1; Quartiles: Weibull (n+1)p; Skewness & Excess Kurtosis: unbiased G1/G2",
+    "probability-plot": "Benard Median Ranks; 95% Beta Order-Statistic Bands; Anderson-Darling (Stephens 1986), Shapiro-Wilk, Ryan-Joiner (1976), D'Agostino K2, Lilliefors, Hartigan Dip & Detrended Worm Coordinates",
     "graphical-summary": "Unbiased Sample StDev (ddof=1); Anderson-Darling Normality (Stephens 1974); CI for Mean/StDev/Median",
     "one-sample-t": "Exact Student's t Quantiles & CDF; ddof=1 StDev; Two-Sided & One-Sided t-Intervals",
     "two-sample-t": "Welch-Satterthwaite Unequal-Variance t (default) & Pooled Equal-Variance t",

@@ -1,14 +1,14 @@
 {
   "app_name": "QualiLab Desktop",
   "app_version": "0.1.0",
-  "build_id": "QLB-226BBD31-20261201",
-  "build_timestamp": "2026-12-01T03:08:17.367347+00:00",
-  "engine_sha256": "226bbd31e80ec076d332c8763812bf131c4163b83686ac6bde6e791f725db56b",
-  "short_hash": "226bbd31",
+  "build_id": "QLB-ABF51C37-20261201",
+  "build_timestamp": "2026-12-01T07:03:03.394565+00:00",
+  "engine_sha256": "abf51c371ed980242c7c970e17b0c14d81ab823dc44e3a8789524ad97ac37415",
+  "short_hash": "abf51c37",
   "engine_file_count": 43,
   "tolerance": 0.001,
-  "passed_checks": 240,
-  "total_checks": 240,
+  "passed_checks": 241,
+  "total_checks": 241,
   "reference_cases": {
     "passed": 73,
     "total": 73,
@@ -307,7 +307,7 @@
     ]
   },
   "pytest_suite": {
-    "passed": 136,
+    "passed": 137,
     "failed": 0,
     "skipped": 0
   },
@@ -319,6 +319,7 @@
   ],
   "method_specs": {
     "descriptive": "Sample Variance ddof=1; Quartiles: Weibull (n+1)p; Skewness & Excess Kurtosis: unbiased G1/G2",
+    "probability-plot": "Benard Median Ranks; 95% Beta Order-Statistic Bands; Anderson-Darling (Stephens 1986), Shapiro-Wilk, Ryan-Joiner (1976), D'Agostino K2, Lilliefors, Hartigan Dip & Detrended Worm Coordinates",
     "graphical-summary": "Unbiased Sample StDev (ddof=1); Anderson-Darling Normality (Stephens 1974); CI for Mean/StDev/Median",
     "one-sample-t": "Exact Student's t Quantiles & CDF; ddof=1 StDev; Two-Sided & One-Sided t-Intervals",
     "two-sample-t": "Welch-Satterthwaite Unequal-Variance t (default) & Pooled Equal-Variance t",

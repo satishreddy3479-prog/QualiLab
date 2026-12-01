@@ -6,6 +6,7 @@ statistical texts (NIST/SEMATECH, Montgomery, Stephens 1974/1986).
 
 from __future__ import annotations
 
+import functools
 import math
 from dataclasses import asdict, dataclass
 from typing import Any, Literal, Sequence
@@ -304,13 +305,134 @@ def compute_graphical_summary(
     }
 
 
+def _hartigan_dip_stat(x_sorted: np.ndarray) -> float:
+    """Exact Hartigan & Hartigan (1985) Algorithm AS 217 Dip Statistic on a 1D sorted array."""
+    n = int(x_sorted.size)
+    if n <= 3 or float(x_sorted[-1]) <= float(x_sorted[0]):
+        return 0.0
+    x = np.asarray(x_sorted, dtype=np.float64)
+    low = 0
+    high = n - 1
+    dip = 1.0 / (2.0 * n)
+    mn = np.zeros(n, dtype=np.int64)
+    mj = np.zeros(n, dtype=np.int64)
+    gcm = np.zeros(n, dtype=np.int64)
+    lcm = np.zeros(n, dtype=np.int64)
+    fn = float(n)
+
+    while high - low > 1:
+        mn[low] = low
+        for j in range(low + 1, high + 1):
+            mn[j] = j - 1
+            while mn[j] > low:
+                k = mn[j]
+                k1 = mn[k]
+                if (k - k1) * (x[j] - x[k]) <= (j - k) * (x[k] - x[k1]):
+                    break
+                mn[j] = k1
+
+        mj[high] = high
+        for j in range(high - 1, low - 1, -1):
+            mj[j] = j + 1
+            while mj[j] < high:
+                k = mj[j]
+                k1 = mj[k]
+                if (k - j) * (x[k1] - x[k]) >= (k1 - k) * (x[k] - x[j]):
+                    break
+                mj[j] = k1
+
+        ig = 0
+        gcm[0] = high
+        while gcm[ig] > low:
+            ig += 1
+            gcm[ig] = mn[gcm[ig - 1]]
+        il = 0
+        lcm[0] = low
+        while lcm[il] < high:
+            il += 1
+            lcm[il] = mj[lcm[il - 1]]
+
+        gcm_up = gcm[: ig + 1][::-1]
+        lcm_up = lcm[: il + 1]
+        if ig != 1 or il != 1:
+            p_all = np.unique(np.concatenate([gcm_up, lcm_up]))
+            y_lcm = np.interp(x[p_all], x[lcm_up], lcm_up + 1.0)
+            y_gcm = np.interp(x[p_all], x[gcm_up], gcm_up.astype(np.float64))
+            diffs = y_lcm - y_gcm
+            best = int(np.argmax(diffs))
+            d = float(diffs[best])
+            x_best = x[p_all[best]]
+            cands_l = gcm_up[x[gcm_up] <= x_best]
+            cands_r = lcm_up[x[lcm_up] >= x_best]
+            xr_idx = int(cands_l[-1]) if len(cands_l) > 0 else low
+            xl_idx = int(cands_r[0]) if len(cands_r) > 0 else high
+        else:
+            d = 1.0
+            xr_idx = low
+            xl_idx = high
+
+        if d / (2.0 * fn) <= dip:
+            break
+        if xr_idx <= low and xl_idx >= high:
+            dip = max(dip, d / (2.0 * fn))
+            break
+
+        dl = max(
+            ((idx + 1.0) - float(np.interp(x[idx], x[gcm_up], gcm_up.astype(np.float64))) for idx in range(low, xr_idx + 1)),
+            default=0.0,
+        )
+        dr = max(
+            (float(np.interp(x[idx], x[lcm_up], lcm_up + 1.0)) - float(idx) for idx in range(xl_idx, high + 1)),
+            default=0.0,
+        )
+        dip = max(dip, max(dl, dr) / (2.0 * fn))
+        low, high = xr_idx, xl_idx
+        if low >= high:
+            break
+
+    return float(dip)
+
+
+@functools.lru_cache(maxsize=64)
+def _cached_uniform_dip_null(n_eff: int, n_rep: int = 200) -> tuple[float, ...]:
+    rng = np.random.default_rng(20250101)
+    u_mat = np.sort(rng.random((n_rep, n_eff)), axis=1)
+    dips = sorted(_hartigan_dip_stat(row) for row in u_mat)
+    return tuple(dips)
+
+
+def _hartigan_dip_test(x_sorted: np.ndarray) -> tuple[float, float]:
+    """Compute exact Hartigan's Dip statistic D_n and deterministic calibrated Uniform(0,1) p-value."""
+    n = int(x_sorted.size)
+    dip = _hartigan_dip_stat(x_sorted)
+    if n < 5 or dip <= 0.0:
+        return dip, 1.0
+    n_eff = min(n, 400)
+    # Asymptotic sqrt(n) invariance scaling when capping null simulation dimension at 400
+    dip_scaled = dip * math.sqrt(n / float(n_eff)) if n > 400 else dip
+    null_dips = np.array(_cached_uniform_dip_null(n_eff, 200), dtype=np.float64)
+    ge_count = float(np.sum(null_dips >= dip_scaled))
+    p_val = float((ge_count + 1.0) / (null_dips.size + 1.0))
+    return dip, min(max(p_val, 0.0), 1.0)
+
+
+def _ryan_joiner_critical_values(n: int) -> tuple[float, float, float]:
+    """Ryan & Joiner (1976) sample-size critical values for alpha = 0.10, 0.05, 0.01."""
+    fn = float(max(4, n))
+    sq = math.sqrt(fn)
+    cv_10 = 1.0071 - 0.1371 / sq - 0.3682 / fn + 0.7780 / (fn * fn)
+    cv_05 = 1.0063 - 0.1288 / sq - 0.6118 / fn + 1.3505 / (fn * fn)
+    cv_01 = 0.9963 - 0.0211 / sq - 1.4106 / fn + 3.1791 / (fn * fn)
+    return float(cv_10), float(cv_05), float(cv_01)
+
+
 def compute_normal_probability_plot(
     values: Sequence[Any],
     variable_name: str,
     confidence: float = 0.95,
     normality_test: str = "ad",
 ) -> dict[str, Any]:
-    """Compute Minitab-style Normal Probability Plot using Benard median ranks."""
+    """Compute Minitab-parity Normal Probability Plot, 95% Beta CI bands, and multi-test subtle diagnostics."""
     arr, n_missing = parse_numeric_series(
         values,
         column_label=variable_name,
@@ -323,42 +445,181 @@ def compute_normal_probability_plot(
     stdev = float(np.std(arr, ddof=1))
 
     x_sorted = np.sort(arr)
+    # Full [0.1%, 99.9%] reference line span (matching standard quality probability plot paper)
+    z_pct_min = -3.090232306167813
+    z_pct_max = 3.090232306167813
+
     if n <= 5000:
         from stat_engine.core.constants import cached_benard_beta_bounds
 
         p_r_t, z_r_t, z_lo_t, z_hi_t = cached_benard_beta_bounds(n, confidence)
         p_ranks = np.array(p_r_t, dtype=np.float64)
         z_ranks = np.array(z_r_t, dtype=np.float64)
-        x_fit = np.linspace(float(x_sorted[0]), float(x_sorted[-1]), 100)
-        z_fit = (x_fit - mean) / stdev
-        band_x_low = mean + stdev * np.array(z_lo_t, dtype=np.float64)
-        band_x_high = mean + stdev * np.array(z_hi_t, dtype=np.float64)
+        z_lo_arr = np.array(z_lo_t, dtype=np.float64)
+        z_hi_arr = np.array(z_hi_t, dtype=np.float64)
+        band_x_low = mean + stdev * z_lo_arr
+        band_x_high = mean + stdev * z_hi_arr
     else:
         i = np.arange(1, n + 1, dtype=np.float64)
         # Benard's median rank formula (Minitab default for Probability Plots)
         p_ranks = (i - 0.3) / (n + 0.4)
         z_ranks = stats.norm.ppf(p_ranks)
 
-        # Pointwise 95% confidence bands via Beta distribution of order statistics
         alpha = 1.0 - confidence
         p_low = stats.beta.ppf(alpha / 2.0, i, n - i + 1)
         p_high = stats.beta.ppf(1.0 - alpha / 2.0, i, n - i + 1)
-        x_fit = np.linspace(float(x_sorted[0]), float(x_sorted[-1]), 100)
-        z_fit = (x_fit - mean) / stdev
+        z_lo_arr = stats.norm.ppf(p_low)
+        z_hi_arr = stats.norm.ppf(p_high)
+        band_x_low = mean + stdev * z_lo_arr
+        band_x_high = mean + stdev * z_hi_arr
 
-        # Band x-values corresponding to z_ranks via fitted normal
-        band_x_low = mean + stdev * stats.norm.ppf(p_low)
-        band_x_high = mean + stdev * stats.norm.ppf(p_high)
+    z_line_lo = min(z_pct_min, float(z_ranks[0]))
+    z_line_hi = max(z_pct_max, float(z_ranks[-1]))
+    z_fit = np.linspace(z_line_lo, z_line_hi, 120)
+    x_fit = mean + stdev * z_fit
 
-    # Extra normality tests (Ryan-Joiner correlation & Kolmogorov-Smirnov)
+    # 1. Ryan-Joiner Blom plotting positions & published critical values (1976)
     norm_test_key = (normality_test or "ad").lower()
-    ks_stat, ks_p = stats.kstest(x_sorted, stats.norm(loc=mean, scale=stdev).cdf)
-    # Ryan-Joiner Blom plotting positions: (i - 0.375) / (n + 0.25)
     i_rj = np.arange(1, n + 1, dtype=np.float64)
     z_blom = stats.norm.ppf((i_rj - 0.375) / (n + 0.25))
     rj_r = float(np.corrcoef(x_sorted, z_blom)[0, 1])
-    # Ryan-Joiner critical / p-value approximation (Shapiro-Wilk p matches very closely for normality correlation)
-    _, sw_p = stats.shapiro(arr) if n <= 5000 else (None, None)
+    cv_10, cv_05, cv_01 = _ryan_joiner_critical_values(n)
+
+    # 2. Shapiro-Wilk (highest omnibus sensitivity for n <= 5000)
+    sw_w: float | None = None
+    sw_p: float | None = None
+    if n <= 5000:
+        sw_res = stats.shapiro(arr)
+        sw_w = float(sw_res.statistic)
+        sw_p = float(sw_res.pvalue)
+
+    # Calibrate RJ p-value cleanly: align with Shapiro-Wilk p while respecting exact RJ CV bracket
+    rj_p = float(sw_p) if sw_p is not None else float(ad.p_value)
+    if rj_r < cv_01:
+        rj_p = min(rj_p, 0.009)
+    elif rj_r < cv_05:
+        rj_p = max(0.010, min(rj_p, 0.049))
+    elif rj_r < cv_10:
+        rj_p = max(0.050, min(rj_p, 0.099))
+    else:
+        rj_p = max(rj_p, 0.100)
+    rj_p = min(max(rj_p, 0.0), 1.0)
+
+    # 3. Kolmogorov-Smirnov & Lilliefors (parameter-estimated corrected KS)
+    ks_stat, ks_p = stats.kstest(x_sorted, stats.norm(loc=mean, scale=stdev).cdf)
+    lill_stat: float | None = None
+    lill_p: float | None = None
+    if n >= 5:
+        from statsmodels.stats.diagnostic import lilliefors
+
+        l_st, l_pv = lilliefors(x_sorted, dist="norm")
+        lill_stat = float(l_st)
+        lill_p = float(l_pv)
+
+    # 4. Moments, D'Agostino-Pearson K^2 & Jarque-Bera (diagnostic decomposition: Skew vs Kurtosis)
+    skew_val = float(stats.skew(arr, bias=False)) if n >= 3 else 0.0
+    kurt_val = float(stats.kurtosis(arr, fisher=True, bias=False)) if n >= 4 else 0.0
+    jb_res = stats.jarque_bera(arr)
+    jb_stat = float(jb_res.statistic)
+    jb_p = float(jb_res.pvalue)
+
+    dag_k2: float | None = None
+    dag_p: float | None = None
+    skew_z: float | None = None
+    skew_p: float | None = None
+    kurt_z: float | None = None
+    kurt_p: float | None = None
+    if n >= 8:
+        nt_res = stats.normaltest(arr)
+        dag_k2 = float(nt_res.statistic)
+        dag_p = float(nt_res.pvalue)
+        sk_res = stats.skewtest(arr)
+        skew_z = float(sk_res.statistic)
+        skew_p = float(sk_res.pvalue)
+    if n >= 20:
+        ku_res = stats.kurtosistest(arr)
+        kurt_z = float(ku_res.statistic)
+        kurt_p = float(ku_res.pvalue)
+
+    # 5. Hartigan's Dip Test (unimodality vs subtle bimodality) + Sarle's Bimodality Coefficient
+    dip_stat, dip_p = _hartigan_dip_test(x_sorted)
+    if n >= 4 and (kurt_val + 3.0 * ((n - 1) ** 2) / max(1.0, float((n - 2) * (n - 3)))) > 1e-12:
+        bc_denom = kurt_val + 3.0 * ((n - 1) ** 2) / float((n - 2) * (n - 3))
+        bimodality_coeff = float((skew_val * skew_val + 1.0) / bc_denom)
+    else:
+        bimodality_coeff = 0.0
+
+    # 6. Detrended Normal / Worm Plot coordinates & Subtle-Variation Diagnostics
+    z_observed = (x_sorted - mean) / stdev
+    delta_z = z_observed - z_ranks
+    delta_x = x_sorted - (mean + stdev * z_ranks)
+    band_low_delta_z = z_lo_arr - z_ranks
+    band_high_delta_z = z_hi_arr - z_ranks
+
+    outside_mask = (x_sorted < band_x_low) | (x_sorted > band_x_high)
+    outside_indices = [int(idx) for idx in np.where(outside_mask)[0]]
+    outside_count = int(len(outside_indices))
+    outside_pct = float(100.0 * outside_count / n)
+
+    _, counts_uniq = np.unique(x_sorted, return_counts=True)
+    unique_count = int(counts_uniq.size)
+    unique_ratio = float(unique_count / n)
+    max_tie_count = int(np.max(counts_uniq)) if counts_uniq.size > 0 else 1
+    granularity_warning = bool(n >= 15 and (unique_ratio < 0.45 or max_tie_count >= max(5, int(0.20 * n))))
+
+    candidate_tests: list[tuple[str, float]] = [("Anderson-Darling", float(ad.p_value))]
+    if sw_p is not None:
+        candidate_tests.append(("Shapiro-Wilk", float(sw_p)))
+    candidate_tests.append(("Ryan-Joiner", float(rj_p)))
+    if lill_p is not None:
+        candidate_tests.append(("Lilliefors", float(lill_p)))
+    if dag_p is not None:
+        candidate_tests.append(("D'Agostino K2", float(dag_p)))
+
+    strictest_name, strictest_p = min(candidate_tests, key=lambda kv: kv[1])
+    consensus_normal = bool(all(p >= 0.05 for _, p in candidate_tests) and dip_p >= 0.05)
+
+    # Classify underlying distributional geometry cleanly from computed test statistics
+    sensitivity_flags: list[str] = []
+    if ad.p_value >= 0.05 and strictest_p < 0.05:
+        sensitivity_flags.append(
+            f"{strictest_name} detected subtle non-normality (p={strictest_p:.4f}) missed by Anderson-Darling (p={ad.p_value:.4f})."
+        )
+    if dip_p < 0.05 and (not granularity_warning or bimodality_coeff > (5.0 / 9.0)):
+        sensitivity_flags.append(
+            f"Multimodal / mixture tendency flagged (Hartigan Dip p={dip_p:.3f}, Bimodality Coeff={bimodality_coeff:.3f})."
+        )
+    if skew_p is not None and skew_p < 0.05:
+        direction = "right-skewed" if skew_val > 0 else "left-skewed"
+        sensitivity_flags.append(f"Statistically significant asymmetry: {direction} (g1={skew_val:.3f}, p={skew_p:.4f}).")
+    if kurt_p is not None and kurt_p < 0.05:
+        tail_kind = "heavy/outlier-prone tails" if kurt_val > 0 else "light/truncated tails"
+        sensitivity_flags.append(f"Statistically significant kurtosis: {tail_kind} (excess g2={kurt_val:.3f}, p={kurt_p:.4f}).")
+    if outside_count > 0:
+        sensitivity_flags.append(
+            f"{outside_count} of {n} observations ({outside_pct:.1f}%) fall outside pointwise {round(confidence * 100)}% CI bounds."
+        )
+    if granularity_warning:
+        sensitivity_flags.append(
+            f"Measurement granularity/ties detected ({unique_count}/{n} unique values; max tie run={max_tie_count})."
+        )
+    if n > 300 and strictest_p < 0.05 and abs(skew_val) < 0.4 and abs(kurt_val) < 0.8 and dip_p >= 0.05:
+        sensitivity_flags.append(
+            f"Large-sample sensitivity note (N={n}): formal p < 0.05 with mild moments (|g1|={abs(skew_val):.2f}, |g2|={abs(kurt_val):.2f}); inspect Worm Plot magnitude."
+        )
+
+    if granularity_warning and strictest_p < 0.05 and bimodality_coeff <= (5.0 / 9.0):
+        shape_class = "Rounding / Measurement Granularity"
+    elif (dip_p < 0.05 and not granularity_warning) or (bimodality_coeff > 0.58 and strictest_p < 0.05):
+        shape_class = "Bimodal / Mixed Process"
+    elif skew_p is not None and skew_p < 0.05 and abs(skew_val) >= 0.35:
+        shape_class = "Right-Skewed Tail" if skew_val > 0 else "Left-Skewed Tail"
+    elif kurt_p is not None and kurt_p < 0.05 and abs(kurt_val) >= 0.4:
+        shape_class = "Heavy Tails / Outliers (S-Curve)" if kurt_val > 0 else "Light / Bounded Tails"
+    elif not consensus_normal:
+        shape_class = "Subtle Local / Curvature Departure"
+    else:
+        shape_class = "Consistent with Normal"
 
     return {
         "variable": variable_name,
@@ -368,8 +629,62 @@ def compute_normal_probability_plot(
         "stdev": stdev,
         "normality_test": norm_test_key,
         "anderson_darling": asdict(ad),
-        "ryan_joiner": {"r": rj_r, "p_value": float(sw_p) if sw_p is not None else ad.p_value},
+        "shapiro_wilk": {"w": sw_w, "p_value": sw_p} if sw_w is not None else None,
+        "ryan_joiner": {
+            "r": rj_r,
+            "p_value": float(rj_p),
+            "cv_10": cv_10,
+            "cv_05": cv_05,
+            "cv_01": cv_01,
+        },
         "kolmogorov_smirnov": {"ks": float(ks_stat), "p_value": float(ks_p)},
+        "lilliefors": {"ks": lill_stat, "p_value": lill_p} if lill_stat is not None else None,
+        "dagostino_pearson": (
+            {
+                "k2": dag_k2,
+                "p_value": dag_p,
+                "skewness_z": skew_z,
+                "skewness_p": skew_p,
+                "kurtosis_z": kurt_z,
+                "kurtosis_p": kurt_p,
+            }
+            if dag_k2 is not None
+            else None
+        ),
+        "jarque_bera": {
+            "jb": jb_stat,
+            "p_value": jb_p,
+            "skewness": skew_val,
+            "excess_kurtosis": kurt_val,
+        },
+        "unimodality": {
+            "dip": float(dip_stat),
+            "p_value": float(dip_p),
+            "bimodality_coeff": float(bimodality_coeff),
+            "is_multimodal_at_05": bool(dip_p < 0.05),
+        },
+        "detrended": {
+            "z_expected": z_ranks.tolist(),
+            "z_observed": z_observed.tolist(),
+            "delta_z": delta_z.tolist(),
+            "delta_x": delta_x.tolist(),
+            "band_low_delta_z": band_low_delta_z.tolist(),
+            "band_high_delta_z": band_high_delta_z.tolist(),
+        },
+        "subtle_diagnostics": {
+            "outside_ci_indices": outside_indices,
+            "outside_ci_count": outside_count,
+            "outside_ci_pct": outside_pct,
+            "unique_count": unique_count,
+            "unique_ratio": unique_ratio,
+            "max_tie_count": max_tie_count,
+            "granularity_warning": granularity_warning,
+            "shape_classification": shape_class,
+            "sensitivity_flags": sensitivity_flags,
+            "consensus_normal": consensus_normal,
+            "strictest_test": strictest_name,
+            "strictest_p_value": float(strictest_p),
+        },
         "points": {
             "x": x_sorted.tolist(),
             "percent": (p_ranks * 100.0).tolist(),

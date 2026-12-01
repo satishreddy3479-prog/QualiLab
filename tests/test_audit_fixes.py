@@ -504,3 +504,59 @@ def test_pyinstaller_spec_collects_all_lazy_imports() -> None:
     assert missing == [], f"Modules missing from PyInstaller collection: {missing}"
 
 
+def test_normality_multi_test_subtle_departures_and_ci_band_parity() -> None:
+    """Verify full [0.1%, 99.9%] fit span, CI array parity, Dip bimodality, rounding ties & multi-test battery."""
+    from pathlib import Path
+    from fastapi.testclient import TestClient
+    from scipy import stats as sp_stats
+    import backend.api as api
+    from stat_engine.descriptive.stats import compute_normal_probability_plot
+
+    rng = np.random.default_rng(7)
+
+    # 1. Symmetric bimodal mixture (near-zero skewness can trick moment tests; Hartigan Dip + Multi-test must catch)
+    bimodal = np.concatenate([rng.normal(-1.4, 0.7, 150), rng.normal(1.4, 0.7, 150)])
+    r_bi = compute_normal_probability_plot(bimodal.tolist(), "Bimodal_Mix")
+    assert len(r_bi["confidence_bands"]["x_low"]) == len(r_bi["confidence_bands"]["z"]) == 300
+    assert len(r_bi["confidence_bands"]["x_high"]) == 300
+    assert r_bi["fit_line"]["z"][0] <= -3.09 and r_bi["fit_line"]["z"][-1] >= 3.09
+    assert r_bi["unimodality"]["is_multimodal_at_05"] is True
+    assert r_bi["unimodality"]["bimodality_coeff"] > (5.0 / 9.0)
+    assert r_bi["subtle_diagnostics"]["shape_classification"] == "Bimodal / Mixed Process"
+
+    # Independent SciPy Shapiro-Wilk & Normaltest parity check
+    expected_w, expected_sw_p = sp_stats.shapiro(bimodal)
+    expected_k2, expected_k2_p = sp_stats.normaltest(bimodal)
+    assert math.isclose(r_bi["shapiro_wilk"]["w"], float(expected_w), rel_tol=1e-9)
+    assert math.isclose(r_bi["shapiro_wilk"]["p_value"], float(expected_sw_p), rel_tol=1e-9)
+    assert math.isclose(r_bi["dagostino_pearson"]["k2"], float(expected_k2), rel_tol=1e-9)
+    assert math.isclose(r_bi["dagostino_pearson"]["p_value"], float(expected_k2_p), rel_tol=1e-9)
+
+    # 2. Quantized / low-resolution measurement steps must classify as Granularity, not Bimodal
+    rounded = np.round(rng.normal(50.0, 0.4, 100) * 2.0) / 2.0
+    r_rnd = compute_normal_probability_plot(rounded.tolist(), "LowRes_Gage")
+    assert r_rnd["subtle_diagnostics"]["granularity_warning"] is True
+    assert r_rnd["subtle_diagnostics"]["shape_classification"] == "Rounding / Measurement Granularity"
+
+    # 3. API round trip supporting new subtle-departure test selectors ("sw", "dagostino", "lilliefors")
+    client = TestClient(api.app, base_url="http://127.0.0.1:5000")
+    headers = {"X-QualiLab-Token": api._API_TOKEN} if getattr(api, "_API_TOKEN", "") else {}
+    norm_vals = rng.normal(100.0, 5.0, 45).tolist()
+    for method in ("ad", "sw", "rj", "dagostino", "lilliefors", "comprehensive"):
+        resp = client.post(
+            "/api/graph/probability-plot",
+            json={"variable_name": "Part_Dia", "values": norm_vals, "normality_test": method},
+            headers=headers,
+        )
+        assert resp.status_code == 200
+        body = resp.json()
+        assert body["detrended"] and len(body["detrended"]["delta_z"]) == 45
+
+    # 4. Frontend guard: SvgCharts NormalProbPlotSvg must pair bandLowX with bandZ (never fitZ.length!)
+    root = Path(__file__).resolve().parents[1]
+    svg_txt = (root / "frontend" / "src" / "components" / "SvgCharts.tsx").read_text(encoding="utf-8")
+    assert "bandLowX.length === fitZ.length" not in svg_txt
+    assert "buildNormalProbPercentAxisConfig" in svg_txt
+
+
+

@@ -64,6 +64,10 @@ cd frontend; npm run build; cd ..
    - Never use the normal equations solved by plain inversion.
    - The NIST StRD suite must keep passing at its thresholds. See the skill `qualilab-numerical-accuracy`.
 6. **One-sided specifications, unequal subgroup sizes, stages, historical parameters and omitted points** are first-class cases. Test them whenever you touch the code involved.
+7. **Probability plots & normality diagnostics** must follow skill `qualilab-normality-and-subtle-diagnostics` and skill `qualilab-chart-parity-and-layout`:
+   - Default probability plots must display the non-linear **Percent Probability Scale (`0.1–99.9%`)**, extend the reference line across the full `[0.1%, 99.9%]` frame, and render pointwise 95% confidence bands paired by matching array (`confidence_bands.z`, never `fit_line.z`).
+   - Normality diagnostics must expose the full multi-test subtle-departure battery (Anderson-Darling, Shapiro-Wilk, Ryan-Joiner with 1976 criticals, D'Agostino-Pearson `K²`, Lilliefors corrected KS, Jarque-Bera, Hartigan's Dip / Bimodality Coefficient, discretization ties check, and Detrended Worm Plot coordinates).
+   - Never claim `"95% CI"` in a chart subtitle or legend unless the CI bands actually render, and prohibit duplicate boundary ticks or overlapping legends/titles.
 
 ## 4. Honesty rules (validation claims)
 
@@ -128,6 +132,8 @@ Reports and the UI show a validation stamp. It must only state what was **actual
 | `.agents/skills/qualilab-numerical-accuracy/SKILL.md` | Regression, ANOVA, sums of squares, NIST tests, precision problems |
 | `.agents/skills/qualilab-validation-and-release/SKILL.md` | Validation manifest, report stamp wording, building and shipping the exe |
 | `.agents/skills/qualilab-security/SKILL.md` | Server, desktop bridge, file import/export, calculator, anything touching user input |
+| `.agents/skills/qualilab-normality-and-subtle-diagnostics/SKILL.md` | Normality tests, probability plots, Capability Sixpack probability panels, subtle-departure / worm plots |
+| `.agents/skills/qualilab-chart-parity-and-layout/SKILL.md` | Chart visualization parity, Percent probability scale axes, CI band rendering, ECharts layout checks |
 | `.agents/skills/quality-statistics-ai/SKILL.md` | Behaviour of the in-app statistics assistant (existing) |
 
 ## 9. Known history (do not reintroduce)

@@ -213,6 +213,9 @@ def compute_multi_probability_plot(
     p_low = stats.beta.ppf(alpha / 2.0, i, n - i + 1)
     p_high = stats.beta.ppf(1.0 - alpha / 2.0, i, n - i + 1)
 
+    p_line_lo = min(0.001, float(p_ranks[0]))
+    p_line_hi = max(0.999, float(p_ranks[-1]))
+
     if distribution == "normal":
         ad_res = anderson_darling_normal(arr)
         mu = float(np.mean(arr))
@@ -221,8 +224,8 @@ def compute_multi_probability_plot(
         ad_stat = ad_res.a2_adjusted
         p_val = ad_res.p_value
         params = {"mean": mu, "stdev": sigma}
-        x_fit = np.linspace(float(x_sorted[0]), float(x_sorted[-1]), 100)
-        z_fit = stats.norm.ppf(np.clip(dist.cdf(x_fit), 1e-9, 1.0 - 1e-9))
+        z_fit = np.linspace(float(stats.norm.ppf(p_line_lo)), float(stats.norm.ppf(p_line_hi)), 120)
+        x_fit = dist.ppf(stats.norm.cdf(z_fit))
         band_x_low = dist.ppf(p_low)
         band_x_high = dist.ppf(p_high)
     else:
@@ -239,8 +242,8 @@ def compute_multi_probability_plot(
         else:
             raise ValidationError(f"Unsupported distribution '{distribution}'.")
 
-        x_fit = np.linspace(float(x_sorted[0]), float(x_sorted[-1]), 100)
-        z_fit = stats.norm.ppf(np.clip(dist.cdf(x_fit), 1e-9, 1.0 - 1e-9))
+        z_fit = np.linspace(float(stats.norm.ppf(p_line_lo)), float(stats.norm.ppf(p_line_hi)), 120)
+        x_fit = dist.ppf(stats.norm.cdf(z_fit))
         band_x_low = dist.ppf(p_low)
         band_x_high = dist.ppf(p_high)
 

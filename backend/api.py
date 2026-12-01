@@ -253,7 +253,7 @@ class ProbPlotRequest(BaseModel):
     variable_name: str
     values: list[Any]
     confidence: float = Field(default=0.95, ge=0.5, lt=1.0)
-    normality_test: Literal["ad", "rj", "ks"] = "ad"
+    normality_test: Literal["ad", "sw", "rj", "ks", "lilliefors", "dagostino", "comprehensive"] = "ad"
 
 
 class ParetoRequest(BaseModel):

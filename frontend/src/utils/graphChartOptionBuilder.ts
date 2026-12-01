@@ -1,8 +1,10 @@
 import type { EChartsOption } from "echarts";
 import type { ChartThemePalette } from "../components/EChartBox";
 import {
+  buildNormalProbPercentAxisConfig,
   computeCleanAxisSpec,
   computeSmartCategoryAxis,
+  computeSnappedUniformAxis,
   computeTightBounds,
   computeUniformAxisTicks,
   formatUniformTick,
@@ -699,12 +701,19 @@ export function buildGraphChartOption(
     };
   }
 
-  // 8. PROBABILITY PLOT (Single, Multiple Y's, or With Groups 1-4 Cols)
+  // 8. PROBABILITY PLOT (Single, Multiple Y's, or With Groups 1-4 Cols) — Percent Probability Scale
   if (ct === "probability-plot") {
     const grouped = buildGroupedBuckets(spec);
     const pp = spec.probPlotData;
     if (pp && grouped.buckets.length <= 1) {
       const adTxt = `AD=${pp.anderson_darling.ad.toFixed(3)}${pp.anderson_darling.p_value != null ? `, P=${pp.anderson_darling.p_value.toFixed(3)}` : ""}`;
+      const allZ = [...pp.points.z, ...pp.fit_line.z, ...pp.confidence_bands.z];
+      const percentCfg = buildNormalProbPercentAxisConfig(allZ, pal.grid, pal.muted, compact, "Percent");
+      const xAxisSpec = computeSnappedUniformAxis(
+        [...pp.points.x, ...pp.fit_line.x, ...pp.confidence_bands.x_low, ...pp.confidence_bands.x_high],
+        0.04,
+        6
+      );
       return {
         title: {
           text: `${title} (${pp.distribution.toUpperCase()} • ${adTxt})`,
@@ -712,38 +721,74 @@ export function buildGraphChartOption(
           top: 6,
           textStyle: { fontSize: 12, fontWeight: 600, color: pal.text },
         },
-        legend: { top: 32, left: "center", textStyle: { color: pal.muted, fontSize: 10 } },
-        grid: { left: 22, right: 22, top: 40, bottom: 38, containLabel: true },
-        tooltip: { trigger: "item" },
-        xAxis: { type: "value", scale: true, name: pp.variable, nameLocation: "middle", nameGap: 24, splitLine: { lineStyle: { color: pal.grid } }, axisLabel: { color: pal.muted, fontSize: 10 } },
-        yAxis: { type: "value", scale: true, name: "Normal Score (z)", nameLocation: "middle", nameGap: 38, splitLine: { lineStyle: { color: pal.grid } }, axisLabel: { color: pal.muted, fontSize: 10 } },
+        legend: { bottom: 4, left: "center", textStyle: { color: pal.muted, fontSize: 10 } },
+        grid: { left: compact ? 46 : 58, right: 20, top: 44, bottom: compact ? 36 : 58 },
+        tooltip: {
+          trigger: "item",
+          formatter: (par: any) => {
+            if (!Array.isArray(par.value)) return "";
+            const pct = (normCdfApprox(par.value[1]) * 100).toFixed(2);
+            return `Value: <b>${fmtVal(par.value[0], 4)}</b><br/>Percent: <b>${pct}%</b><br/>Z: <b>${fmtVal(par.value[1], 3)}</b>`;
+          },
+        },
+        xAxis: {
+          type: "value",
+          ...xAxisSpec,
+          name: pp.variable,
+          nameLocation: "middle",
+          nameGap: 24,
+          splitLine: { lineStyle: { color: pal.grid } },
+          axisLabel: { color: pal.muted, fontSize: 10, showMinLabel: true, showMaxLabel: true },
+        },
+        yAxis: percentCfg.yAxisConfig,
         series: [
-          { name: "95% Lower CI", type: "line", symbol: "none", data: pp.confidence_bands.x_low.map((x, i) => [x, pp.confidence_bands.z[i]]), lineStyle: { color: pal.danger, type: "dashed", width: 1.3 } },
-          { name: "95% Upper CI", type: "line", symbol: "none", data: pp.confidence_bands.x_high.map((x, i) => [x, pp.confidence_bands.z[i]]), lineStyle: { color: pal.danger, type: "dashed", width: 1.3 } },
-          { name: "Fit Line", type: "line", symbol: "none", data: pp.fit_line.x.map((x, i) => [x, pp.fit_line.z[i]]), lineStyle: { color: pal.curve, width: 2 } },
-          { name: "Data", type: "scatter", symbolSize: 6.5, data: pp.points.x.map((x, i) => [x, pp.points.z[i]]), itemStyle: { color: pal.accent } },
+          { name: "95% Lower CI", type: "line", symbol: "none", smooth: 0.15, data: pp.confidence_bands.x_low.map((x, i) => [x, pp.confidence_bands.z[i]]), lineStyle: { color: pal.danger, type: "solid", width: 1.15, opacity: 0.72 } },
+          { name: "95% Upper CI", type: "line", symbol: "none", smooth: 0.15, data: pp.confidence_bands.x_high.map((x, i) => [x, pp.confidence_bands.z[i]]), lineStyle: { color: pal.danger, type: "solid", width: 1.15, opacity: 0.72 } },
+          {
+            name: "Fit Line",
+            type: "line",
+            symbol: "none",
+            data: pp.fit_line.x.map((x, i) => [x, pp.fit_line.z[i]]),
+            lineStyle: { color: pal.danger, width: 2 },
+            markLine: {
+              symbol: ["none", "none"],
+              silent: true,
+              animation: false,
+              data: percentCfg.markLineData,
+            },
+          },
+          { name: "Data", type: "scatter", symbolSize: 6.2, data: pp.points.x.map((x, i) => [x, pp.points.z[i]]), itemStyle: { color: pal.accent } },
         ],
       };
     }
-    // Multi-Y or Grouped Normal Probability Plot (Benard median ranks + per-group fit lines)
+    // Multi-Y or Grouped Normal Probability Plot (Benard median ranks + full [0.1%, 99.9%] fit lines)
     const validBuckets = grouped.buckets.filter((b) => b.vals.length >= 3).slice(0, 12);
     if (validBuckets.length === 0) return { title: { text: "Need >= 3 numeric values per series", left: "center", top: "middle" } };
     const ppSeries: any[] = [];
+    const allX: number[] = [];
+    const allZ: number[] = [];
+    const zSpan = 3.090232306;
     validBuckets.forEach((b, bi) => {
       const sorted = b.vals.slice().sort((a, b2) => a - b2);
       const n = sorted.length;
       const color = palette[bi % palette.length];
-      const pts = sorted.map((x, i) => [x, normPpfApprox((i + 1 - 0.3) / (n + 0.4))]);
+      const pts = sorted.map((x, i) => {
+        const z = normPpfApprox((i + 1 - 0.3) / (n + 0.4));
+        allX.push(x);
+        allZ.push(z);
+        return [x, z];
+      });
       const mean = sorted.reduce((a, v) => a + v, 0) / n;
       const sd = Math.sqrt(sorted.reduce((a, v) => a + (v - mean) ** 2, 0) / Math.max(1, n - 1));
       if (sd > 1e-12) {
+        allX.push(mean - zSpan * sd, mean + zSpan * sd);
         ppSeries.push({
           name: `${b.label} Fit`,
           type: "line",
           symbol: "none",
           data: [
-            [mean - 2.6 * sd, -2.6],
-            [mean + 2.6 * sd, 2.6],
+            [mean - zSpan * sd, -zSpan],
+            [mean + zSpan * sd, zSpan],
           ],
           lineStyle: { color, width: 1.7, type: validBuckets.length > 1 ? "solid" : "dashed" },
         });
@@ -756,13 +801,38 @@ export function buildGraphChartOption(
         itemStyle: { color },
       });
     });
+    const percentCfg = buildNormalProbPercentAxisConfig(allZ, pal.grid, pal.muted, compact, "Percent");
+    if (ppSeries.length > 0) {
+      ppSeries[0].markLine = {
+        symbol: ["none", "none"],
+        silent: true,
+        animation: false,
+        data: percentCfg.markLineData,
+      };
+    }
+    const xAxisSpec = computeSnappedUniformAxis(allX, 0.04, 6);
     return {
       title: { text: title, left: "center", top: 6, textStyle: { fontSize: 12.5, fontWeight: 600, color: pal.text } },
-      legend: { top: 32, left: "center", textStyle: { color: pal.muted, fontSize: 10 } },
-      grid: { left: 22, right: 20, top: 40, bottom: 38, containLabel: true },
-      tooltip: { trigger: "item" },
-      xAxis: { type: "value", scale: true, name: spec.yLabel || validBuckets[0].yName, nameLocation: "middle", nameGap: 24, splitLine: { lineStyle: { color: pal.grid } }, axisLabel: { color: pal.muted, fontSize: 10 } },
-      yAxis: { type: "value", scale: true, name: "Normal Score (z)", nameLocation: "middle", nameGap: 38, splitLine: { lineStyle: { color: pal.grid } }, axisLabel: { color: pal.muted, fontSize: 10 } },
+      legend: { bottom: 4, left: "center", textStyle: { color: pal.muted, fontSize: 10 } },
+      grid: { left: compact ? 46 : 58, right: 20, top: 44, bottom: compact ? 36 : 58 },
+      tooltip: {
+        trigger: "item",
+        formatter: (par: any) => {
+          if (!Array.isArray(par.value)) return "";
+          const pct = (normCdfApprox(par.value[1]) * 100).toFixed(2);
+          return `<b>${par.seriesName || ""}</b><br/>Value: <b>${fmtVal(par.value[0], 4)}</b><br/>Percent: <b>${pct}%</b><br/>Z: <b>${fmtVal(par.value[1], 3)}</b>`;
+        },
+      },
+      xAxis: {
+        type: "value",
+        ...xAxisSpec,
+        name: spec.yLabel || validBuckets[0].yName,
+        nameLocation: "middle",
+        nameGap: 24,
+        splitLine: { lineStyle: { color: pal.grid } },
+        axisLabel: { color: pal.muted, fontSize: 10, showMinLabel: true, showMaxLabel: true },
+      },
+      yAxis: percentCfg.yAxisConfig,
       series: ppSeries,
     };
   }

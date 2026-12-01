@@ -913,14 +913,17 @@ export const SubDialogModal: React.FC<Props> = ({
 
         {toolId === "probability-plot" && (
           <div className="field-row" style={{ marginTop: 8 }}>
-            <label>Normality Test:</label>
+            <label>Primary Normality Test (Full Battery Always Computed):</label>
             <select
               className="mt-select"
               value={draft.normalityTest ?? "ad"}
               onChange={(e) => setField("normalityTest", e.target.value)}
             >
-              <option value="ad">Anderson-Darling (default)</option>
-              <option value="rj">Ryan-Joiner (Similar to Shapiro-Wilk)</option>
+              <option value="ad">Anderson-Darling (default, tail-weighted)</option>
+              <option value="sw">Shapiro-Wilk (highest overall omnibus power)</option>
+              <option value="rj">Ryan-Joiner (normal-score correlation)</option>
+              <option value="dagostino">D'Agostino-Pearson K² (skewness &amp; kurtosis)</option>
+              <option value="lilliefors">Lilliefors (corrected Kolmogorov-Smirnov)</option>
               <option value="ks">Kolmogorov-Smirnov</option>
             </select>
           </div>

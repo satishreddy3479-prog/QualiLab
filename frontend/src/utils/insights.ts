@@ -187,18 +187,27 @@ export function computeInsightBanner(item: OutputItem): InsightBanner | null {
     };
   }
 
-  // 4. Anderson-Darling Normality Test
+  // 4. Multi-Test Normality & Subtle Departure Diagnostics
   if (item.toolId === "probability-plot" && typeof p.anderson_darling?.p_value === "number") {
     const pv = p.anderson_darling.p_value;
+    const subtle = p.subtle_diagnostics as Record<string, any> | undefined;
+    if (subtle && subtle.consensus_normal === false && pv >= 0.05) {
+      return {
+        tone: "warn",
+        headline: `Subtle Departure Flagged (${subtle.shape_classification || "Non-Normal"}): ${subtle.strictest_test} p = ${fmtNum(subtle.strictest_p_value, 4)} < 0.05 (AD p = ${fmtNum(pv, 3)})`,
+        detail: "Inspect the Detrended Worm Plot view & Multi-Test Battery below for localized shifts or bimodality.",
+      };
+    }
     if (pv >= 0.05) {
       return {
         tone: "good",
         headline: `Consistent with Normal Distribution: AD p = ${fmtNum(pv, 3)} ≥ 0.05`,
+        detail: subtle?.shape_classification ? `Classification: ${subtle.shape_classification} • Multi-test battery consensus normal.` : undefined,
       };
     }
     return {
       tone: "warn",
-      headline: `Non-Normal Data Detected: AD p = ${fmtNum(pv, 4)} < 0.05`,
+      headline: `Non-Normal Data Detected (${subtle?.shape_classification || "Reject H₀"}): AD p = ${fmtNum(pv, 4)} < 0.05`,
     };
   }
 
