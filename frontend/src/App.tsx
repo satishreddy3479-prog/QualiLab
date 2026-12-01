@@ -46,14 +46,26 @@ const ImportPreviewDialog = lazy(() =>
 const WorksheetToolDialog = lazy(() =>
   import("./components/WorksheetToolDialog").then((m) => ({ default: m.WorksheetToolDialog }))
 );
+const CalcToolDialog = lazy(() =>
+  import("./components/CalcToolDialog").then((m) => ({ default: m.CalcToolDialog }))
+);
 import {
   AnalysisToolId,
+  CalcToolId,
   OutputItem,
   StudyLockMetadata,
   Worksheet,
   WorksheetColumn,
   WorksheetToolId,
 } from "./types/minitab";
+import {
+  CALC_DISTRIBUTIONS,
+  MATRIX_MENU_ITEMS,
+  PATTERNED_MENU_ITEMS,
+  PROB_DISTRIBUTIONS,
+  RESAMPLING_MENU_ITEMS,
+  isReadOnlyCalcTool,
+} from "./utils/calcMenu";
 import { ImportedColSpec } from "./utils/api";
 import { buildRawAuditSnapshot, downloadBackendFile, downloadBlob } from "./utils/exportReport";
 import { StoredColumnEntry, applyStoredColumnsToWorksheet } from "./utils/worksheetStorage";
@@ -285,7 +297,9 @@ export const App: React.FC = () => {
   const [outputs, setOutputs] = useState<OutputItem[]>([]);
   const [activeOutputId, setActiveOutputId] = useState<string | null>(null);
   const [openMenu, setOpenMenu] = useState<MenuKey>(null);
+  const [calcSubmenu, setCalcSubmenu] = useState<string | null>(null);
   const [statSubmenu, setStatSubmenu] = useState<string | null>("Basic Statistics");
+  const [calcSeed, setCalcSeed] = useState<number | null>(null);
   const [activeTool, setActiveTool] = useState<AnalysisToolId | null>(null);
   const [activeWsTool, setActiveWsTool] = useState<WorksheetToolId | null>(null);
   const [showExportDialog, setShowExportDialog] = useState<boolean>(false);
@@ -484,8 +498,9 @@ export const App: React.FC = () => {
       studyLock,
       theme,
       accentPreset,
+      calcSeed,
     }),
-    [worksheets, activeWs.id, outputs, pinnedIds, reportMeta, studyLock, theme, accentPreset]
+    [worksheets, activeWs.id, outputs, pinnedIds, reportMeta, studyLock, theme, accentPreset, calcSeed]
   );
 
   useEffect(() => {
@@ -935,7 +950,9 @@ export const App: React.FC = () => {
 
   const openWsTool = (id: WorksheetToolId, forceInline = false) => {
     setOpenMenu(null);
-    if (guardStudyLock("modify worksheet data")) return;
+    setCalcSubmenu(null);
+    const readOnlyCalc = id.startsWith("calc-") && isReadOnlyCalcTool(id as CalcToolId);
+    if (!readOnlyCalc && guardStudyLock("modify worksheet data")) return;
     setLastToolAction({ kind: "worksheet-tool", wsToolId: id });
     if (popoutTools && !forceInline) {
       void popoutToolWindow("worksheet-tool", { wsToolId: id }).then((opened) => {
@@ -1062,6 +1079,7 @@ export const App: React.FC = () => {
     setReportMeta,
     setIsDirty,
     setStatusMsg,
+    setCalcSeed,
     openTool,
     openWsTool,
     openGraph,
@@ -1077,6 +1095,7 @@ export const App: React.FC = () => {
     setReportMeta,
     setIsDirty,
     setStatusMsg,
+    setCalcSeed,
     openTool,
     openWsTool,
     openGraph,
@@ -1112,6 +1131,9 @@ export const App: React.FC = () => {
         case "REPORT_META_CHANGE":
           h.setReportMeta(msg.meta);
           h.setIsDirty(true);
+          break;
+        case "SET_CALC_SEED":
+          h.setCalcSeed(msg.seed);
           break;
         case "STATUS_MSG":
           h.setStatusMsg(msg.msg);
@@ -1167,9 +1189,54 @@ export const App: React.FC = () => {
       { id: "data-subset", label: "Subset / Filter Worksheet", category: "Data", iconKey: "data-subset", keywords: "filter where condition", run: () => openWsTool("data-subset") },
       { id: "data-split", label: "Split Worksheet by Group", category: "Data", iconKey: "data-split", keywords: "group tabs", run: () => openWsTool("data-split") },
       { id: "data-recode", label: "Recode Values", category: "Data", iconKey: "data-recode", keywords: "replace map text numeric", run: () => openWsTool("data-recode") },
-      { id: "calc-pat", label: "Make Patterned Data", category: "Calc", iconKey: "calc-patterned", run: () => openWsTool("calc-patterned") },
-      { id: "calc-rand", label: "Random Data Generator", category: "Calc", iconKey: "calc-random", run: () => openWsTool("calc-random") },
-      { id: "calc-expr", label: "Calculator (Column Expression)", category: "Calc", iconKey: "calc-expression", run: () => openWsTool("calc-expression") },
+      { id: "calc-expr", label: "Calculator (Column Expression)", category: "Calc", iconKey: "calc-expression", keywords: "formula expression math", run: () => openWsTool("calc-expression") },
+      { id: "calc-col-stats", label: "Column Statistics...", category: "Calc", iconKey: "calc-col-stats", keywords: "mean stdev sum median min max", run: () => openWsTool("calc-col-stats") },
+      { id: "calc-row-stats", label: "Row Statistics...", category: "Calc", iconKey: "calc-row-stats", keywords: "row mean sum stdev across columns", run: () => openWsTool("calc-row-stats") },
+      { id: "calc-standardize", label: "Standardize...", category: "Calc", iconKey: "calc-standardize", keywords: "zscore normalize center scale min max", run: () => openWsTool("calc-standardize") },
+      ...PATTERNED_MENU_ITEMS.map((it) => ({
+        id: it.id,
+        label: `Make Patterned Data • ${it.label}`,
+        category: "Calc • Patterned Data",
+        iconKey: it.id,
+        keywords: "patterned sequence date text numbers",
+        run: () => openWsTool(it.id),
+      })),
+      { id: "calc-mesh", label: "Make Mesh Data...", category: "Calc", iconKey: "calc-mesh", keywords: "mesh grid surface coordinates", run: () => openWsTool("calc-mesh") },
+      { id: "calc-indicator", label: "Make Indicator Variables...", category: "Calc", iconKey: "calc-indicator", keywords: "dummy variables one hot encoding", run: () => openWsTool("calc-indicator") },
+      { id: "calc-set-base", label: "Set Base (RNG Seed)...", category: "Calc", iconKey: "calc-set-base", keywords: "seed rng random base", run: () => openWsTool("calc-set-base") },
+      { id: "calc-sample-cols", label: "Random Data • Sample From Columns...", category: "Calc • Random Data", iconKey: "calc-sample-columns", keywords: "sample columns without replacement", run: () => openWsTool("calc-sample-columns") },
+      ...CALC_DISTRIBUTIONS.map((d) => ({
+        id: `calc-random-${d.key}`,
+        label: `Random Data • ${d.label}...`,
+        category: "Calc • Random Data",
+        iconKey: `calc-random-${d.key}`,
+        keywords: `random distribution generate ${d.label} ${d.key}`,
+        run: () => openWsTool(`calc-random-${d.key}` as CalcToolId),
+      })),
+      ...RESAMPLING_MENU_ITEMS.map((it) => ({
+        id: it.id,
+        label: `Resampling • ${it.label}`,
+        category: "Calc • Resampling",
+        iconKey: it.id,
+        keywords: "bootstrap permutation randomization test resampling",
+        run: () => openWsTool(it.id),
+      })),
+      ...PROB_DISTRIBUTIONS.map((d) => ({
+        id: `calc-prob-${d.key}`,
+        label: `Probability Distributions • ${d.label}...`,
+        category: "Calc • Probability",
+        iconKey: `calc-prob-${d.key}`,
+        keywords: `pdf pmf cdf inverse quantile probability ${d.label}`,
+        run: () => openWsTool(`calc-prob-${d.key}` as CalcToolId),
+      })),
+      ...MATRIX_MENU_ITEMS.map((it) => ({
+        id: it.id,
+        label: `Matrices • ${it.label}`,
+        category: "Calc • Matrices",
+        iconKey: it.id,
+        keywords: "matrix transpose invert eigen diagonal arithmetic",
+        run: () => openWsTool(it.id),
+      })),
       { id: "ws-import", label: "Import CSV / Excel File", category: "File", iconKey: "file-ws", keywords: "xlsx xls csv tsv txt excel open data", run: () => { if (!guardStudyLock("import external data")) fileInputRef.current?.click(); } },
       { id: "ws-save", label: "Save Portable Project (.qlab)", category: "File", iconKey: "file-save", keywords: "save project qprj", run: () => void handleSaveProject() },
       { id: "ws-lock", label: studyLock.locked ? "Manage Study Lock (Read-Only)..." : "Finalize / Lock Study (Read-Only)...", category: "File", iconKey: "file-save", keywords: "lock finalize ppap iatf read only sign off", run: () => openStudyLockDialog() },
@@ -1392,25 +1459,256 @@ export const App: React.FC = () => {
             )}
 
             {openMenu === menu && menu === "Calc" && (
-              <div className="menu-dropdown">
-                <button className="menu-entry" onClick={() => openWsTool("calc-expression")}>
+              <div className="menu-dropdown" style={{ minWidth: 235 }}>
+                <button
+                  className="menu-entry"
+                  onMouseEnter={() => setCalcSubmenu(null)}
+                  onClick={() => openWsTool("calc-expression")}
+                >
                   <span className="menu-item-content">
                     <span className="menu-icon-slot"><ToolMiniIcon id="calc-expression" category="Calc" /></span>
-                    <span>Calculator (Column Formula)...</span>
+                    <span>Calculator...</span>
                   </span>
                 </button>
-                <button className="menu-entry" onClick={() => openWsTool("calc-patterned")}>
+                <button
+                  className="menu-entry"
+                  onMouseEnter={() => setCalcSubmenu(null)}
+                  onClick={() => openWsTool("calc-col-stats")}
+                >
                   <span className="menu-item-content">
-                    <span className="menu-icon-slot"><ToolMiniIcon id="calc-patterned" category="Calc" /></span>
-                    <span>Make Patterned Data...</span>
+                    <span className="menu-icon-slot"><ToolMiniIcon id="calc-col-stats" category="Calc" /></span>
+                    <span>Column Statistics...</span>
                   </span>
                 </button>
-                <button className="menu-entry" onClick={() => openWsTool("calc-random")}>
+                <button
+                  className="menu-entry"
+                  onMouseEnter={() => setCalcSubmenu(null)}
+                  onClick={() => openWsTool("calc-row-stats")}
+                >
                   <span className="menu-item-content">
-                    <span className="menu-icon-slot"><ToolMiniIcon id="calc-random" category="Calc" /></span>
-                    <span>Random Data...</span>
+                    <span className="menu-icon-slot"><ToolMiniIcon id="calc-row-stats" category="Calc" /></span>
+                    <span>Row Statistics...</span>
                   </span>
                 </button>
+                <button
+                  className="menu-entry"
+                  onMouseEnter={() => setCalcSubmenu(null)}
+                  onClick={() => openWsTool("calc-standardize")}
+                >
+                  <span className="menu-item-content">
+                    <span className="menu-icon-slot"><ToolMiniIcon id="calc-standardize" category="Calc" /></span>
+                    <span>Standardize...</span>
+                  </span>
+                </button>
+                <div className="menu-divider" />
+
+                <div className="menu-sub-wrap" onMouseEnter={() => setCalcSubmenu("patterned")}>
+                  <button
+                    className="menu-entry"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setCalcSubmenu("patterned");
+                    }}
+                  >
+                    <span className="menu-item-content">
+                      <span className="menu-icon-slot"><ToolMiniIcon id="calc-patterned" category="Calc" /></span>
+                      <span>Make Patterned Data</span>
+                    </span>
+                    <span className="menu-arrow">▶</span>
+                  </button>
+                  {calcSubmenu === "patterned" && (
+                    <div className="menu-submenu">
+                      {PATTERNED_MENU_ITEMS.map((it, idx) => (
+                        <React.Fragment key={it.id}>
+                          {idx === 3 && <div className="menu-divider" />}
+                          <button className="menu-entry" onClick={() => openWsTool(it.id)}>
+                            <span className="menu-item-content">
+                              <span className="menu-icon-slot"><ToolMiniIcon id={it.id} category="Calc" /></span>
+                              <span>{it.label}</span>
+                            </span>
+                          </button>
+                        </React.Fragment>
+                      ))}
+                    </div>
+                  )}
+                </div>
+
+                <button
+                  className="menu-entry"
+                  onMouseEnter={() => setCalcSubmenu(null)}
+                  onClick={() => openWsTool("calc-mesh")}
+                >
+                  <span className="menu-item-content">
+                    <span className="menu-icon-slot"><ToolMiniIcon id="calc-mesh" category="Calc" /></span>
+                    <span>Make Mesh Data...</span>
+                  </span>
+                </button>
+                <button
+                  className="menu-entry"
+                  onMouseEnter={() => setCalcSubmenu(null)}
+                  onClick={() => openWsTool("calc-indicator")}
+                >
+                  <span className="menu-item-content">
+                    <span className="menu-icon-slot"><ToolMiniIcon id="calc-indicator" category="Calc" /></span>
+                    <span>Make Indicator Variables...</span>
+                  </span>
+                </button>
+                <div className="menu-divider" />
+
+                <button
+                  className="menu-entry"
+                  onMouseEnter={() => setCalcSubmenu(null)}
+                  onClick={() => openWsTool("calc-set-base")}
+                >
+                  <span className="menu-item-content">
+                    <span className="menu-icon-slot"><ToolMiniIcon id="calc-set-base" category="Calc" /></span>
+                    <span>Set Base...{calcSeed !== null ? ` (${calcSeed})` : ""}</span>
+                  </span>
+                </button>
+
+                <div className="menu-sub-wrap" onMouseEnter={() => setCalcSubmenu("random")}>
+                  <button
+                    className="menu-entry"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setCalcSubmenu("random");
+                    }}
+                  >
+                    <span className="menu-item-content">
+                      <span className="menu-icon-slot"><ToolMiniIcon id="calc-random" category="Calc" /></span>
+                      <span>Random Data</span>
+                    </span>
+                    <span className="menu-arrow">▶</span>
+                  </button>
+                  {calcSubmenu === "random" && (
+                    <div className="menu-submenu">
+                      <button className="menu-entry" onClick={() => openWsTool("calc-sample-columns")}>
+                        <span className="menu-item-content">
+                          <span className="menu-icon-slot"><ToolMiniIcon id="calc-sample-columns" category="Calc" /></span>
+                          <span>Sample From Columns...</span>
+                        </span>
+                      </button>
+                      <div className="menu-divider" />
+                      {CALC_DISTRIBUTIONS.map((d, idx) => {
+                        const prev = CALC_DISTRIBUTIONS[idx - 1];
+                        const needDiv = prev && prev.group !== d.group;
+                        return (
+                          <React.Fragment key={d.key}>
+                            {needDiv && <div className="menu-divider" />}
+                            <button
+                              className="menu-entry"
+                              onClick={() => openWsTool(`calc-random-${d.key}` as CalcToolId)}
+                            >
+                              <span className="menu-item-content">
+                                <span className="menu-icon-slot"><ToolMiniIcon id={`calc-random-${d.key}`} category="Calc" /></span>
+                                <span>{d.label}...</span>
+                              </span>
+                            </button>
+                          </React.Fragment>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+
+                <div className="menu-sub-wrap" onMouseEnter={() => setCalcSubmenu("resampling")}>
+                  <button
+                    className="menu-entry"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setCalcSubmenu("resampling");
+                    }}
+                  >
+                    <span className="menu-item-content">
+                      <span className="menu-icon-slot"><ToolMiniIcon id="calc-resampling" category="Calc" /></span>
+                      <span>Resampling</span>
+                    </span>
+                    <span className="menu-arrow">▶</span>
+                  </button>
+                  {calcSubmenu === "resampling" && (
+                    <div className="menu-submenu" style={{ minWidth: 280 }}>
+                      {RESAMPLING_MENU_ITEMS.map((it, idx) => (
+                        <React.Fragment key={it.id}>
+                          {idx === 2 && <div className="menu-divider" />}
+                          <button className="menu-entry" onClick={() => openWsTool(it.id)}>
+                            <span className="menu-item-content">
+                              <span className="menu-icon-slot"><ToolMiniIcon id={it.id} category="Calc" /></span>
+                              <span>{it.label}</span>
+                            </span>
+                          </button>
+                        </React.Fragment>
+                      ))}
+                    </div>
+                  )}
+                </div>
+
+                <div className="menu-sub-wrap" onMouseEnter={() => setCalcSubmenu("prob")}>
+                  <button
+                    className="menu-entry"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setCalcSubmenu("prob");
+                    }}
+                  >
+                    <span className="menu-item-content">
+                      <span className="menu-icon-slot"><ToolMiniIcon id="calc-prob-dist" category="Calc" /></span>
+                      <span>Probability Distributions</span>
+                    </span>
+                    <span className="menu-arrow">▶</span>
+                  </button>
+                  {calcSubmenu === "prob" && (
+                    <div className="menu-submenu">
+                      {PROB_DISTRIBUTIONS.map((d, idx) => {
+                        const prev = PROB_DISTRIBUTIONS[idx - 1];
+                        const needDiv = prev && prev.group !== d.group;
+                        return (
+                          <React.Fragment key={d.key}>
+                            {needDiv && <div className="menu-divider" />}
+                            <button
+                              className="menu-entry"
+                              onClick={() => openWsTool(`calc-prob-${d.key}` as CalcToolId)}
+                            >
+                              <span className="menu-item-content">
+                                <span className="menu-icon-slot"><ToolMiniIcon id={`calc-prob-${d.key}`} category="Calc" /></span>
+                                <span>{d.label}...</span>
+                              </span>
+                            </button>
+                          </React.Fragment>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+
+                <div className="menu-divider" />
+
+                <div className="menu-sub-wrap" onMouseEnter={() => setCalcSubmenu("matrices")}>
+                  <button
+                    className="menu-entry"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setCalcSubmenu("matrices");
+                    }}
+                  >
+                    <span className="menu-item-content">
+                      <span className="menu-icon-slot"><ToolMiniIcon id="calc-matrices" category="Calc" /></span>
+                      <span>Matrices</span>
+                    </span>
+                    <span className="menu-arrow">▶</span>
+                  </button>
+                  {calcSubmenu === "matrices" && (
+                    <div className="menu-submenu">
+                      {MATRIX_MENU_ITEMS.map((it) => (
+                        <button key={it.id} className="menu-entry" onClick={() => openWsTool(it.id)}>
+                          <span className="menu-item-content">
+                            <span className="menu-icon-slot"><ToolMiniIcon id={it.id} category="Calc" /></span>
+                            <span>{it.label}</span>
+                          </span>
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </div>
               </div>
             )}
 
@@ -2149,6 +2447,7 @@ export const App: React.FC = () => {
           )}
         </span>
         <span>
+          {calcSeed !== null ? `RNG Base: ${calcSeed} • ` : ""}
           {isDirty ? "Unsaved • " : ""}
           {activeWs.name} • {populatedRowCount} populated rows × {activeWs.columns.length} cols
         </span>
@@ -2172,20 +2471,40 @@ export const App: React.FC = () => {
         )}
 
         {activeWsTool && (
-          <WorksheetToolDialog
-            toolId={activeWsTool}
-            worksheet={activeWs}
-            onClose={() => setActiveWsTool(null)}
-            onUpdateWorksheet={handleUpdateWorksheet}
-            onAddPopulatedWorksheet={handleAddPopulatedWorksheet}
-            onStatus={setStatusMsg}
-            onPopoutWindow={() => {
-              const id = activeWsTool;
-              void popoutToolWindow("worksheet-tool", { wsToolId: id }).then((ok) => {
-                if (ok) setActiveWsTool(null);
-              });
-            }}
-          />
+          activeWsTool.startsWith("calc-") ? (
+            <CalcToolDialog
+              toolId={activeWsTool as CalcToolId}
+              worksheet={activeWs}
+              calcSeed={calcSeed}
+              readOnly={studyLock.locked}
+              onSetCalcSeed={setCalcSeed}
+              onClose={() => setActiveWsTool(null)}
+              onUpdateWorksheet={handleUpdateWorksheet}
+              onAddOutput={handleResult}
+              onStatus={setStatusMsg}
+              onPopoutWindow={() => {
+                const id = activeWsTool;
+                void popoutToolWindow("worksheet-tool", { wsToolId: id }).then((ok) => {
+                  if (ok) setActiveWsTool(null);
+                });
+              }}
+            />
+          ) : (
+            <WorksheetToolDialog
+              toolId={activeWsTool}
+              worksheet={activeWs}
+              onClose={() => setActiveWsTool(null)}
+              onUpdateWorksheet={handleUpdateWorksheet}
+              onAddPopulatedWorksheet={handleAddPopulatedWorksheet}
+              onStatus={setStatusMsg}
+              onPopoutWindow={() => {
+                const id = activeWsTool;
+                void popoutToolWindow("worksheet-tool", { wsToolId: id }).then((ok) => {
+                  if (ok) setActiveWsTool(null);
+                });
+              }}
+            />
+          )
         )}
 
         {showExportDialog && (

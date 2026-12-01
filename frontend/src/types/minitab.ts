@@ -115,7 +115,72 @@ export type AnalysisToolId =
   | "rel-life-regression"
   | "rel-alt"
   | "rel-warranty"
-  | "doe-analyze-mixture";
+  | "doe-analyze-mixture"
+  | "calc-output";
+
+export type CalcRandomDistKey =
+  | "chi2"
+  | "normal"
+  | "mvn"
+  | "f"
+  | "t"
+  | "uniform"
+  | "bernoulli"
+  | "binomial"
+  | "geometric"
+  | "negbinomial"
+  | "hypergeometric"
+  | "discrete"
+  | "integer"
+  | "poisson"
+  | "beta"
+  | "cauchy"
+  | "exponential"
+  | "gamma"
+  | "laplace"
+  | "lev"
+  | "logistic"
+  | "loglogistic"
+  | "lognormal"
+  | "sev"
+  | "triangular"
+  | "weibull";
+
+export type CalcProbDistKey = Exclude<
+  CalcRandomDistKey,
+  "mvn" | "bernoulli" | "discrete" | "integer"
+>;
+
+export type CalcToolId =
+  | "calc-expression"
+  | "calc-col-stats"
+  | "calc-row-stats"
+  | "calc-standardize"
+  | "calc-patterned"
+  | "calc-patterned-arbitrary"
+  | "calc-patterned-text"
+  | "calc-patterned-date-simple"
+  | "calc-patterned-date-arbitrary"
+  | "calc-mesh"
+  | "calc-indicator"
+  | "calc-set-base"
+  | "calc-sample-columns"
+  | "calc-random"
+  | `calc-random-${CalcRandomDistKey}`
+  | "calc-resample-boot-1sample"
+  | "calc-resample-boot-2sample"
+  | "calc-resample-rand-1mean"
+  | "calc-resample-rand-1prop"
+  | "calc-resample-rand-2means"
+  | "calc-prob-dist"
+  | `calc-prob-${CalcProbDistKey}`
+  | "calc-matrix-import"
+  | "calc-matrix-transpose"
+  | "calc-matrix-invert"
+  | "calc-matrix-constant"
+  | "calc-matrix-diagonal"
+  | "calc-matrix-eigen"
+  | "calc-matrix-arithmetic";
 
 export type WorksheetToolId =
   | "data-stack"
@@ -124,14 +189,12 @@ export type WorksheetToolId =
   | "data-subset"
   | "data-split"
   | "data-recode"
-  | "calc-patterned"
-  | "calc-random"
-  | "calc-expression"
   | "doe-create-factorial"
   | "doe-create-rsm"
   | "doe-create-taguchi"
   | "doe-create-mixture"
-  | "doe-create-optimal";
+  | "doe-create-optimal"
+  | CalcToolId;
 
 export interface ExcludedRowAuditEntry {
   row: number;

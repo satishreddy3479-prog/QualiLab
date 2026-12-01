@@ -156,6 +156,30 @@ _LAZY_IMPORTS: dict[str, tuple[str, str]] = {
     "probit_analysis": ("stat_engine.reliability.models", "probit_analysis"),
     "regression_life_data": ("stat_engine.reliability.models", "regression_life_data"),
     "warranty_analysis": ("stat_engine.reliability.models", "warranty_analysis"),
+    "compute_column_statistics": ("stat_engine.data_calc.calc_suite", "compute_column_statistics"),
+    "compute_row_statistics": ("stat_engine.data_calc.calc_suite", "compute_row_statistics"),
+    "standardize_columns": ("stat_engine.data_calc.calc_suite", "standardize_columns"),
+    "generate_patterned_arbitrary": ("stat_engine.data_calc.calc_suite", "generate_patterned_arbitrary"),
+    "generate_patterned_text": ("stat_engine.data_calc.calc_suite", "generate_patterned_text"),
+    "generate_patterned_dates_simple": ("stat_engine.data_calc.calc_suite", "generate_patterned_dates_simple"),
+    "generate_patterned_dates_arbitrary": ("stat_engine.data_calc.calc_suite", "generate_patterned_dates_arbitrary"),
+    "make_mesh_data": ("stat_engine.data_calc.calc_suite", "make_mesh_data"),
+    "make_indicator_variables": ("stat_engine.data_calc.calc_suite", "make_indicator_variables"),
+    "sample_from_columns": ("stat_engine.data_calc.random_gen", "sample_from_columns"),
+    "generate_random_distribution": ("stat_engine.data_calc.random_gen", "generate_random_distribution"),
+    "bootstrap_1sample": ("stat_engine.data_calc.resampling", "bootstrap_1sample"),
+    "bootstrap_2sample_means": ("stat_engine.data_calc.resampling", "bootstrap_2sample_means"),
+    "randomization_test_1mean": ("stat_engine.data_calc.resampling", "randomization_test_1mean"),
+    "randomization_test_1prop": ("stat_engine.data_calc.resampling", "randomization_test_1prop"),
+    "randomization_test_2means": ("stat_engine.data_calc.resampling", "randomization_test_2means"),
+    "evaluate_probability_distribution": ("stat_engine.data_calc.prob_calc", "evaluate_probability_distribution"),
+    "matrix_transpose": ("stat_engine.data_calc.matrices", "matrix_transpose"),
+    "matrix_invert": ("stat_engine.data_calc.matrices", "matrix_invert"),
+    "matrix_define_constant": ("stat_engine.data_calc.matrices", "matrix_define_constant"),
+    "matrix_diagonal": ("stat_engine.data_calc.matrices", "matrix_diagonal"),
+    "matrix_eigen": ("stat_engine.data_calc.matrices", "matrix_eigen"),
+    "matrix_arithmetic": ("stat_engine.data_calc.matrices", "matrix_arithmetic"),
+    "parse_text_grid_to_matrix": ("stat_engine.data_calc.matrices", "parse_text_grid_to_matrix"),
 }
 
 
@@ -584,6 +608,160 @@ class RandomDataRequest(BaseModel):
 class CalcExprRequest(BaseModel):
     expression: str
     columns: dict[str, list[Any]]
+
+
+class ColumnStatsRequest(BaseModel):
+    values: list[Any]
+    stat: Literal[
+        "sum", "mean", "stdev", "variance", "median", "minimum", "maximum", "range", "n", "n_missing", "ssq"
+    ] = "mean"
+    variable_name: str = "C1"
+
+
+class RowStatsRequest(BaseModel):
+    columns: list[list[Any]]
+    stat: Literal[
+        "sum", "mean", "stdev", "variance", "median", "minimum", "maximum", "range", "n", "n_missing", "ssq"
+    ] = "mean"
+
+
+class StandardizeRequest(BaseModel):
+    columns: list[list[Any]]
+    column_names: list[str] | None = None
+    method: Literal["zscore", "subtract_mean", "divide_sd", "specify", "range_0_1", "range_pm1"] = "zscore"
+    subtract_val: float = 0.0
+    divide_val: float = 1.0
+
+
+class PatternedArbitraryNumRequest(BaseModel):
+    values: list[float]
+    repeat_each: int = 1
+    repeat_sequence: int = 1
+
+
+class PatternedTextRequest(BaseModel):
+    values: list[str]
+    repeat_each: int = 1
+    repeat_sequence: int = 1
+
+
+class PatternedDateSimpleRequest(BaseModel):
+    start_iso: str
+    end_iso: str
+    step: int = 1
+    unit: Literal["days", "weeks", "months", "hours"] = "days"
+    repeat_each: int = 1
+    repeat_sequence: int = 1
+
+
+class PatternedDateArbitraryRequest(BaseModel):
+    dates_iso: list[str]
+    repeat_each: int = 1
+    repeat_sequence: int = 1
+
+
+class MeshDataRequest(BaseModel):
+    x_low: float
+    x_high: float
+    nx: int = 10
+    y_low: float
+    y_high: float
+    ny: int = 10
+
+
+class IndicatorVarRequest(BaseModel):
+    values: list[Any]
+    column_name: str = "Factor"
+
+
+class SampleColumnsRequest(BaseModel):
+    columns: list[list[Any]]
+    n: int = 30
+    replace: bool = False
+    seed: int | None = None
+
+
+class RandomDistRequest(BaseModel):
+    n: int = 30
+    distribution: str = "normal"
+    params: dict[str, Any] = Field(default_factory=dict)
+    seed: int | None = None
+
+
+class Boot1SampleRequest(BaseModel):
+    values: list[Any]
+    stat: Literal["mean", "median", "stdev", "variance", "iqr", "sum"] = "mean"
+    n_boot: int = 1000
+    confidence: float = 0.95
+    seed: int | None = None
+    variable_name: str = "Sample"
+
+
+class Boot2SampleRequest(BaseModel):
+    values1: list[Any]
+    values2: list[Any]
+    n_boot: int = 1000
+    confidence: float = 0.95
+    seed: int | None = None
+    name1: str = "Sample 1"
+    name2: str = "Sample 2"
+
+
+class RandTest1MeanRequest(BaseModel):
+    values: list[Any]
+    null_mean: float = 0.0
+    n_perm: int = 2000
+    alternative: Literal["two-sided", "greater", "less"] = "two-sided"
+    seed: int | None = None
+    variable_name: str = "Sample"
+
+
+class RandTest1PropRequest(BaseModel):
+    events: int
+    trials: int
+    null_p: float = 0.5
+    n_sim: int = 2000
+    alternative: Literal["two-sided", "greater", "less"] = "two-sided"
+    seed: int | None = None
+
+
+class RandTest2MeansRequest(BaseModel):
+    values1: list[Any]
+    values2: list[Any]
+    n_perm: int = 2000
+    alternative: Literal["two-sided", "greater", "less"] = "two-sided"
+    seed: int | None = None
+    name1: str = "Sample 1"
+    name2: str = "Sample 2"
+
+
+class CalcProbDistRequest(BaseModel):
+    distribution: str = "normal"
+    func_mode: Literal["pdf", "cdf", "invcdf"] = "cdf"
+    params: dict[str, Any] = Field(default_factory=dict)
+    values: list[Any] | None = None
+    input_constant: float | None = None
+
+
+class MatrixColsRequest(BaseModel):
+    columns: list[list[Any]]
+
+
+class MatrixConstantRequest(BaseModel):
+    rows: int = 3
+    cols: int = 3
+    value: float = 0.0
+
+
+class MatrixArithmeticRequest(BaseModel):
+    columns_a: list[list[Any]]
+    op: Literal["add", "sub", "mul", "scalar_mul"] = "add"
+    columns_b: list[list[Any]] | None = None
+    scalar: float = 1.0
+
+
+class MatrixImportTextRequest(BaseModel):
+    raw_text: str
 
 
 class CreateFactorialRequest(BaseModel):
@@ -1076,6 +1254,140 @@ def api_random(req: RandomDataRequest) -> dict[str, Any]:
 @app.post("/api/calc/evaluate")
 def api_calc_eval(req: CalcExprRequest) -> dict[str, Any]:
     return {"values": evaluate_column_expression(req.expression, req.columns)}
+
+
+@app.post("/api/calc/column-statistics")
+def api_calc_col_stats(req: ColumnStatsRequest) -> dict[str, Any]:
+    return compute_column_statistics(req.values, req.stat, req.variable_name)
+
+
+@app.post("/api/calc/row-statistics")
+def api_calc_row_stats(req: RowStatsRequest) -> dict[str, Any]:
+    return compute_row_statistics(req.columns, req.stat)
+
+
+@app.post("/api/calc/standardize")
+def api_calc_standardize(req: StandardizeRequest) -> dict[str, Any]:
+    return standardize_columns(req.columns, req.column_names, req.method, req.subtract_val, req.divide_val)
+
+
+@app.post("/api/calc/patterned-arbitrary")
+def api_calc_pat_arbitrary(req: PatternedArbitraryNumRequest) -> dict[str, Any]:
+    return {"values": generate_patterned_arbitrary(req.values, req.repeat_each, req.repeat_sequence)}
+
+
+@app.post("/api/calc/patterned-text")
+def api_calc_pat_text(req: PatternedTextRequest) -> dict[str, Any]:
+    return {"values": generate_patterned_text(req.values, req.repeat_each, req.repeat_sequence)}
+
+
+@app.post("/api/calc/patterned-date-simple")
+def api_calc_pat_date_simple(req: PatternedDateSimpleRequest) -> dict[str, Any]:
+    return {
+        "values": generate_patterned_dates_simple(
+            req.start_iso, req.end_iso, req.step, req.unit, req.repeat_each, req.repeat_sequence
+        )
+    }
+
+
+@app.post("/api/calc/patterned-date-arbitrary")
+def api_calc_pat_date_arbitrary(req: PatternedDateArbitraryRequest) -> dict[str, Any]:
+    return {"values": generate_patterned_dates_arbitrary(req.dates_iso, req.repeat_each, req.repeat_sequence)}
+
+
+@app.post("/api/calc/mesh")
+def api_calc_mesh(req: MeshDataRequest) -> dict[str, Any]:
+    return make_mesh_data(req.x_low, req.x_high, req.nx, req.y_low, req.y_high, req.ny)
+
+
+@app.post("/api/calc/indicator")
+def api_calc_indicator(req: IndicatorVarRequest) -> dict[str, Any]:
+    return make_indicator_variables(req.values, req.column_name)
+
+
+@app.post("/api/calc/sample-columns")
+def api_calc_sample_cols(req: SampleColumnsRequest) -> dict[str, Any]:
+    return sample_from_columns(req.columns, req.n, req.replace, req.seed)
+
+
+@app.post("/api/calc/random-dist")
+def api_calc_random_dist(req: RandomDistRequest) -> dict[str, Any]:
+    return generate_random_distribution(req.n, req.distribution, req.params, req.seed)
+
+
+@app.post("/api/calc/resample/boot-1sample")
+def api_calc_boot_1(req: Boot1SampleRequest) -> dict[str, Any]:
+    return bootstrap_1sample(req.values, req.stat, req.n_boot, req.confidence, req.seed, req.variable_name)
+
+
+@app.post("/api/calc/resample/boot-2sample")
+def api_calc_boot_2(req: Boot2SampleRequest) -> dict[str, Any]:
+    return bootstrap_2sample_means(
+        req.values1, req.values2, req.n_boot, req.confidence, req.seed, req.name1, req.name2
+    )
+
+
+@app.post("/api/calc/resample/rand-1mean")
+def api_calc_rand_1mean(req: RandTest1MeanRequest) -> dict[str, Any]:
+    return randomization_test_1mean(
+        req.values, req.null_mean, req.n_perm, req.alternative, req.seed, req.variable_name
+    )
+
+
+@app.post("/api/calc/resample/rand-1prop")
+def api_calc_rand_1prop(req: RandTest1PropRequest) -> dict[str, Any]:
+    return randomization_test_1prop(
+        req.events, req.trials, req.null_p, req.n_sim, req.alternative, req.seed
+    )
+
+
+@app.post("/api/calc/resample/rand-2means")
+def api_calc_rand_2means(req: RandTest2MeansRequest) -> dict[str, Any]:
+    return randomization_test_2means(
+        req.values1, req.values2, req.n_perm, req.alternative, req.seed, req.name1, req.name2
+    )
+
+
+@app.post("/api/calc/prob-dist")
+def api_calc_prob_dist(req: CalcProbDistRequest) -> dict[str, Any]:
+    return evaluate_probability_distribution(
+        req.distribution, req.func_mode, req.params, req.values, req.input_constant
+    )
+
+
+@app.post("/api/calc/matrix/transpose")
+def api_calc_mat_transpose(req: MatrixColsRequest) -> dict[str, Any]:
+    return matrix_transpose(req.columns)
+
+
+@app.post("/api/calc/matrix/invert")
+def api_calc_mat_invert(req: MatrixColsRequest) -> dict[str, Any]:
+    return matrix_invert(req.columns)
+
+
+@app.post("/api/calc/matrix/constant")
+def api_calc_mat_constant(req: MatrixConstantRequest) -> dict[str, Any]:
+    return matrix_define_constant(req.rows, req.cols, req.value)
+
+
+@app.post("/api/calc/matrix/diagonal")
+def api_calc_mat_diagonal(req: MatrixColsRequest) -> dict[str, Any]:
+    return matrix_diagonal(req.columns)
+
+
+@app.post("/api/calc/matrix/eigen")
+def api_calc_mat_eigen(req: MatrixColsRequest) -> dict[str, Any]:
+    return matrix_eigen(req.columns)
+
+
+@app.post("/api/calc/matrix/arithmetic")
+def api_calc_mat_arith(req: MatrixArithmeticRequest) -> dict[str, Any]:
+    return matrix_arithmetic(req.columns_a, req.op, req.columns_b, req.scalar)
+
+
+@app.post("/api/calc/matrix/import")
+def api_calc_mat_import(req: MatrixImportTextRequest) -> dict[str, Any]:
+    return parse_text_grid_to_matrix(req.raw_text)
 
 
 @app.post("/api/doe/create-factorial")

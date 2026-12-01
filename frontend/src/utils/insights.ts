@@ -47,6 +47,7 @@ export function getStatMenuCategoryKey(categoryName: string): CategoryKey {
 }
 
 export function getToolCategoryMeta(toolId: AnalysisToolId): ToolCategoryMeta {
+  if (toolId === "calc-output") return { key: "basic", label: "CALC" };
   if (CAPABILITY_TOOLS.has(toolId)) return { key: "quality", label: "CAPABILITY ANALYSIS" };
   if (MSA_TOOLS.has(toolId)) return { key: "quality", label: "MEASUREMENT SYSTEMS (MSA)" };
   if (QUALITY_TOOLS.has(toolId)) return { key: "quality", label: "QUALITY TOOLS" };

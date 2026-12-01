@@ -1,14 +1,14 @@
 {
   "app_name": "Six Sigma Desktop",
   "app_version": "0.1.0",
-  "build_id": "SIG-5D57BE89-20261201",
-  "build_timestamp": "2026-12-01T18:43:38.087701+00:00",
-  "engine_sha256": "5d57be895b0420fe67a4863ec9c7a519cbd40a40d0ca190711f254aa4a4b9d38",
-  "short_hash": "5d57be89",
-  "engine_file_count": 43,
+  "build_id": "SIG-97A5A5B5-20261201",
+  "build_timestamp": "2026-12-01T19:12:14.659305+00:00",
+  "engine_sha256": "97a5a5b513c21003c9526119f858432aa3dcfe4e088da868347ec82c6930b028",
+  "short_hash": "97a5a5b5",
+  "engine_file_count": 48,
   "tolerance": 0.001,
-  "passed_checks": 245,
-  "total_checks": 245,
+  "passed_checks": 281,
+  "total_checks": 281,
   "reference_cases": {
     "passed": 73,
     "total": 73,
@@ -307,7 +307,7 @@
     ]
   },
   "pytest_suite": {
-    "passed": 141,
+    "passed": 177,
     "failed": 0,
     "skipped": 0
   },
@@ -354,6 +354,10 @@
     "mv-pca": "Spectral Eigen-Decomposition (Correlation/Covariance) with Deterministic Largest-Magnitude Sign Orientation",
     "mv-factor": "PC / Joreskog ML Factor Extraction with Kaiser-Normalized Varimax/Quartimax Rotation",
     "mv-correspondence": "Contingency Pearson Residual SVD with Deterministic Left-Singular Sign Orientation",
+    "calc-col-stats": "Exact Sample Statistics (ddof=1 Variance/StDev) Ignoring Missing Values",
+    "calc-prob-dist": "Exact SciPy PDF/PMF, Cumulative CDF P(X<=x), and Inverse CDF Quantiles",
+    "calc-resampling": "PCG64 Nonparametric Bootstrap (Percentile CI) & Sign-Flip / Shuffle Permutation Tests",
+    "calc-matrices": "IEEE-754 NumPy Linear Algebra (Invert/Determinant Check, Eigen Decomposition, Matrix Arithmetic)",
     "default": "Deterministic IEEE-754 numerical engine (SciPy / statsmodels / NumPy)"
   }
 }

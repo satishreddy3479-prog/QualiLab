@@ -222,7 +222,11 @@ export const ToolMiniIcon: React.FC<{ id: string; category?: string }> = ({ id, 
   const c = getIconAccentColor(category);
 
   // Clean alias strips (e.g. "graph-scatter" -> "scatter")
-  const k = id.replace(/^graph-(?!builder$)/, "");
+  const k = id.startsWith("calc-random-")
+    ? "calc-random"
+    : id.startsWith("calc-prob-")
+      ? "calc-prob-dist"
+      : id.replace(/^graph-(?!builder$)/, "");
 
   switch (k) {
     /* ---------- FILE ---------- */
@@ -334,12 +338,104 @@ export const ToolMiniIcon: React.FC<{ id: string; category?: string }> = ({ id, 
         </Svg>
       );
     case "calc-patterned":
+    case "calc-patterned-arbitrary":
       return (
         <Svg color={c}>
           <path d="M2.5 11.5H5.5V8.5H8.5V5.5H11.5V2.5H13.5" stroke="currentColor" strokeWidth="1.35" strokeLinecap="round" strokeLinejoin="round" />
         </Svg>
       );
+    case "calc-patterned-text":
+      return (
+        <Svg color={c}>
+          <text x="2.2" y="11" fontSize="6.5" fontWeight="700" fill="currentColor">ABC</text>
+        </Svg>
+      );
+    case "calc-patterned-date-simple":
+    case "calc-patterned-date-arbitrary":
+      return (
+        <Svg color={c}>
+          <rect x="2.5" y="3.2" width="11" height="10" rx="1.5" fill="currentColor" fillOpacity="0.14" stroke="currentColor" strokeWidth="1.2" />
+          <path d="M5.5 2V4.2M10.5 2V4.2M2.5 6.4H13.5" stroke="currentColor" strokeWidth="1.15" strokeLinecap="round" />
+        </Svg>
+      );
+    case "calc-col-stats":
+      return (
+        <Svg color={c}>
+          <rect x="6" y="2.2" width="4" height="11.6" rx="0.8" fill="currentColor" fillOpacity="0.16" stroke="currentColor" strokeWidth="1.2" />
+          <path d="M6.2 6H9.8M6.2 9.5H9.8" stroke="currentColor" strokeWidth="1.1" />
+        </Svg>
+      );
+    case "calc-row-stats":
+      return (
+        <Svg color={c}>
+          <rect x="2.2" y="6" width="11.6" height="4" rx="0.8" fill="currentColor" fillOpacity="0.16" stroke="currentColor" strokeWidth="1.2" />
+          <path d="M6 6.2V9.8M10 6.2V9.8" stroke="currentColor" strokeWidth="1.1" />
+        </Svg>
+      );
+    case "calc-standardize":
+      return (
+        <Svg color={c}>
+          <path d="M2 12.2C4.2 12.2 5.4 3.5 8 3.5C10.6 3.5 11.8 12.2 14 12.2" fill="currentColor" fillOpacity="0.14" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round" />
+          <path d="M8 3.5V12.5" stroke="currentColor" strokeWidth="1" strokeDasharray="1.5 1.5" />
+        </Svg>
+      );
+    case "calc-mesh":
+      return (
+        <Svg color={c}>
+          <rect x="2.5" y="2.5" width="11" height="11" fill="currentColor" fillOpacity="0.12" stroke="currentColor" strokeWidth="1.2" />
+          <path d="M6.2 2.5V13.5M9.8 2.5V13.5M2.5 6.2H13.5M2.5 9.8H13.5" stroke="currentColor" strokeWidth="1.05" />
+        </Svg>
+      );
+    case "calc-indicator":
+      return (
+        <Svg color={c}>
+          <rect x="2.5" y="2.5" width="11" height="11" rx="1.2" fill="currentColor" fillOpacity="0.12" stroke="currentColor" strokeWidth="1.2" />
+          <path d="M5 5.2V8.2M8 5.2V8.2M10.5 5.2V8.2M5.5 10.5H10.5" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round" />
+        </Svg>
+      );
+    case "calc-set-base":
+      return (
+        <Svg color={c}>
+          <circle cx="8" cy="8" r="5" fill="currentColor" fillOpacity="0.14" stroke="currentColor" strokeWidth="1.2" />
+          <circle cx="8" cy="8" r="1.6" fill="currentColor" />
+        </Svg>
+      );
+    case "calc-resampling":
+    case "calc-resample-boot-1sample":
+    case "calc-resample-boot-2sample":
+    case "calc-resample-rand-1mean":
+    case "calc-resample-rand-1prop":
+    case "calc-resample-rand-2means":
+      return (
+        <Svg color={c}>
+          <path d="M3 12V8.5M6 12V5M9 12V3.5M12 12V7" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
+        </Svg>
+      );
+    case "calc-prob-dist":
+      return (
+        <Svg color={c}>
+          <path d="M2 12.2C4.4 12.2 5.4 3.5 8 3.5C10.6 3.5 11.6 12.2 14 12.2" fill="none" stroke="currentColor" strokeWidth="1.35" strokeLinecap="round" />
+        </Svg>
+      );
+    case "calc-matrices":
+    case "calc-matrix-import":
+    case "calc-matrix-transpose":
+    case "calc-matrix-invert":
+    case "calc-matrix-constant":
+    case "calc-matrix-diagonal":
+    case "calc-matrix-eigen":
+    case "calc-matrix-arithmetic":
+      return (
+        <Svg color={c}>
+          <path d="M4.5 3H3V13H4.5M11.5 3H13V13H11.5" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round" />
+          <circle cx="6.2" cy="6" r="1" fill="currentColor" />
+          <circle cx="9.8" cy="6" r="1" fill="currentColor" />
+          <circle cx="6.2" cy="10" r="1" fill="currentColor" />
+          <circle cx="9.8" cy="10" r="1" fill="currentColor" />
+        </Svg>
+      );
     case "calc-random":
+    case "calc-sample-columns":
       return (
         <Svg color={c}>
           <rect x="2.5" y="2.5" width="11" height="11" rx="2" fill="currentColor" fillOpacity="0.14" stroke="currentColor" strokeWidth="1.2" />

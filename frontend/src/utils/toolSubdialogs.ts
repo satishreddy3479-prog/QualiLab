@@ -1127,6 +1127,10 @@ export const TOOL_SUBDIALOG_MAP: Record<AnalysisToolId, ToolSubDialogDef> = {
     buttons: [{ key: "options", label: "Options..." }],
     defaultSubValues: { confidence: "95" },
   },
+  "calc-output": {
+    buttons: [{ key: "options", label: "Options..." }],
+    defaultSubValues: { confidence: "95" },
+  },
 };
 
 export function getToolSubDialogDef(toolId: AnalysisToolId): ToolSubDialogDef {

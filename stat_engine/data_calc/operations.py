@@ -198,22 +198,30 @@ _UNARY_OPS = {
 _ROW_FUNCS = {
     "ABS": np.abs,
     "SQRT": np.sqrt,
+    "SQ": lambda a: np.square(a),
     "LOG": np.log,
     "LN": np.log,
     "LOG10": np.log10,
     "EXP": np.exp,
     "ROUND": np.round,
+    "CEIL": np.ceil,
+    "FLOOR": np.floor,
+    "SIGN": np.sign,
     "SIN": np.sin,
     "COS": np.cos,
+    "TAN": np.tan,
 }
 
 _COL_FUNCS = {
     "MEAN": lambda a: float(np.nanmean(a)),
     "STDEV": lambda a: float(np.nanstd(a, ddof=1)),
+    "VAR": lambda a: float(np.nanvar(a, ddof=1)),
     "SUM": lambda a: float(np.nansum(a)),
     "MIN": lambda a: float(np.nanmin(a)),
     "MAX": lambda a: float(np.nanmax(a)),
     "MEDIAN": lambda a: float(np.nanmedian(a)),
+    "RANGE": lambda a: float(np.nanmax(a) - np.nanmin(a)),
+    "COUNT": lambda a: float(np.sum(~np.isnan(a))),
 }
 
 

@@ -44,6 +44,10 @@ METHOD_SPECS: dict[str, str] = {
     "mv-pca": "Spectral Eigen-Decomposition (Correlation/Covariance) with Deterministic Largest-Magnitude Sign Orientation",
     "mv-factor": "PC / Joreskog ML Factor Extraction with Kaiser-Normalized Varimax/Quartimax Rotation",
     "mv-correspondence": "Contingency Pearson Residual SVD with Deterministic Left-Singular Sign Orientation",
+    "calc-col-stats": "Exact Sample Statistics (ddof=1 Variance/StDev) Ignoring Missing Values",
+    "calc-prob-dist": "Exact SciPy PDF/PMF, Cumulative CDF P(X<=x), and Inverse CDF Quantiles",
+    "calc-resampling": "PCG64 Nonparametric Bootstrap (Percentile CI) & Sign-Flip / Shuffle Permutation Tests",
+    "calc-matrices": "IEEE-754 NumPy Linear Algebra (Invert/Determinant Check, Eigen Decomposition, Matrix Arithmetic)",
     "default": "Deterministic IEEE-754 numerical engine (SciPy / statsmodels / NumPy)",
 }
 

@@ -1,7 +1,8 @@
 import React, { useEffect, useState } from "react";
 import { ArrowDownLeft, ExternalLink, Layers, Pin } from "lucide-react";
-import { AnalysisToolId, Worksheet, WorksheetToolId } from "../types/minitab";
+import { AnalysisToolId, CalcToolId, Worksheet, WorksheetToolId } from "../types/minitab";
 import { AnalysisDialog } from "./AnalysisDialog";
+import { CalcToolDialog } from "./CalcToolDialog";
 import { WorksheetToolDialog } from "./WorksheetToolDialog";
 import { GraphBuilderDialog } from "./GraphBuilderDialog";
 import { ExportDialog } from "./ExportDialog";
@@ -213,30 +214,73 @@ export const ToolWindowApp: React.FC = () => {
         )}
 
         {popoutKind === "worksheet-tool" && paramTool && (
-          <WorksheetToolDialog
-            toolId={paramTool as WorksheetToolId}
-            worksheet={activeWs}
-            isPopoutWindow
-            onClose={closeCurrentWindow}
-            onUpdateWorksheet={(ws) => {
-              postBridgeMessage(
-                { id: makeBridgeMsgId(), type: "UPDATE_WORKSHEET", worksheet: ws },
-                "to-main"
-              );
-              if (!keepOpen) closeCurrentWindow();
-            }}
-            onAddPopulatedWorksheet={(name, cols) => {
-              postBridgeMessage(
-                { id: makeBridgeMsgId(), type: "ADD_WORKSHEET", name, cols },
-                "to-main"
-              );
-              if (!keepOpen) closeCurrentWindow();
-            }}
-            onStatus={(msg) => {
-              setLocalMsg(msg);
-              postBridgeMessage({ id: makeBridgeMsgId(), type: "STATUS_MSG", msg }, "to-main");
-            }}
-          />
+          paramTool.startsWith("calc-") ? (
+            <CalcToolDialog
+              toolId={paramTool as CalcToolId}
+              worksheet={activeWs}
+              calcSeed={snapshot.calcSeed ?? null}
+              readOnly={snapshot.studyLock.locked}
+              isPopoutWindow
+              onSetCalcSeed={(seed) => {
+                postBridgeMessage(
+                  { id: makeBridgeMsgId(), type: "SET_CALC_SEED", seed },
+                  "to-main"
+                );
+              }}
+              onClose={closeCurrentWindow}
+              onUpdateWorksheet={(ws) => {
+                postBridgeMessage(
+                  { id: makeBridgeMsgId(), type: "UPDATE_WORKSHEET", worksheet: ws },
+                  "to-main"
+                );
+                if (!keepOpen) closeCurrentWindow();
+              }}
+              onAddOutput={(title, toolId, payload) => {
+                postBridgeMessage(
+                  {
+                    id: makeBridgeMsgId(),
+                    type: "TOOL_RESULT",
+                    title,
+                    toolId,
+                    payload,
+                    worksheetId: activeWs.id,
+                  },
+                  "to-main"
+                );
+                setLocalMsg(`Added "${title}" to ${activeWs.name}`);
+                if (!keepOpen) closeCurrentWindow();
+              }}
+              onStatus={(msg) => {
+                setLocalMsg(msg);
+                postBridgeMessage({ id: makeBridgeMsgId(), type: "STATUS_MSG", msg }, "to-main");
+              }}
+            />
+          ) : (
+            <WorksheetToolDialog
+              toolId={paramTool as WorksheetToolId}
+              worksheet={activeWs}
+              isPopoutWindow
+              onClose={closeCurrentWindow}
+              onUpdateWorksheet={(ws) => {
+                postBridgeMessage(
+                  { id: makeBridgeMsgId(), type: "UPDATE_WORKSHEET", worksheet: ws },
+                  "to-main"
+                );
+                if (!keepOpen) closeCurrentWindow();
+              }}
+              onAddPopulatedWorksheet={(name, cols) => {
+                postBridgeMessage(
+                  { id: makeBridgeMsgId(), type: "ADD_WORKSHEET", name, cols },
+                  "to-main"
+                );
+                if (!keepOpen) closeCurrentWindow();
+              }}
+              onStatus={(msg) => {
+                setLocalMsg(msg);
+                postBridgeMessage({ id: makeBridgeMsgId(), type: "STATUS_MSG", msg }, "to-main");
+              }}
+            />
+          )
         )}
 
         {popoutKind === "graph-builder" && (

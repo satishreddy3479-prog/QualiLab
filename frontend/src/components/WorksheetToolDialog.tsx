@@ -19,7 +19,7 @@ interface Props {
   onPopoutWindow?: () => void;
 }
 
-const TITLES: Record<WorksheetToolId, string> = {
+const TITLES: Record<string, string> = {
   "data-stack": "Data — Stack Columns",
   "data-unstack": "Data — Unstack Columns",
   "data-sort": "Data — Multi-Level Sort Worksheet",

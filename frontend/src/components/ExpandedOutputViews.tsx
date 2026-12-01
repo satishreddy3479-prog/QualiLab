@@ -7,6 +7,7 @@ import {
   CorrespondenceBiplotSvg,
   DendrogramSvg,
   FittedLineChartSvg,
+  HistogramChartSvg,
   PowerCurveSvg,
   ScatterGroupSvg,
   TimeSeriesOverlaySvg,
@@ -45,6 +46,26 @@ const HypothesisFooter: React.FC<{ p: Record<string, any> }> = ({ p }) => {
     </div>
   );
 };
+
+function buildHistBins(raw: unknown): { binEdges: number[]; counts: number[] } | null {
+  if (!Array.isArray(raw) || raw.length === 0) return null;
+  const vals = raw.map(Number).filter((v) => Number.isFinite(v));
+  if (vals.length === 0) return null;
+  const min = Math.min(...vals);
+  const max = Math.max(...vals);
+  if (min === max) {
+    return { binEdges: [min - 0.5, max + 0.5], counts: [vals.length] };
+  }
+  const k = Math.min(24, Math.max(8, Math.ceil(Math.log2(vals.length) + 1)));
+  const width = (max - min) / k;
+  const binEdges = Array.from({ length: k + 1 }, (_, i) => min + i * width);
+  const counts = new Array<number>(k).fill(0);
+  for (const v of vals) {
+    const idx = Math.min(k - 1, Math.max(0, Math.floor((v - min) / width)));
+    counts[idx] += 1;
+  }
+  return { binEdges, counts };
+}
 
 export const ExpandedOutputView: React.FC<{ item: OutputItem }> = ({ item }) => {
   const p = item.payload as Record<string, any>;
@@ -1339,6 +1360,225 @@ export const ExpandedOutputView: React.FC<{ item: OutputItem }> = ({ item }) => 
           )}
         </>
       );
+
+    case "calc-output": {
+      if (p.kind === "column-statistics") {
+        return (
+          <table className="mt-table">
+            <thead>
+              <tr><th>Variable</th><th>Statistic</th><th className="num">N</th><th className="num">N*</th><th className="num">Value</th></tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td>{String(p.variable ?? "")}</td>
+                <td>{String(p.stat ?? "").toUpperCase()}</td>
+                <td className="num">{p.n}</td>
+                <td className="num">{p.n_missing}</td>
+                <td className="num" style={{ fontWeight: 700 }}>{fmt(p.value, 6)}</td>
+              </tr>
+            </tbody>
+          </table>
+        );
+      }
+
+      if (p.kind === "prob-calc") {
+        const colHeader = p.func_mode === "invcdf" ? "P(X ≤ x)" : "x";
+        const resHeader =
+          p.func_mode === "invcdf"
+            ? "Quantile (x)"
+            : p.func_mode === "cdf"
+              ? "P(X ≤ x)"
+              : p.is_discrete
+                ? "P(X = x)"
+                : "f(x)";
+        return (
+          <>
+            <div style={{ fontSize: 12, marginBottom: 6 }}>
+              <strong>{String(p.mode_label ?? "")}</strong> — {String(p.description ?? "")}
+            </div>
+            <table className="mt-table">
+              <thead>
+                <tr><th className="num">{colHeader}</th><th className="num">{resHeader}</th></tr>
+              </thead>
+              <tbody>
+                {(p.rows as any[] ?? []).slice(0, 100).map((r, i) => (
+                  <tr key={i}>
+                    <td className="num">{fmt(r.x, 7)}</td>
+                    <td className="num" style={{ fontWeight: 600 }}>{fmt(r.result, 7)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </>
+        );
+      }
+
+      if (p.kind === "boot-1sample" || p.kind === "boot-2sample") {
+        const hist = buildHistBins(p.distribution);
+        const pct = Math.round(Number(p.confidence ?? 0.95) * 1000) / 10;
+        const label = p.kind === "boot-1sample"
+          ? `${String(p.variable ?? "Sample")} (${String(p.stat ?? "mean")})`
+          : `${String(p.name1 ?? "Sample 1")} − ${String(p.name2 ?? "Sample 2")}`;
+        return (
+          <>
+            {hist && (
+              <div style={{ marginBottom: 10 }}>
+                <HistogramChartSvg
+                  title={`Bootstrap Distribution — ${label}`}
+                  subtitle={`${p.n_resamples} resamples • Observed=${fmt(p.observed, 4)} • ${pct}% CI=(${fmt(p.ci_low, 4)}, ${fmt(p.ci_high, 4)})`}
+                  binEdges={hist.binEdges}
+                  counts={hist.counts}
+                  lsl={typeof p.ci_low === "number" ? p.ci_low : null}
+                  usl={typeof p.ci_high === "number" ? p.ci_high : null}
+                  target={typeof p.observed === "number" ? p.observed : null}
+                />
+              </div>
+            )}
+            <table className="mt-table">
+              <thead>
+                <tr>
+                  <th>Target</th>
+                  <th className="num">Resamples</th>
+                  <th className="num">Observed</th>
+                  <th className="num">Boot Mean</th>
+                  {p.bias != null && <th className="num">Bias</th>}
+                  <th className="num">SE Boot</th>
+                  <th className="num">{pct}% CI</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td>{label}</td>
+                  <td className="num">{p.n_resamples}</td>
+                  <td className="num">{fmt(p.observed, 5)}</td>
+                  <td className="num">{fmt(p.boot_mean, 5)}</td>
+                  {p.bias != null && <td className="num">{fmt(p.bias, 5)}</td>}
+                  <td className="num">{fmt(p.se_boot, 5)}</td>
+                  <td className="num">({fmt(p.ci_low, 5)}, {fmt(p.ci_high, 5)})</td>
+                </tr>
+              </tbody>
+            </table>
+          </>
+        );
+      }
+
+      if (p.kind === "rand-1mean" || p.kind === "rand-1prop" || p.kind === "rand-2means") {
+        const hist = buildHistBins(p.distribution);
+        const label =
+          p.kind === "rand-1prop"
+            ? `${p.events}/${p.trials} (p̂)`
+            : p.kind === "rand-1mean"
+              ? String(p.variable ?? "Sample")
+              : `${String(p.name1 ?? "Sample 1")} − ${String(p.name2 ?? "Sample 2")}`;
+        return (
+          <>
+            {hist && (
+              <div style={{ marginBottom: 10 }}>
+                <HistogramChartSvg
+                  title={`Null Randomization Distribution — ${label}`}
+                  subtitle={`${p.n_resamples} permutations • Null=${fmt(p.null_value, 4)} • Observed=${fmt(p.observed, 4)} • P=${fmt(p.p_value, 4)}`}
+                  binEdges={hist.binEdges}
+                  counts={hist.counts}
+                  lsl={typeof p.null_value === "number" ? p.null_value : null}
+                  target={typeof p.observed === "number" ? p.observed : null}
+                />
+              </div>
+            )}
+            <table className="mt-table">
+              <thead>
+                <tr>
+                  <th>Test</th>
+                  <th className="num">Resamples</th>
+                  <th className="num">Null Value</th>
+                  <th className="num">Observed</th>
+                  <th>Alternative</th>
+                  <th className="num">P-Value</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td>{label}</td>
+                  <td className="num">{p.n_resamples}</td>
+                  <td className="num">{fmt(p.null_value, 5)}</td>
+                  <td className="num">{fmt(p.observed, 5)}</td>
+                  <td>{String(p.alternative ?? "two-sided")}</td>
+                  <PCell p={p.p_value} />
+                </tr>
+              </tbody>
+            </table>
+          </>
+        );
+      }
+
+      if (p.kind === "matrix-op") {
+        const mat = (p.matrix as number[][] | undefined) ?? [];
+        const shape = (p.shape as number[] | undefined) ?? [mat.length, mat[0]?.length ?? 0];
+        return (
+          <>
+            <div style={{ fontSize: 12, marginBottom: 6 }}>
+              <strong>{String(p.op ?? "Matrix")}</strong> &nbsp;|&nbsp; Dimensions: {shape[0]} × {shape[1]}
+              {p.determinant != null && <> &nbsp;|&nbsp; <strong>Determinant:</strong> {fmt(p.determinant, 6)}</>}
+            </div>
+            <table className="mt-table">
+              <thead>
+                <tr>
+                  <th>Row</th>
+                  {(mat[0] ?? []).map((_, j) => (
+                    <th key={j} className="num">Col {j + 1}</th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {mat.slice(0, 50).map((row, i) => (
+                  <tr key={i}>
+                    <td>{i + 1}</td>
+                    {row.map((v, j) => (
+                      <td key={j} className="num">{fmt(v, 6)}</td>
+                    ))}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </>
+        );
+      }
+
+      if (p.kind === "matrix-eigen") {
+        const vals = (p.eigenvalues as number[] | undefined) ?? [];
+        const vecs = (p.eigenvectors as number[][] | undefined) ?? [];
+        return (
+          <>
+            <div style={{ fontSize: 12, marginBottom: 6 }}>
+              <strong>Eigen Analysis</strong> &nbsp;|&nbsp; Symmetric: {p.symmetric ? "Yes" : "No"} &nbsp;|&nbsp; Order: {vals.length}
+            </div>
+            <table className="mt-table">
+              <thead>
+                <tr>
+                  <th>Component</th>
+                  <th className="num">Eigenvalue (λ)</th>
+                  {vecs.map((_, rIdx) => (
+                    <th key={rIdx} className="num">v[{rIdx + 1}]</th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {vals.map((ev, j) => (
+                  <tr key={j}>
+                    <td>λ{j + 1}</td>
+                    <td className="num" style={{ fontWeight: 700 }}>{fmt(ev, 6)}</td>
+                    {vecs.map((row, rIdx) => (
+                      <td key={rIdx} className="num">{fmt(row[j], 6)}</td>
+                    ))}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </>
+        );
+      }
+
+      return <pre style={{ fontSize: 11 }}>{JSON.stringify(p, null, 2)}</pre>;
+    }
 
     default:
       return <pre style={{ fontSize: 11 }}>{JSON.stringify(p, null, 2)}</pre>;

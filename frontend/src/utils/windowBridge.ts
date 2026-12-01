@@ -21,6 +21,7 @@ export interface WorkspaceBridgeSnapshot {
   studyLock: StudyLockMetadata;
   theme: "light" | "dark";
   accentPreset: string;
+  calcSeed?: number | null;
 }
 
 export type BridgeMessage =
@@ -86,6 +87,11 @@ export type BridgeMessage =
       type: "SET_GRAPH_TYPE";
       windowKey: string;
       chartType: GraphBuilderType;
+    }
+  | {
+      id: string;
+      type: "SET_CALC_SEED";
+      seed: number | null;
     };
 
 const CHANNEL_NAME = "sixsigma-desktop-sync";
