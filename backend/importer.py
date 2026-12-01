@@ -296,6 +296,20 @@ def _extract_grid_from_xml_bytes(xml_bytes: bytes) -> list[list[Any]] | None:
     return None
 
 
+def _minitab_binary_error_msg(filename: str, kind: str) -> str:
+    env_hint = (
+        "Web servers cannot run local desktop Minitab COM automation."
+        if os.name != "nt"
+        else "Legacy Mtb.Application COM automation is unavailable on this machine."
+    )
+    return (
+        f"'{filename}' is a {kind} using Minitab's proprietary compressed binary format. "
+        f"{env_hint} To import your data cleanly: in Minitab, export via "
+        "File -> Save Worksheet As -> Excel (*.xlsx), CSV (*.csv), or Portable Worksheet (*.mtp), "
+        "or copy the columns in Minitab (Ctrl+C) and paste directly into the Six Sigma worksheet (Ctrl+V)."
+    )
+
+
 def _extract_minitab_zip_worksheets(raw: bytes, filename: str) -> dict[str, list[list[Any]]]:
     """Extract worksheets from ZIP-based Minitab containers (.mwx / .mpx / ZIP .mtw)."""
     sheets: dict[str, list[list[Any]]] = {}
@@ -342,9 +356,7 @@ def _extract_minitab_zip_worksheets(raw: bytes, filename: str) -> dict[str, list
                     continue
     if not sheets:
         raise ValidationError(
-            f"'{filename}' uses Minitab binary internal streams inside its ZIP container. "
-            "Export from Minitab as Portable Worksheet (*.mtp), Excel (*.xlsx), or CSV (*.csv), "
-            "or open on Windows with Minitab Desktop installed."
+            _minitab_binary_error_msg(filename, "Minitab ZIP container (.mwx/.mpx)")
         )
     return sheets
 
@@ -424,10 +436,7 @@ def _read_minitab_sheets(raw: bytes, filename: str) -> dict[str, list[list[Any]]
         if com_sheets:
             return com_sheets
         raise ValidationError(
-            f"Detected legacy binary Minitab file '{filename}' (OLE2 Compound Binary format). "
-            "Minitab Desktop is not installed on this PC for automated COM import, and Minitab's binary "
-            "'Data' stream uses proprietary undocumented compression. Please export the worksheet from Minitab as "
-            "Portable Worksheet (*.mtp), Excel (*.xlsx), or CSV (*.csv) and import that file."
+            _minitab_binary_error_msg(filename, "binary Minitab file (OLE2 Compound format)")
         )
 
     # Check if an .mtw/.mpj file is actually plain-text portable or XML exported with .mtw extension

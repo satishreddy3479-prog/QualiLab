@@ -286,3 +286,18 @@ def test_undo_redo_stack_integrity():
     # New edit clears redo future stack
     commit(999)
     assert current["val"] == 999 and future == []
+
+
+def test_ole2_minitab_mtw_returns_clear_conversion_guidance():
+    """Binary OLE2 .mtw without COM should fail safely (400) with export + copy-paste guidance."""
+    ole2_stub = b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1" + b"\x00" * 512
+    resp = client.post(
+        "/api/io/inspect-file",
+        files={"file": ("Normality_Test.mtw", ole2_stub, "application/octet-stream")},
+        data={"header_row": "1", "data_start_row": "2"},
+    )
+    assert resp.status_code == 400
+    detail = resp.json().get("detail", "")
+    assert "proprietary compressed binary format" in detail
+    assert "Save Worksheet As" in detail
+    assert "Ctrl+V" in detail

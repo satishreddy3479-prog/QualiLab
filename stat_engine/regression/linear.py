@@ -231,43 +231,71 @@ def fit_linear_regression(
     if weights is not None and len(weights) != n_raw:
         raise ValidationError("Weights column length must match response length.")
 
-    # Listwise deletion on missing values; reject non-numeric values
-    y_list: list[float] = []
-    x_rows: list[list[float]] = []
-    w_list: list[float] = []
+    # Fast vectorized path when all inputs are clean finite numeric values; fall back to
+    # exact row-by-row missing/error handling whenever any cell is non-numeric or missing.
+    use_fast = False
+    y_raw_arr = np.empty(0, dtype=np.float64)
+    x_base = np.empty((0, k), dtype=np.float64)
+    w_arr = np.empty(0, dtype=np.float64)
     valid_row_indices: list[int] = []
     n_missing = 0
-    for row_idx in range(n_raw):
-        ry = response[row_idx]
-        rxs = [col[row_idx] for col in predictors]
-        rw = weights[row_idx] if weights is not None else 1.0
-        if is_missing(ry) or any(is_missing(v) for v in rxs) or (weights is not None and is_missing(rw)):
-            n_missing += 1
-            continue
+    if n_raw > 0:
         try:
-            yf = float(ry)
-            wf = float(rw) if weights is not None else 1.0
-        except (TypeError, ValueError) as exc:
-            raise ValidationError(f"Response '{response_name}' row {row_idx+1} is non-numeric ('{ry}').") from exc
-        if not math.isfinite(yf) or not math.isfinite(wf) or wf <= 0.0:
-            raise ValidationError(f"Response/Weight row {row_idx+1} must be finite (and weights > 0).")
-        row_nums: list[float] = []
-        for pname, rx in zip(predictor_names, rxs):
-            try:
-                xf = float(rx)
-            except (TypeError, ValueError) as exc:
-                raise ValidationError(f"Predictor '{pname}' row {row_idx+1} is non-numeric ('{rx}').") from exc
-            if not math.isfinite(xf):
-                raise ValidationError(f"Predictor '{pname}' row {row_idx+1} is not finite.")
-            row_nums.append(xf)
-        y_list.append(yf)
-        x_rows.append(row_nums)
-        w_list.append(wf)
-        valid_row_indices.append(row_idx)
+            y_cand = np.asarray(response, dtype=np.float64)
+            x_cols_cand = [np.asarray(col, dtype=np.float64) for col in predictors]
+            w_cand = np.asarray(weights, dtype=np.float64) if weights is not None else None
+            if (
+                y_cand.ndim == 1
+                and all(xc.ndim == 1 for xc in x_cols_cand)
+                and np.all(np.isfinite(y_cand))
+                and all(np.all(np.isfinite(xc)) for xc in x_cols_cand)
+                and (w_cand is None or (w_cand.ndim == 1 and np.all(np.isfinite(w_cand) & (w_cand > 0.0))))
+            ):
+                y_raw_arr = y_cand
+                x_base = np.column_stack(x_cols_cand)
+                w_arr = w_cand if w_cand is not None else np.ones(n_raw, dtype=np.float64)
+                valid_row_indices = list(range(n_raw))
+                use_fast = True
+        except (TypeError, ValueError):
+            use_fast = False
 
-    y_raw_arr = np.asarray(y_list, dtype=np.float64)
-    x_base = np.asarray(x_rows, dtype=np.float64)
-    w_arr = np.asarray(w_list, dtype=np.float64)
+    if not use_fast:
+        # Listwise deletion on missing values; reject non-numeric values
+        y_list: list[float] = []
+        x_rows: list[list[float]] = []
+        w_list: list[float] = []
+        for row_idx in range(n_raw):
+            ry = response[row_idx]
+            rxs = [col[row_idx] for col in predictors]
+            rw = weights[row_idx] if weights is not None else 1.0
+            if is_missing(ry) or any(is_missing(v) for v in rxs) or (weights is not None and is_missing(rw)):
+                n_missing += 1
+                continue
+            try:
+                yf = float(ry)
+                wf = float(rw) if weights is not None else 1.0
+            except (TypeError, ValueError) as exc:
+                raise ValidationError(f"Response '{response_name}' row {row_idx+1} is non-numeric ('{ry}').") from exc
+            if not math.isfinite(yf) or not math.isfinite(wf) or wf <= 0.0:
+                raise ValidationError(f"Response/Weight row {row_idx+1} must be finite (and weights > 0).")
+            row_nums: list[float] = []
+            for pname, rx in zip(predictor_names, rxs):
+                try:
+                    xf = float(rx)
+                except (TypeError, ValueError) as exc:
+                    raise ValidationError(f"Predictor '{pname}' row {row_idx+1} is non-numeric ('{rx}').") from exc
+                if not math.isfinite(xf):
+                    raise ValidationError(f"Predictor '{pname}' row {row_idx+1} is not finite.")
+                row_nums.append(xf)
+            y_list.append(yf)
+            x_rows.append(row_nums)
+            w_list.append(wf)
+            valid_row_indices.append(row_idx)
+
+        y_raw_arr = np.asarray(y_list, dtype=np.float64)
+        x_base = np.asarray(x_rows, dtype=np.float64)
+        w_arr = np.asarray(w_list, dtype=np.float64)
+
     w_sqrt = np.sqrt(w_arr)
     n = int(y_raw_arr.size)
 
@@ -433,6 +461,8 @@ def fit_linear_regression(
 
     # Row-aligned storage vectors (matching n_raw length so worksheet storage aligns cleanly!)
     def _align(vec: np.ndarray) -> list[float | None]:
+        if n_missing == 0 and len(valid_row_indices) == n_raw:
+            return vec.tolist()
         out: list[float | None] = [None] * n_raw
         for pos, r_i in enumerate(valid_row_indices):
             out[r_i] = float(vec[pos])

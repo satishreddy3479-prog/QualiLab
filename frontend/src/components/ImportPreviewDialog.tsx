@@ -109,141 +109,145 @@ export const ImportPreviewDialog: React.FC<ImportPreviewDialogProps> = ({
         </div>
 
         <div className="mt-dialog-body" style={{ gridTemplateColumns: "1fr", gap: 12 }}>
-          <div className="import-controls-grid">
-            {inspectData && inspectData.sheets.length > 0 && (
-              <div className="field-row">
-                <label>Worksheet / Tab:</label>
-                <select
-                  className="mt-select"
-                  value={sheetName}
-                  disabled={importAllSheets}
-                  onChange={(e) => {
-                    setTypeOverrides({});
-                    setSheetName(e.target.value);
-                  }}
-                >
-                  {inspectData.sheets.map((s) => (
-                    <option key={s.name} value={s.name}>
-                      {s.name} ({s.rows} rows × {s.cols} cols)
-                    </option>
-                  ))}
-                </select>
-              </div>
-            )}
-
-            <div className="field-row">
-              <label>Header Row # (0 = none):</label>
-              <input
-                type="number"
-                min={0}
-                max={200}
-                className="mt-input"
-                value={headerRow}
-                onChange={(e) => {
-                  const v = Math.max(0, Number(e.target.value) || 0);
-                  setHeaderRow(v);
-                  if (dataStartRow <= v) setDataStartRow(v + 1);
-                }}
-              />
-            </div>
-
-            <div className="field-row">
-              <label>Data Start Row #:</label>
-              <input
-                type="number"
-                min={1}
-                max={250}
-                className="mt-input"
-                value={dataStartRow}
-                onChange={(e) => setDataStartRow(Math.max(1, Number(e.target.value) || 1))}
-              />
-            </div>
-          </div>
-
-          {inspectData && inspectData.sheets.length > 1 && (
-            <label className="import-all-check">
-              <input
-                type="checkbox"
-                checked={importAllSheets}
-                onChange={(e) => setImportAllSheets(e.target.checked)}
-              />
-              <Layers size={13} />
-              <span>
-                Import all {inspectData.sheets.length} Excel sheets as separate worksheets
-              </span>
-            </label>
-          )}
-
-          {inspectData && inspectData.raw_rows.length > 0 && headerRow > 1 && (
-            <div className="import-raw-hint">
-              Skipping rows 1–{headerRow - 1} ({inspectData.raw_rows[0]?.slice(0, 3).join(" | ")})
-            </div>
-          )}
-
-          <div className="field-row">
-            <label>
-              Live Preview (First {previewRowCount} Data Rows) — Click type pills to override:
-            </label>
-            <div className="import-preview-scroll">
-              {loading ? (
-                <div style={{ padding: 16, color: "var(--mt-muted)" }}>Inspecting file...</div>
-              ) : previewCols.length === 0 ? (
-                <div style={{ padding: 16, color: "var(--mt-muted)" }}>No data found with current row offsets.</div>
-              ) : (
-                <table className="mt-table" style={{ width: "100%", margin: 0 }}>
-                  <thead>
-                    <tr>
-                      <th style={{ width: 38 }}>#</th>
-                      {previewCols.map((c, idx) => (
-                        <th key={c.id} style={{ textAlign: "left" }}>
-                          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 6 }}>
-                            <span>{c.name}</span>
-                            <select
-                              className="ws-type-select"
-                              value={typeOverrides[String(idx)] ?? c.type}
-                              onChange={(e) =>
-                                setTypeOverrides((prev) => ({
-                                  ...prev,
-                                  [String(idx)]: e.target.value as ColumnType,
-                                }))
-                              }
-                            >
-                              <option value="numeric">Num</option>
-                              <option value="text">Txt</option>
-                              <option value="date">Date</option>
-                            </select>
-                          </div>
-                        </th>
+          {!(error && !inspectData && !loading) && (
+            <>
+              <div className="import-controls-grid">
+                {inspectData && inspectData.sheets.length > 0 && (
+                  <div className="field-row">
+                    <label>Worksheet / Tab:</label>
+                    <select
+                      className="mt-select"
+                      value={sheetName}
+                      disabled={importAllSheets}
+                      onChange={(e) => {
+                        setTypeOverrides({});
+                        setSheetName(e.target.value);
+                      }}
+                    >
+                      {inspectData.sheets.map((s) => (
+                        <option key={s.name} value={s.name}>
+                          {s.name} ({s.rows} rows × {s.cols} cols)
+                        </option>
                       ))}
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {Array.from({ length: previewRowCount }).map((_, rIdx) => (
-                      <tr key={rIdx}>
-                        <td style={{ textAlign: "center", color: "var(--mt-muted)" }}>{rIdx + 1}</td>
-                        {previewCols.map((c) => (
-                          <td key={`${c.id}-${rIdx}`} style={{ textAlign: c.type === "numeric" ? "right" : "left" }}>
-                            {String(c.values[rIdx] ?? "")}
-                          </td>
-                        ))}
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
+                    </select>
+                  </div>
+                )}
+
+                <div className="field-row">
+                  <label>Header Row # (0 = none):</label>
+                  <input
+                    type="number"
+                    min={0}
+                    max={200}
+                    className="mt-input"
+                    value={headerRow}
+                    onChange={(e) => {
+                      const v = Math.max(0, Number(e.target.value) || 0);
+                      setHeaderRow(v);
+                      if (dataStartRow <= v) setDataStartRow(v + 1);
+                    }}
+                  />
+                </div>
+
+                <div className="field-row">
+                  <label>Data Start Row #:</label>
+                  <input
+                    type="number"
+                    min={1}
+                    max={250}
+                    className="mt-input"
+                    value={dataStartRow}
+                    onChange={(e) => setDataStartRow(Math.max(1, Number(e.target.value) || 1))}
+                  />
+                </div>
+              </div>
+
+              {inspectData && inspectData.sheets.length > 1 && (
+                <label className="import-all-check">
+                  <input
+                    type="checkbox"
+                    checked={importAllSheets}
+                    onChange={(e) => setImportAllSheets(e.target.checked)}
+                  />
+                  <Layers size={13} />
+                  <span>
+                    Import all {inspectData.sheets.length} Excel sheets as separate worksheets
+                  </span>
+                </label>
               )}
-            </div>
-          </div>
+
+              {inspectData && inspectData.raw_rows.length > 0 && headerRow > 1 && (
+                <div className="import-raw-hint">
+                  Skipping rows 1–{headerRow - 1} ({inspectData.raw_rows[0]?.slice(0, 3).join(" | ")})
+                </div>
+              )}
+
+              <div className="field-row">
+                <label>
+                  Live Preview (First {previewRowCount} Data Rows) — Click type pills to override:
+                </label>
+                <div className="import-preview-scroll">
+                  {loading ? (
+                    <div style={{ padding: 16, color: "var(--mt-muted)" }}>Inspecting file...</div>
+                  ) : previewCols.length === 0 ? (
+                    <div style={{ padding: 16, color: "var(--mt-muted)" }}>No data found with current row offsets.</div>
+                  ) : (
+                    <table className="mt-table" style={{ width: "100%", margin: 0 }}>
+                      <thead>
+                        <tr>
+                          <th style={{ width: 38 }}>#</th>
+                          {previewCols.map((c, idx) => (
+                            <th key={c.id} style={{ textAlign: "left" }}>
+                              <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 6 }}>
+                                <span>{c.name}</span>
+                                <select
+                                  className="ws-type-select"
+                                  value={typeOverrides[String(idx)] ?? c.type}
+                                  onChange={(e) =>
+                                    setTypeOverrides((prev) => ({
+                                      ...prev,
+                                      [String(idx)]: e.target.value as ColumnType,
+                                    }))
+                                  }
+                                >
+                                  <option value="numeric">Num</option>
+                                  <option value="text">Txt</option>
+                                  <option value="date">Date</option>
+                                </select>
+                              </div>
+                            </th>
+                          ))}
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {Array.from({ length: previewRowCount }).map((_, rIdx) => (
+                          <tr key={rIdx}>
+                            <td style={{ textAlign: "center", color: "var(--mt-muted)" }}>{rIdx + 1}</td>
+                            {previewCols.map((c) => (
+                              <td key={`${c.id}-${rIdx}`} style={{ textAlign: c.type === "numeric" ? "right" : "left" }}>
+                                {String(c.values[rIdx] ?? "")}
+                              </td>
+                            ))}
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  )}
+                </div>
+              </div>
+            </>
+          )}
         </div>
 
         {error && <div className="error-banner">{error}</div>}
 
         <div className="mt-dialog-footer">
           <button className="btn-secondary" onClick={onClose}>
-            Cancel
+            {error && !inspectData ? "Close" : "Cancel"}
           </button>
           <button
             className="btn-primary"
-            disabled={loading || importing || previewCols.length === 0}
+            disabled={loading || importing || Boolean(error) || previewCols.length === 0}
             onClick={handleConfirmImport}
           >
             {importing
