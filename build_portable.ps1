@@ -1,6 +1,7 @@
 param(
     [switch]$SkipTests,
-    [switch]$OneDir
+    [switch]$OneDir,
+    [switch]$PublishRelease
 )
 
 $ErrorActionPreference = "Stop"
@@ -51,4 +52,9 @@ if ($OneDir) {
     Write-Host "[5/5] Packaging standalone EXE with QualiLabDesktop.spec..." -ForegroundColor Yellow
     & $pyinstaller --noconfirm --clean QualiLabDesktop.spec
     Write-Host "Done! Standalone binary ready at: dist\QualiLabDesktop.exe" -ForegroundColor Green
+
+    if ($PublishRelease) {
+        Write-Host "[6/6] Updating single GitHub Release (latest)..." -ForegroundColor Yellow
+        & $py scripts\publish_release.py
+    }
 }

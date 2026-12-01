@@ -119,6 +119,7 @@ Reports and the UI show a validation stamp. It must only state what was **actual
    - The full pytest command passes.
    - `npm run build` passes (when the frontend was touched).
    - The manifest has been regenerated (when `stat_engine/` was touched).
+   - When publishing binaries or shipping updates to GitHub, update the **single rolling GitHub Release** (`.\.venv\Scripts\python.exe scripts\publish_release.py` or `.\build_portable.ps1 -PublishRelease`) and verify **only one release** (`latest`) exists on GitHub.
    - Your summary states plainly what was **not** verified (e.g. "not clicked through in the UI").
 5. **Report facts, not adjectives.** No "100% verified" or "exact parity" unless a test shows it.
 

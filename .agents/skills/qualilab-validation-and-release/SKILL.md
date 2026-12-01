@@ -65,6 +65,11 @@ If it fails, fix the cause. Do not edit the JSON by hand.
    - A Word and a PDF report export, and the validation summary reads correctly.
    - A blank cell in an Xbar-R dataset gives the right subgroup count.
 7. Write release notes that list user-visible changes, any changed defaults (with their source), and anything not verified.
+8. Publish / update the **single rolling GitHub Release** (`latest`):
+   ```powershell
+   .\.venv\Scripts\python.exe scripts\publish_release.py
+   ```
+   (or pass `-PublishRelease` to `build_portable.ps1`). Never accumulate multiple GitHub Releases—delete any stale tags/releases and overwrite `dist/QualiLabDesktop.exe` on `latest` so **only one release exists**.
 
 ## Known packaging facts
 - **One-file exe (~95 MB).** It unpacks to %TEMP% at every start, so the first launch is slow. It is unsigned, so expect SmartScreen warnings and possible antivirus false positives. Code-signing needs the user's certificate; do not sign with anything else.
