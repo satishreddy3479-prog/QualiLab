@@ -51,6 +51,12 @@ npm run dev
 ```
 Output binary is generated at `dist/QualiLabDesktop.exe` (or pass `-OneDir` for folder distribution).
 
+### Hosted Web App (Docker / Render — No Local Python or `.exe` Needed)
+If target PCs block unsigned `.exe` files via SmartScreen/AppLocker **and** do not have Python installed, deploy QualiLab once as a web app and open its HTTPS URL in Microsoft Edge or Chrome:
+- **Docker:** `Dockerfile` builds `frontend/` with Node 20 and runs `uvicorn backend.api:app --host 0.0.0.0 --port ${PORT:-8000}` on Python 3.12-slim.
+- **Render Blueprint:** Connect the repository in Render using `render.yaml` (free tier web service, `healthCheckPath: /api/health`).
+- **Locked-Down Windows PCs With Store Access:** Install Microsoft-signed Python (`winget install Python.Python.3.12`), extract `QualiLab-NoEXE-SourceBundle.zip` from the latest GitHub Release, and run `launch_edge_app.py`.
+
 ---
 
 ## Numerical & QA Validation
