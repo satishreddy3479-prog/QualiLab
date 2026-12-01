@@ -756,3 +756,127 @@ export function buildNormalProbPercentAxisConfig(
     markLineData,
   };
 }
+
+export interface TooltipRow {
+  label: string;
+  value: string | number;
+  color?: string;
+  bold?: boolean;
+}
+
+export function escapeTooltipHtml(raw: unknown): string {
+  return String(raw ?? "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+}
+
+export function formatTooltipVal(v: unknown, digits = 4): string {
+  if (typeof v === "number" && Number.isFinite(v)) {
+    if (digits === 0) return Math.round(v).toLocaleString("en-US");
+    const rounded = Number(v.toFixed(digits));
+    return Math.abs(rounded) >= 10000
+      ? rounded.toLocaleString("en-US", { maximumFractionDigits: digits })
+      : String(rounded);
+  }
+  if (typeof v === "string" && v.trim() !== "") return escapeTooltipHtml(v);
+  return "—";
+}
+
+export function extractTooltipY(item: any): number | null {
+  const raw = item?.value;
+  const candidate = Array.isArray(raw)
+    ? raw[1]
+    : raw && typeof raw === "object" && "value" in raw
+    ? Array.isArray(raw.value)
+      ? raw.value[1]
+      : raw.value
+    : raw;
+  const num = typeof candidate === "number" ? candidate : Number(candidate);
+  return Number.isFinite(num) ? num : null;
+}
+
+export function extractTooltipXY(item: any): [number | null, number | null] {
+  const raw = item?.value;
+  const arr = Array.isArray(raw)
+    ? raw
+    : raw && typeof raw === "object" && Array.isArray(raw.value)
+    ? raw.value
+    : null;
+  if (arr) {
+    const x = typeof arr[0] === "number" ? arr[0] : Number(arr[0]);
+    const y = typeof arr[1] === "number" ? arr[1] : Number(arr[1]);
+    return [Number.isFinite(x) ? x : null, Number.isFinite(y) ? y : null];
+  }
+  return [null, extractTooltipY(item)];
+}
+
+export function formatTooltipCard(
+  header: string,
+  rows: TooltipRow[],
+  subheader?: string
+): string {
+  const headHtml = header
+    ? `<div style="font-weight:700;margin-bottom:${subheader ? 1 : 4}px">${escapeTooltipHtml(header)}</div>`
+    : "";
+  const subHtml = subheader
+    ? `<div style="font-size:10.5px;opacity:0.78;margin-bottom:4px">${escapeTooltipHtml(subheader)}</div>`
+    : "";
+  const bodyHtml = rows
+    .map((r) => {
+      const dot = r.color
+        ? `<span style="display:inline-block;width:7px;height:7px;border-radius:50%;background:${escapeTooltipHtml(r.color)};margin-right:6px;flex-shrink:0"></span>`
+        : "";
+      const valStr = typeof r.value === "number" ? formatTooltipVal(r.value) : escapeTooltipHtml(r.value);
+      const valStyle = `font-variant-numeric:tabular-nums;font-weight:${r.bold ? 700 : 600}`;
+      return `<div style="display:flex;align-items:center;justify-content:space-between;gap:14px;line-height:1.45">
+        <span style="display:inline-flex;align-items:center;opacity:0.86">${dot}${escapeTooltipHtml(r.label)}</span>
+        <span style="${valStyle}">${valStr}</span>
+      </div>`;
+    })
+    .join("");
+  return `<div style="min-width:140px">${headHtml}${subHtml}${bodyHtml}</div>`;
+}
+
+export function formatAxisSeriesTooltip(
+  params: any,
+  opts?: {
+    header?: (first: any, list: any[]) => string;
+    subheader?: (first: any, list: any[]) => string | undefined;
+    valueDigits?: number;
+    unit?: string;
+    extraRows?: (list: any[]) => TooltipRow[];
+  }
+): string {
+  const list = Array.isArray(params) ? params : params ? [params] : [];
+  if (list.length === 0) return "";
+  const first = list[0];
+  const digits = opts?.valueDigits ?? 4;
+  const unit = opts?.unit ?? "";
+  const header = opts?.header
+    ? opts.header(first, list)
+    : String(first.axisValueLabel ?? first.name ?? first.seriesName ?? "");
+  const subheader = opts?.subheader ? opts.subheader(first, list) : undefined;
+  const rows: TooltipRow[] = [];
+  for (const item of list) {
+    const y = extractTooltipY(item);
+    if (y === null) continue;
+    const rawColor =
+      typeof item.color === "string"
+        ? item.color
+        : item.color?.colorStops?.[0]?.color;
+    rows.push({
+      label: String(item.seriesName || "Value"),
+      value: `${formatTooltipVal(y, digits)}${unit}`,
+      color: rawColor,
+      bold: true,
+    });
+  }
+  if (opts?.extraRows) {
+    rows.push(...opts.extraRows(list));
+  }
+  if (rows.length === 0 && !subheader) return "";
+  return formatTooltipCard(header, rows, subheader);
+}
+

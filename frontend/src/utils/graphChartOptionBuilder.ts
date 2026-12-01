@@ -7,6 +7,10 @@ import {
   computeSnappedUniformAxis,
   computeTightBounds,
   computeUniformAxisTicks,
+  extractTooltipXY,
+  formatAxisSeriesTooltip,
+  formatTooltipCard,
+  formatTooltipVal,
   formatUniformTick,
   lttbDownsampleXY,
 } from "./chartEngine";
@@ -215,7 +219,21 @@ export function buildGraphChartOption(
       title: { text: title, left: "center", top: 6, textStyle: { fontSize: compact ? 11 : 13, fontWeight: 600, color: pal.text } },
       legend: compact || series.length <= 1 ? undefined : { top: 32, left: "center", textStyle: { color: pal.muted, fontSize: 10 } },
       grid: { left: 22, right: 20, top: compact ? 30 : 40, bottom: pointCount > 60 && !compact ? 52 : 36, containLabel: true },
-      tooltip: { trigger: "item" },
+      tooltip: {
+        trigger: "item",
+        formatter: (par: any) => {
+          const [x, y] = extractTooltipXY(par);
+          if (x === null || y === null) return "";
+          const rawSz = Array.isArray(par.value) && par.value.length >= 3 ? par.value[2] : null;
+          return formatTooltipCard(par.seriesName || title, [
+            { label: spec.xLabel || "X", value: formatTooltipVal(x, 4) },
+            { label: spec.yLabel || yS.name || "Y", value: formatTooltipVal(y, 4), color: par.color, bold: true },
+            ...(ct === "bubble" && rawSz !== null && Number.isFinite(Number(rawSz))
+              ? [{ label: "Size", value: formatTooltipVal(rawSz, 4) }]
+              : []),
+          ]);
+        },
+      },
       xAxis: {
         type: "value",
         scale: true,
@@ -407,7 +425,29 @@ export function buildGraphChartOption(
 
     return {
       title: { text: title, left: 10, top: 4, textStyle: { fontSize: 12.5, fontWeight: 600, color: pal.text } },
-      tooltip: { trigger: "item" },
+      tooltip: {
+        trigger: "item",
+        formatter: (par: any) => {
+          const [x, y] = extractTooltipXY(par);
+          if (x === null || y === null) return "";
+          if (par.seriesName === "X Marginal") {
+            return formatTooltipCard(`${spec.xLabel || "X"} Marginal Bin`, [
+              { label: "Center ≈", value: formatTooltipVal(x, 4) },
+              { label: "Count", value: formatTooltipVal(y, 0), bold: true },
+            ]);
+          }
+          if (par.seriesName === "Y Marginal") {
+            return formatTooltipCard(`${spec.yLabel || yS.name || "Y"} Marginal Bin`, [
+              { label: "Center ≈", value: formatTooltipVal(y, 4) },
+              { label: "Count", value: formatTooltipVal(x, 0), bold: true },
+            ]);
+          }
+          return formatTooltipCard("Observation", [
+            { label: spec.xLabel || "X", value: formatTooltipVal(x, 4) },
+            { label: spec.yLabel || yS.name || "Y", value: formatTooltipVal(y, 4), color: par.color, bold: true },
+          ]);
+        },
+      },
       grid: [
         { left: "10%", right: "26%", top: "28%", bottom: "13%" },
         { left: "10%", right: "26%", top: "10%", height: "14%" },
@@ -912,7 +952,18 @@ export function buildGraphChartOption(
       title: { text: title, left: "center", top: 6, textStyle: { fontSize: 12.5, fontWeight: 600, color: pal.text } },
       legend: { top: 32, left: "center", textStyle: { color: pal.muted, fontSize: 10 } },
       grid: { left: 22, right: 20, top: 40, bottom: 38, containLabel: true },
-      tooltip: { trigger: "axis" },
+      tooltip: {
+        trigger: "axis",
+        formatter: (par: any) => {
+          const first = Array.isArray(par) ? par[0] : par;
+          const [xVal] = extractTooltipXY(first);
+          return formatAxisSeriesTooltip(par, {
+            header: () => `${spec.yLabel || grouped.buckets[0]?.yName || "Value"}: ${formatTooltipVal(xVal, 4)}`,
+            valueDigits: 2,
+            unit: "%",
+          });
+        },
+      },
       xAxis: { type: "value", scale: true, name: spec.yLabel || grouped.buckets[0].yName, nameLocation: "middle", nameGap: 24, splitLine: { lineStyle: { color: pal.grid } }, axisLabel: { color: pal.muted, fontSize: 10 } },
       yAxis: { type: "value", min: 0, max: 100, name: "Cumulative %", nameLocation: "middle", nameGap: 38, splitLine: { lineStyle: { color: pal.grid } }, axisLabel: { color: pal.muted, fontSize: 10, formatter: "{value}%" } },
       series,
@@ -934,7 +985,25 @@ export function buildGraphChartOption(
       return {
         title: { text: title, subtext: subText, left: 10, top: 4, textStyle: { fontSize: 12.5, fontWeight: 600, color: pal.text }, subtextStyle: { color: pal.accent, fontWeight: 600, fontSize: 11 } },
         grid: { left: 18, right: 20, top: 52, bottom: 36, containLabel: true },
-        tooltip: { trigger: "axis" },
+        tooltip: {
+          trigger: "axis",
+          formatter: (par: any) => {
+            const first = Array.isArray(par) ? par[0] : par;
+            const idx = first?.dataIndex ?? -1;
+            const xVal = pd.xs[idx];
+            const prob = pd.ys[idx];
+            if (prob == null || !Number.isFinite(prob)) return "";
+            const inShaded = Boolean(pd.shaded_mask?.[idx]);
+            return formatTooltipCard(
+              `X = ${formatTooltipVal(xVal, 4)}`,
+              [
+                { label: "P(X = x)", value: `${formatTooltipVal(prob, 4)} (${(prob * 100).toFixed(2)}%)`, color: inShaded ? pal.danger : pal.bar, bold: true },
+                { label: "Region", value: inShaded ? "Shaded" : "Unshaded" },
+              ],
+              subText
+            );
+          },
+        },
         xAxis: { type: "category", data: pd.xs.map(String), axisLabel: { color: pal.muted, fontSize: 10 } },
         yAxis: { type: "value", min: 0, name: "Probability", splitLine: { lineStyle: { color: pal.grid } }, axisLabel: { color: pal.muted, fontSize: 10 } },
         series: [
@@ -957,7 +1026,18 @@ export function buildGraphChartOption(
     return {
       title: { text: title, subtext: subText, left: 10, top: 4, textStyle: { fontSize: 12.5, fontWeight: 600, color: pal.text }, subtextStyle: { color: pal.accent, fontWeight: 600, fontSize: 11 } },
       grid: { left: 18, right: 20, top: 52, bottom: 38, containLabel: true },
-      tooltip: { trigger: "axis" },
+      tooltip: {
+        trigger: "axis",
+        formatter: (par: any) => {
+          const first = Array.isArray(par) ? par[0] : par;
+          const [xVal] = extractTooltipXY(first);
+          return formatAxisSeriesTooltip(par, {
+            header: () => `X = ${formatTooltipVal(xVal, 4)}`,
+            subheader: () => subText,
+            valueDigits: 4,
+          });
+        },
+      },
       xAxis: { type: "value", scale: true, name: "X", nameLocation: "middle", nameGap: 22, splitLine: { lineStyle: { color: pal.grid } }, axisLabel: { color: pal.muted, fontSize: 10 } },
       yAxis: { type: "value", min: 0, name: "Density", splitLine: { lineStyle: { color: pal.grid } }, axisLabel: { color: pal.muted, fontSize: 10 } },
       series: [
@@ -1032,7 +1112,28 @@ export function buildGraphChartOption(
         trigger: "item",
         formatter: (par: any) => {
           const i = par.dataIndex ?? 0;
-          return `<b>${fullLabels[i] || ""}</b><br/>${par.seriesName}: ${Array.isArray(par.value) ? par.value.slice(1).map((v: number) => fmtVal(v, 3)).join(" / ") : fmtVal(par.value, 3)}`;
+          if (par.seriesName === "Boxplot" && Array.isArray(par.value)) {
+            const vals = par.value.length >= 6 ? par.value.slice(1) : par.value;
+            const [wLo, q1, med, q3, wHi] = vals;
+            const n = categories[i]?.vals.length;
+            return formatTooltipCard(
+              fullLabels[i] || "Boxplot",
+              [
+                { label: "Whisker High", value: formatTooltipVal(wHi, 4) },
+                { label: "Q3 (75%)", value: formatTooltipVal(q3, 4) },
+                { label: "Median", value: formatTooltipVal(med, 4), bold: true },
+                { label: "Q1 (25%)", value: formatTooltipVal(q1, 4) },
+                { label: "Whisker Low", value: formatTooltipVal(wLo, 4) },
+                ...(Number.isFinite(q3 - q1) ? [{ label: "IQR", value: formatTooltipVal(q3 - q1, 4) }] : []),
+                ...(n != null ? [{ label: "N", value: n }] : []),
+              ]
+            );
+          }
+          const catIdx = Array.isArray(par.value) ? Math.round(Number(par.value[0])) : i;
+          const yVal = Array.isArray(par.value) ? par.value[1] : par.value;
+          return formatTooltipCard(fullLabels[catIdx] || fullLabels[i] || "", [
+            { label: par.seriesName || "Value", value: formatTooltipVal(yVal, 4), color: par.color, bold: true },
+          ]);
         },
       },
       xAxis: {
@@ -1229,11 +1330,21 @@ export function buildGraphChartOption(
         trigger: "item",
         formatter: (par: any) => {
           if (par.seriesName === "Individual Values" || (categories.length > 1 && categories.length <= 6 && fullLabels.includes(par.seriesName))) {
-            const grpHdr = categories.length > 1 ? `<b>${par.seriesName}</b><br/>` : "";
-            return `${grpHdr}Value: <b>${fmtVal(par.value[1], 4)}</b>`;
+            const catIdx = Array.isArray(par.value) ? Math.round(Number(par.value[0])) : 0;
+            const grpHdr = categories.length > 1 ? fullLabels[catIdx] || par.seriesName : "Individual Value";
+            return formatTooltipCard(grpHdr, [
+              { label: spec.yLabel || categories[catIdx]?.yName || "Value", value: formatTooltipVal(par.value?.[1], 4), color: par.color, bold: true },
+            ]);
           }
           const [idx, lo, m, hi, n] = Array.isArray(par.value) && par.value.length >= 5 ? par.value : intervals[par.value?.[0] ?? 0] ?? [0, 0, 0, 0, 0];
-          return `<b>${fullLabels[idx] || ""}</b> (N=${n})<br/>95% CI Upper: ${fmtVal(hi, 4)}<br/>Center: <b>${fmtVal(m, 4)}</b><br/>95% CI Lower: ${fmtVal(lo, 4)}`;
+          return formatTooltipCard(
+            `${fullLabels[idx] || ""} (N=${n})`,
+            [
+              { label: "95% CI Upper", value: formatTooltipVal(hi, 4) },
+              { label: spec.ivStat === "median" ? "Median" : "Mean", value: formatTooltipVal(m, 4), bold: true },
+              { label: "95% CI Lower", value: formatTooltipVal(lo, 4) },
+            ]
+          );
         },
       },
       xAxis:
@@ -1301,7 +1412,23 @@ export function buildGraphChartOption(
     return {
       title: { text: title, left: 10, top: 6, textStyle: { fontSize: 12.5, fontWeight: 600, color: pal.text } },
       legend: hasGroups ? { top: 6, right: 12, textStyle: { color: pal.muted, fontSize: 10 } } : undefined,
-      tooltip: { trigger: "item" },
+      tooltip: {
+        trigger: "item",
+        formatter: (par: any) => {
+          const vals = Array.isArray(par.value) ? par.value : [];
+          if (vals.length === 0) return "";
+          const rows = cols.map((c, ci) => {
+            const v = vals[ci];
+            const disp = normalize && Number.isFinite(v) ? mins[ci] + v * (maxs[ci] - mins[ci]) : v;
+            return { label: c.name, value: formatTooltipVal(disp, 4) };
+          });
+          return formatTooltipCard(
+            hasGroups ? `${par.seriesName} — Row #${(par.dataIndex ?? 0) + 1}` : `Row #${(par.dataIndex ?? 0) + 1}`,
+            rows,
+            normalize ? "Normalized Scale [0, 1]" : undefined
+          );
+        },
+      },
       parallelAxis: cols.map((c, ci) => ({
         dim: ci,
         name: c.name,
@@ -1379,6 +1506,7 @@ export function buildGraphChartOption(
       const xAxes: any[] = [];
       const yAxes: any[] = [];
       const pSeries: any[] = [];
+      const panelRowsByGroup = new Map<string, { rows: { category: string; count: number; cum: number }[]; total: number }>();
       const colW = 86 / nCols;
       const rowH = 74 / nRows;
       byGroups.forEach((bg, bi) => {
@@ -1387,6 +1515,8 @@ export function buildGraphChartOption(
         const leftPct = 7 + c * (colW + 4);
         const topPct = 14 + r * (rowH + 10);
         const subRows = buildParetoRows(bg);
+        const subTotal = subRows.reduce((acc, sr) => acc + sr.count, 0) || 1;
+        panelRowsByGroup.set(bg, { rows: subRows, total: subTotal });
         grids.push({ left: `${leftPct}%`, top: `${topPct}%`, width: `${colW - 6}%`, height: `${rowH - 12}%` });
         xAxes.push({
           type: "category",
@@ -1408,7 +1538,25 @@ export function buildGraphChartOption(
       });
       return {
         title: { text: title, left: "center", top: 6, textStyle: { fontSize: 12.5, fontWeight: 600, color: pal.text } },
-        tooltip: { trigger: "axis" },
+        tooltip: {
+          trigger: "axis",
+          formatter: (par: any) => {
+            const first = Array.isArray(par) ? par[0] : par;
+            const sName = String(first?.seriesName || "");
+            const matchEntry = Array.from(panelRowsByGroup.entries()).find(([bg]) => sName.startsWith(`${bg} `));
+            const row = matchEntry?.[1].rows[first?.dataIndex ?? -1];
+            if (!matchEntry || !row) return formatAxisSeriesTooltip(par);
+            const pct = ((row.count / matchEntry[1].total) * 100).toFixed(1);
+            return formatTooltipCard(
+              `${matchEntry[0]} — ${row.category}`,
+              [
+                { label: "Count", value: formatTooltipVal(row.count, 2), bold: true },
+                { label: "Share %", value: `${pct}%` },
+                { label: "Cumulative %", value: `${row.cum.toFixed(1)}%`, color: pal.danger, bold: true },
+              ]
+            );
+          },
+        },
         grid: grids,
         xAxis: xAxes,
         yAxis: yAxes,
@@ -1417,12 +1565,25 @@ export function buildGraphChartOption(
     }
 
     const rows = buildParetoRows();
+    const grandTotal = rows.reduce((acc, r) => acc + r.count, 0) || 1;
     if (rows.length > 12) {
       const rev = rows.slice().reverse();
       return {
         title: { text: title, left: 10, top: 6, textStyle: { fontSize: 12.5, fontWeight: 600, color: pal.text } },
         grid: { left: 18, right: 26, top: 54, bottom: 30, containLabel: true },
-        tooltip: { trigger: "axis" },
+        tooltip: {
+          trigger: "axis",
+          formatter: (par: any) => {
+            const first = Array.isArray(par) ? par[0] : par;
+            const r = rev[first?.dataIndex ?? -1];
+            if (!r) return formatAxisSeriesTooltip(par);
+            return formatTooltipCard(r.category, [
+              { label: "Count", value: formatTooltipVal(r.count, 2), color: pal.bar, bold: true },
+              { label: "Share %", value: `${((r.count / grandTotal) * 100).toFixed(1)}%` },
+              { label: "Cumulative %", value: `${r.cum.toFixed(1)}%`, color: pal.danger, bold: true },
+            ]);
+          },
+        },
         xAxis: [
           { type: "value", min: 0, name: "Count", splitLine: { lineStyle: { color: pal.grid } }, axisLabel: { color: pal.muted, fontSize: 10 } },
           { type: "value", min: 0, max: 100, position: "top", name: "Cum %", splitLine: { show: false }, axisLabel: { color: pal.muted, fontSize: 10, formatter: "{value}%" } },
@@ -1439,7 +1600,19 @@ export function buildGraphChartOption(
     return {
       title: { text: title, left: 10, top: 6, textStyle: { fontSize: 12.5, fontWeight: 600, color: pal.text } },
       grid: { left: 18, right: 20, top: 40, bottom: axisCfg.bottomMargin, containLabel: true },
-      tooltip: { trigger: "axis" },
+      tooltip: {
+        trigger: "axis",
+        formatter: (par: any) => {
+          const first = Array.isArray(par) ? par[0] : par;
+          const r = rows[first?.dataIndex ?? -1];
+          if (!r) return formatAxisSeriesTooltip(par);
+          return formatTooltipCard(r.category, [
+            { label: "Count", value: formatTooltipVal(r.count, 2), color: pal.bar, bold: true },
+            { label: "Share %", value: `${((r.count / grandTotal) * 100).toFixed(1)}%` },
+            { label: "Cumulative %", value: `${r.cum.toFixed(1)}%`, color: pal.danger, bold: true },
+          ]);
+        },
+      },
       xAxis: { type: "category", data: labels, axisLabel: { color: pal.muted, fontSize: 10, rotate: axisCfg.rotate, interval: axisCfg.interval, hideOverlap: true } },
       yAxis: [
         { type: "value", min: 0, name: "Count", splitLine: { lineStyle: { color: pal.grid } }, axisLabel: { color: pal.muted, fontSize: 10 } },
@@ -1465,7 +1638,13 @@ export function buildGraphChartOption(
         title: { text: title, left: "center", top: 6, textStyle: { fontSize: 12.5, fontWeight: 600, color: pal.text } },
         legend: { top: 32, left: "center", textStyle: { color: pal.muted, fontSize: 10 } },
         grid: { left: 22, right: 20, top: 40, bottom: axisCfg.bottomMargin, containLabel: true },
-        tooltip: { trigger: "axis" },
+        tooltip: {
+          trigger: "axis",
+          formatter: (par: any) =>
+            formatAxisSeriesTooltip(par, {
+              subheader: () => `${summaryFn}(${yS.name})`,
+            }),
+        },
         xAxis: { type: "category", data: xCats, name: spec.xLabel, axisLabel: { color: pal.muted, fontSize: 10, rotate: axisCfg.rotate, interval: axisCfg.interval, hideOverlap: true } },
         yAxis: { type: "value", scale: true, name: `${summaryFn}(${yS.name})`, nameLocation: "middle", nameGap: 42, splitLine: { lineStyle: { color: pal.grid } }, axisLabel: { color: pal.muted, fontSize: 10 } },
         series: grpList.map((grp, gi) => ({
@@ -1537,7 +1716,10 @@ export function buildGraphChartOption(
       title: { text: title, left: 10, top: 6, textStyle: { fontSize: 12.5, fontWeight: 600, color: pal.text } },
       legend: { top: 6, right: 12, textStyle: { color: pal.muted, fontSize: 10 } },
       grid: { left: 18, right: 20, top: 42, bottom: maxLen > 60 ? Math.max(axisCfg.bottomMargin, 52) : axisCfg.bottomMargin, containLabel: true },
-      tooltip: { trigger: "axis" },
+      tooltip: {
+        trigger: "axis",
+        formatter: (par: any) => formatAxisSeriesTooltip(par),
+      },
       xAxis: { type: "category", data: labels, name: spec.xLabel, axisLabel: { color: pal.muted, fontSize: 10, rotate: axisCfg.rotate, interval: axisCfg.interval, hideOverlap: true } },
       yAxis: {
         type: "value",
@@ -1628,7 +1810,19 @@ export function buildGraphChartOption(
       title: { text: title, left: "center", top: 6, textStyle: { fontSize: 12.5, fontWeight: 600, color: pal.text } },
       legend: rawMatrix.length > 1 ? { top: 32, left: "center", textStyle: { color: pal.muted, fontSize: 10 } } : undefined,
       grid: { left: 22, right: 20, top: 40, bottom: axisCfg.bottomMargin, containLabel: true },
-      tooltip: { trigger: "axis" },
+      tooltip: {
+        trigger: "axis",
+        formatter: (par: any) =>
+          formatAxisSeriesTooltip(par, {
+            valueDigits: summaryFn === "count" ? 0 : mode === "stacked100" ? 2 : 3,
+            unit: mode === "stacked100" ? "%" : "",
+            extraRows: (list) => {
+              if (!stacked || list.length <= 1 || mode === "stacked100") return [];
+              const sum = list.reduce((acc, it) => acc + (Number(it.value) || 0), 0);
+              return [{ label: "Total", value: formatTooltipVal(sum, summaryFn === "count" ? 0 : 3), bold: true }];
+            },
+          }),
+      },
       xAxis: { type: "category", data: xCats, axisLabel: { color: pal.muted, fontSize: 10, rotate: axisCfg.rotate, interval: axisCfg.interval, hideOverlap: true } },
       yAxis: {
         type: "value",

@@ -9,6 +9,10 @@ import {
   computeSnappedUniformAxis,
   computeTightBounds,
   computeUniformAxisTicks,
+  extractTooltipXY,
+  formatAxisSeriesTooltip,
+  formatTooltipCard,
+  formatTooltipVal,
   formatUniformTick,
   lttbDownsampleXY,
   normCdfChart,
@@ -1104,7 +1108,15 @@ export const BoxplotSvg: React.FC<{
           data: boxData,
           tooltip: {
             formatter: () =>
-              `<b>${title}</b><br/>Whisker Low: ${fmtNum(whiskerLow, 4)}<br/>Q1: ${fmtNum(q1, 4)}<br/>Median: ${fmtNum(median, 4)}<br/>Q3: ${fmtNum(q3, 4)}<br/>Whisker High: ${fmtNum(whiskerHigh, 4)}`,
+              formatTooltipCard(title, [
+                { label: "Whisker High", value: formatTooltipVal(whiskerHigh, 4) },
+                { label: "Q3 (75%)", value: formatTooltipVal(q3, 4) },
+                { label: "Median", value: formatTooltipVal(median, 4), bold: true },
+                { label: "Q1 (25%)", value: formatTooltipVal(q1, 4) },
+                { label: "Whisker Low", value: formatTooltipVal(whiskerLow, 4) },
+                { label: "IQR (Q3 - Q1)", value: formatTooltipVal(q3 - q1, 4) },
+                ...(mean !== undefined ? [{ label: "Mean", value: formatTooltipVal(mean, 4) }] : []),
+              ]),
           },
         },
       ];
@@ -1132,7 +1144,17 @@ export const BoxplotSvg: React.FC<{
       return {
         title: { text: title, left: 10, top: 4, textStyle: { fontSize: 12, fontWeight: 600, color: pal.text } },
         grid: { left: 26, right: 26, top: 30, bottom: 26 },
-        tooltip: { trigger: "item" },
+        tooltip: {
+          trigger: "item",
+          formatter: (par: any) => {
+            const [x] = extractTooltipXY(par);
+            return formatTooltipCard(title, [
+              { label: par.seriesName || "Value", value: formatTooltipVal(x, 4), color: par.color, bold: true },
+              { label: "Median", value: formatTooltipVal(median, 4) },
+              { label: "IQR", value: formatTooltipVal(q3 - q1, 4) },
+            ]);
+          },
+        },
         xAxis: {
           type: "value",
           scale: true,
@@ -1199,10 +1221,28 @@ export const ParetoSvg: React.FC<{
     (pal: ChartThemePalette, containerWidth: number): EChartsOption => {
       if (horizontal) {
         const ordered = rows.slice().reverse();
+        const totalCnt = rows.reduce((a, r) => a + r.count, 0) || 1;
         return {
           title: { text: "Pareto Chart (Sorted Categories)", left: 10, top: 6, textStyle: { fontSize: 12.5, fontWeight: 600, color: pal.text } },
           grid: { left: 18, right: 28, top: 56, bottom: 32, containLabel: true },
-          tooltip: { trigger: "axis" },
+          tooltip: {
+            trigger: "axis",
+            formatter: (par: any) => {
+              const first = Array.isArray(par) ? par[0] : par;
+              const row = ordered[first?.dataIndex ?? -1];
+              if (!row) return formatAxisSeriesTooltip(par);
+              const pctVal = row.percent ?? (row.count / totalCnt) * 100;
+              return formatTooltipCard(
+                row.category,
+                [
+                  { label: "Count", value: formatTooltipVal(row.count, 2), color: pal.bar, bold: true },
+                  { label: "Percent", value: `${pctVal.toFixed(1)}%` },
+                  { label: "Cumulative %", value: `${row.cum_percent.toFixed(1)}%`, color: pal.danger, bold: true },
+                ],
+                row.cum_percent <= 80 ? "Vital Few (≤ 80%)" : "Trivial Many (> 80%)"
+              );
+            },
+          },
           xAxis: [
             {
               type: "value",
@@ -1257,11 +1297,29 @@ export const ParetoSvg: React.FC<{
       }
 
       const labels = rows.map((r) => r.category);
+      const totalCnt = rows.reduce((a, r) => a + r.count, 0) || 1;
       const axisCfg = computeSmartCategoryAxis(labels, containerWidth);
       return {
         title: { text: "Pareto Chart", left: 10, top: 6, textStyle: { fontSize: 12.5, fontWeight: 600, color: pal.text } },
         grid: { left: 16, right: 20, top: 40, bottom: axisCfg.bottomMargin, containLabel: true },
-        tooltip: { trigger: "axis" },
+        tooltip: {
+          trigger: "axis",
+          formatter: (par: any) => {
+            const first = Array.isArray(par) ? par[0] : par;
+            const row = rows[first?.dataIndex ?? -1];
+            if (!row) return formatAxisSeriesTooltip(par);
+            const pctVal = row.percent ?? (row.count / totalCnt) * 100;
+            return formatTooltipCard(
+              row.category,
+              [
+                { label: "Count", value: formatTooltipVal(row.count, 2), color: pal.bar, bold: true },
+                { label: "Percent", value: `${pctVal.toFixed(1)}%` },
+                { label: "Cumulative %", value: `${row.cum_percent.toFixed(1)}%`, color: pal.danger, bold: true },
+              ],
+              row.cum_percent <= 80 ? "Vital Few (≤ 80%)" : "Trivial Many (> 80%)"
+            );
+          },
+        },
         xAxis: {
           type: "category",
           data: labels,
@@ -1535,7 +1593,26 @@ export const MultiParetoFacetSvg: React.FC<{
           top: 6,
           textStyle: { fontSize: 13.5, fontWeight: 600, color: pal.text },
         },
-        tooltip: { trigger: "axis" },
+        tooltip: {
+          trigger: "axis",
+          formatter: (par: any) => {
+            const first = Array.isArray(par) ? par[0] : par;
+            const sName = String(first?.seriesName || "");
+            const panel = panels.find((p) => sName.startsWith(`${p.group} `));
+            const row = panel?.rows[first?.dataIndex ?? -1];
+            if (!panel || !row) return formatAxisSeriesTooltip(par);
+            const pctVal = row.percent ?? (panel.total > 0 ? (row.count / panel.total) * 100 : 0);
+            return formatTooltipCard(
+              `${panel.group} — ${row.category}`,
+              [
+                { label: "Count", value: formatTooltipVal(row.count, 2), color: pal.bar, bold: true },
+                { label: "Share %", value: `${pctVal.toFixed(1)}%` },
+                { label: "Cumulative %", value: `${row.cum_percent.toFixed(1)}%`, color: pal.danger, bold: true },
+              ],
+              `Group Total N = ${panel.total}`
+            );
+          },
+        },
         grid: grids,
         xAxis: xAxes,
         yAxis: yAxes,
@@ -1661,7 +1738,15 @@ export const GageRRSixPanelSvg: React.FC<{
         title: { text: "Components of Variation", left: 8, top: 4, textStyle: { fontSize: 11.5, fontWeight: 600, color: pal.text } },
         grid: { left: 14, right: 12, top: 34, bottom: Math.max(axisCfg.bottomMargin, 38), containLabel: true },
         legend: { top: 4, right: 8, textStyle: { color: pal.muted, fontSize: 9.5 } },
-        tooltip: { trigger: "axis" },
+        tooltip: {
+          trigger: "axis",
+          formatter: (par: any) =>
+            formatAxisSeriesTooltip(par, {
+              header: (f) => `Source: ${f.axisValueLabel || f.name}`,
+              valueDigits: 2,
+              unit: "%",
+            }),
+        },
         xAxis: { type: "category", data: compNames, axisLabel: { color: pal.muted, fontSize: 9, rotate: axisCfg.rotate || 15, interval: 0, hideOverlap: true } },
         yAxis: { type: "value", min: 0, max: 100, splitLine: { lineStyle: { color: pal.grid } }, axisLabel: { color: pal.muted, fontSize: 9.5 } },
         series: [
@@ -1681,7 +1766,21 @@ export const GageRRSixPanelSvg: React.FC<{
       return {
         title: { text: `R Chart by Operator (R̄ = ${fmtNum(charts.r_chart.cl)})`, left: 8, top: 4, textStyle: { fontSize: 11.5, fontWeight: 600, color: pal.text } },
         grid: { left: 14, right: computeRightMarginForPills([uclLbl, clLbl]), top: 32, bottom: axisCfg.bottomMargin, containLabel: true },
-        tooltip: { trigger: "axis" },
+        tooltip: {
+          trigger: "axis",
+          formatter: (par: any) =>
+            formatAxisSeriesTooltip(par, {
+              header: (f) => `Part × Operator: ${f.axisValueLabel || f.name}`,
+              extraRows: (list) => {
+                const v = list[0] ? Number(list[0].value?.value ?? list[0].value) : NaN;
+                const ooc = Number.isFinite(v) && (v > charts.r_chart.ucl || v < charts.r_chart.lcl);
+                return [
+                  { label: "UCL / CL / LCL", value: `${fmtNum(charts.r_chart.ucl)} / ${fmtNum(charts.r_chart.cl)} / ${fmtNum(charts.r_chart.lcl)}` },
+                  ...(ooc ? [{ label: "Status", value: "OUT OF CONTROL", color: pal.danger, bold: true }] : []),
+                ];
+              },
+            }),
+        },
         xAxis: { type: "category", data: opLabels, axisLabel: { color: pal.muted, fontSize: 9, rotate: axisCfg.rotate, interval: axisCfg.interval, hideOverlap: true } },
         yAxis: {
           type: "value",
@@ -1725,7 +1824,21 @@ export const GageRRSixPanelSvg: React.FC<{
       return {
         title: { text: `Xbar Chart by Operator (X̄ = ${fmtNum(charts.xbar_chart.cl)})`, left: 8, top: 4, textStyle: { fontSize: 11.5, fontWeight: 600, color: pal.text } },
         grid: { left: 14, right: computeRightMarginForPills([uclLbl, clLbl, lclLbl]), top: 32, bottom: axisCfg.bottomMargin, containLabel: true },
-        tooltip: { trigger: "axis" },
+        tooltip: {
+          trigger: "axis",
+          formatter: (par: any) =>
+            formatAxisSeriesTooltip(par, {
+              header: (f) => `Part × Operator: ${f.axisValueLabel || f.name}`,
+              extraRows: (list) => {
+                const v = list[0] ? Number(list[0].value?.value ?? list[0].value) : NaN;
+                const ooc = Number.isFinite(v) && (v > charts.xbar_chart.ucl || v < charts.xbar_chart.lcl);
+                return [
+                  { label: "UCL / CL / LCL", value: `${fmtNum(charts.xbar_chart.ucl)} / ${fmtNum(charts.xbar_chart.cl)} / ${fmtNum(charts.xbar_chart.lcl)}` },
+                  ...(ooc ? [{ label: "Status", value: "OUT OF CONTROL", color: pal.danger, bold: true }] : []),
+                ];
+              },
+            }),
+        },
         xAxis: { type: "category", data: opLabels, axisLabel: { color: pal.muted, fontSize: 9, rotate: axisCfg.rotate, interval: axisCfg.interval, hideOverlap: true } },
         yAxis: {
           type: "value",
@@ -1766,7 +1879,23 @@ export const GageRRSixPanelSvg: React.FC<{
       return {
         title: { text: "Measurements by Part", left: 8, top: 4, textStyle: { fontSize: 11.5, fontWeight: 600, color: pal.text } },
         grid: { left: 14, right: 14, top: 30, bottom: axisCfg.bottomMargin, containLabel: true },
-        tooltip: { trigger: "item" },
+        tooltip: {
+          trigger: "item",
+          formatter: (par: any) => {
+            const part = Array.isArray(par.value) ? String(par.value[0]) : String(par.name || "");
+            const val = Array.isArray(par.value) ? Number(par.value[1]) : Number(par.value);
+            const bp = charts.by_part.find((b) => b.part === part);
+            return formatTooltipCard(`Part: ${part}`, [
+              { label: par.seriesName || "Measurement", value: formatTooltipVal(val, 4), color: par.color, bold: true },
+              ...(bp
+                ? [
+                    { label: "Part Mean", value: formatTooltipVal(bp.mean, 4) },
+                    { label: "Replicates (n)", value: bp.values.length },
+                  ]
+                : []),
+            ]);
+          },
+        },
         xAxis: { type: "category", data: partLabels, axisLabel: { color: pal.muted, fontSize: 9.5, rotate: axisCfg.rotate, interval: axisCfg.interval, hideOverlap: true } },
         yAxis: {
           type: "value",
@@ -1791,7 +1920,13 @@ export const GageRRSixPanelSvg: React.FC<{
       return {
         title: { text: "Measurements by Operator", left: 8, top: 4, textStyle: { fontSize: 11.5, fontWeight: 600, color: pal.text } },
         grid: { left: 14, right: 14, top: 30, bottom: axisCfg.bottomMargin, containLabel: true },
-        tooltip: { trigger: "axis" },
+        tooltip: {
+          trigger: "axis",
+          formatter: (par: any) =>
+            formatAxisSeriesTooltip(par, {
+              header: (f) => `Operator: ${f.axisValueLabel || f.name}`,
+            }),
+        },
         xAxis: { type: "category", data: ops, axisLabel: { color: pal.muted, fontSize: 9.5, rotate: axisCfg.rotate, hideOverlap: true } },
         yAxis: {
           type: "value",
@@ -1824,7 +1959,14 @@ export const GageRRSixPanelSvg: React.FC<{
         title: { text: "Part * Operator Interaction", left: 8, top: 4, textStyle: { fontSize: 11.5, fontWeight: 600, color: pal.text } },
         grid: { left: 14, right: 14, top: 34, bottom: axisCfg.bottomMargin, containLabel: true },
         legend: { top: 4, right: 8, textStyle: { color: pal.muted, fontSize: 9 } },
-        tooltip: { trigger: "axis" },
+        tooltip: {
+          trigger: "axis",
+          formatter: (par: any) =>
+            formatAxisSeriesTooltip(par, {
+              header: (f) => `Part: ${f.axisValueLabel || f.name}`,
+              subheader: () => "Cell Mean by Operator",
+            }),
+        },
         xAxis: { type: "category", data: partLabels, axisLabel: { color: pal.muted, fontSize: 9.5, rotate: axisCfg.rotate, interval: axisCfg.interval, hideOverlap: true } },
         yAxis: {
           type: "value",
@@ -1943,7 +2085,23 @@ export const CusumChartSvg: React.FC<{
         title: { text: title, left: 10, top: 6, textStyle: { fontSize: 12.5, fontWeight: 600, color: pal.text } },
         grid: { left: 16, right: rightMargin, top: 40, bottom: bottomMargin, containLabel: true },
         legend: { top: 6, right: 12, textStyle: { color: pal.muted, fontSize: 10 } },
-        tooltip: { trigger: "axis" },
+        tooltip: {
+          trigger: "axis",
+          formatter: (par: any) =>
+            formatAxisSeriesTooltip(par, {
+              header: (f) => `Point / Subgroup ${f.axisValueLabel || f.name}`,
+              extraRows: (list) => {
+                const cp = Number(list[0]?.value?.value ?? list[0]?.value);
+                const cm = Number(list[1]?.value?.value ?? list[1]?.value);
+                const signal =
+                  (Number.isFinite(cp) && cp > ucl) || (Number.isFinite(cm) && cm < lcl);
+                return [
+                  { label: "Limits (+H / -H)", value: `+${fmtNum(ucl)} / ${fmtNum(lcl)}` },
+                  ...(signal ? [{ label: "Signal", value: "SHIFT DETECTED", color: pal.danger, bold: true }] : []),
+                ];
+              },
+            }),
+        },
         xAxis: {
           type: "category",
           data: xLabels,
@@ -2045,7 +2203,32 @@ export const DoeParetoEffectsSvg: React.FC<{
     (pal: ChartThemePalette): EChartsOption => ({
       title: { text: `Pareto Chart of Effects (${metric})`, left: 10, top: 6, textStyle: { fontSize: 12.5, fontWeight: 600, color: pal.text } },
       grid: { left: 16, right: 32, top: 38, bottom: 28, containLabel: true },
-      tooltip: { trigger: "axis" },
+      tooltip: {
+        trigger: "axis",
+        formatter: (par: any) => {
+          const first = Array.isArray(par) ? par[0] : par;
+          const b = ordered[first?.dataIndex ?? -1];
+          if (!b) return formatAxisSeriesTooltip(par);
+          const isSig = criticalLine != null && b.magnitude >= criticalLine;
+          return formatTooltipCard(
+            b.term,
+            [
+              { label: metric, value: formatTooltipVal(b.magnitude, 4), color: pal.bar, bold: true },
+              ...(criticalLine != null
+                ? [
+                    { label: "Critical Line (α=0.05)", value: formatTooltipVal(criticalLine, 3) },
+                    {
+                      label: "Significance",
+                      value: isSig ? "Significant" : "Not Significant",
+                      color: isSig ? pal.danger : pal.muted,
+                      bold: isSig,
+                    },
+                  ]
+                : []),
+            ]
+          );
+        },
+      },
       xAxis: { type: "value", min: 0, splitLine: { lineStyle: { color: pal.grid } }, axisLabel: { color: pal.muted, fontSize: 10 } },
       yAxis: { type: "category", data: ordered.map((b) => b.term), axisLabel: { color: pal.text, fontSize: 10, width: 150, overflow: "truncate" } },
       series: [
@@ -2113,7 +2296,25 @@ export const DoeMainEffectsSvg: React.FC<{
         title: { text: "Main Effects Plot (Fitted Means)", left: 10, top: 6, textStyle: { fontSize: 12.5, fontWeight: 600, color: pal.text } },
         grid: { left: 16, right: 20, top: 38, bottom: axisCfg.bottomMargin, containLabel: true },
         legend: { top: 6, right: 12, textStyle: { color: pal.muted, fontSize: 10 } },
-        tooltip: { trigger: "axis" },
+        tooltip: {
+          trigger: "axis",
+          formatter: (par: any) => {
+            const first = Array.isArray(par) ? par[0] : par;
+            const factorIdx = Math.floor((first?.dataIndex ?? 0) / 2);
+            const eff = valid[factorIdx];
+            const delta =
+              eff && eff.high_mean != null && eff.low_mean != null
+                ? eff.high_mean - eff.low_mean
+                : null;
+            return formatAxisSeriesTooltip(par, {
+              header: (f) => f.axisValueLabel || f.name,
+              extraRows: () =>
+                delta !== null && Number.isFinite(delta)
+                  ? [{ label: "Effect (High - Low)", value: formatTooltipVal(delta, 4) }]
+                  : [],
+            });
+          },
+        },
         xAxis: { type: "category", data: xLabels, axisLabel: { color: pal.muted, fontSize: 9.5, rotate: axisCfg.rotate, interval: axisCfg.interval, hideOverlap: true } },
         yAxis: {
           type: "value",
@@ -2226,7 +2427,54 @@ export const FittedLineChartSvg: React.FC<{
           textStyle: { fontSize: 12.5, fontWeight: 600, color: pal.text },
         },
         grid: { left: 18, right: 24, top: 40, bottom: 38, containLabel: true },
-        tooltip: { trigger: "item" },
+        tooltip: {
+          trigger: "item",
+          formatter: (par: any) => {
+            const [x, y] = extractTooltipXY(par);
+            if (x === null || y === null) return "";
+            const sub = rSq !== undefined ? `Model R² = ${rSq.toFixed(1)}%` : undefined;
+            if (par.seriesName === "Observations") {
+              return formatTooltipCard(
+                "Observation",
+                [
+                  { label: xName, value: formatTooltipVal(x, 4) },
+                  { label: yName, value: formatTooltipVal(y, 4), color: pal.accent, bold: true },
+                ],
+                sub
+              );
+            }
+            let nearestIdx = -1;
+            let bestDist = Infinity;
+            for (let i = 0; i < curve.x.length; i += 1) {
+              const d = Math.abs(curve.x[i] - x);
+              if (d < bestDist) {
+                bestDist = d;
+                nearestIdx = i;
+              }
+            }
+            const rows: { label: string; value: string | number; color?: string; bold?: boolean }[] = [
+              { label: xName, value: formatTooltipVal(x, 4) },
+            ];
+            if (nearestIdx >= 0) {
+              rows.push({ label: "Fit", value: formatTooltipVal(curve.fit[nearestIdx], 4), color: pal.danger, bold: true });
+              if (curve.ci_low && curve.ci_high) {
+                rows.push({
+                  label: "95% CI",
+                  value: `[${formatTooltipVal(curve.ci_low[nearestIdx], 4)}, ${formatTooltipVal(curve.ci_high[nearestIdx], 4)}]`,
+                });
+              }
+              if (curve.pi_low && curve.pi_high) {
+                rows.push({
+                  label: "95% PI",
+                  value: `[${formatTooltipVal(curve.pi_low[nearestIdx], 4)}, ${formatTooltipVal(curve.pi_high[nearestIdx], 4)}]`,
+                });
+              }
+            } else {
+              rows.push({ label: par.seriesName || yName, value: formatTooltipVal(y, 4), bold: true });
+            }
+            return formatTooltipCard(par.seriesName || "Fitted Curve", rows, sub);
+          },
+        },
         xAxis: {
           type: "value",
           scale: true,
@@ -2356,7 +2604,18 @@ export const TimeSeriesOverlaySvg: React.FC<{
         title: { text: title, left: 10, top: 6, textStyle: { fontSize: 12.5, fontWeight: 600, color: pal.text } },
         grid: { left: 16, right: rightMargin, top: 40, bottom: bottomMargin, containLabel: true },
         legend: { top: 6, right: 12, textStyle: { color: pal.muted, fontSize: 10 } },
-        tooltip: { trigger: "axis" },
+        tooltip: {
+          trigger: "axis",
+          formatter: (par: any) => {
+            const first = Array.isArray(par) ? par[0] : par;
+            const [tx] = extractTooltipXY(first);
+            return formatAxisSeriesTooltip(par, {
+              header: (f) => `Time ${tx !== null ? formatTooltipVal(tx, 2) : f.axisValueLabel || f.name}`,
+              extraRows: () =>
+                medianLine != null ? [{ label: "Median", value: formatTooltipVal(medianLine, 4) }] : [],
+            });
+          },
+        },
         xAxis: { type: "value", scale: true, splitLine: { lineStyle: { color: pal.grid } }, axisLabel: { color: pal.muted, fontSize: 11 } },
         yAxis: {
           type: "value",
@@ -2414,7 +2673,23 @@ export const AcfBarSvg: React.FC<{
       return {
         title: { text: title, left: 10, top: 6, textStyle: { fontSize: 12, fontWeight: 600, color: pal.text } },
         grid: { left: 16, right: 18, top: 36, bottom: items.length > 60 ? Math.max(axisCfg.bottomMargin, 48) : axisCfg.bottomMargin, containLabel: true },
-        tooltip: { trigger: "axis" },
+        tooltip: {
+          trigger: "axis",
+          formatter: (par: any) => {
+            const first = Array.isArray(par) ? par[0] : par;
+            const d = items[first?.dataIndex ?? -1];
+            if (!d) return formatAxisSeriesTooltip(par);
+            const sig = Math.abs(d.val) > d.bound;
+            return formatTooltipCard(
+              `Lag ${d.lag}`,
+              [
+                { label: "Correlation", value: formatTooltipVal(d.val, 4), color: sig ? pal.danger : pal.accent, bold: true },
+                { label: "±95% Band", value: `±${formatTooltipVal(d.bound, 4)}` },
+                { label: "Significance", value: sig ? "Significant (|r| > band)" : "Within 95% band", color: sig ? pal.danger : pal.muted },
+              ]
+            );
+          },
+        },
         xAxis: { type: "category", data: labels, axisLabel: { color: pal.muted, fontSize: 9.5, rotate: axisCfg.rotate, interval: axisCfg.interval, hideOverlap: true } },
         yAxis: { type: "value", min: -1, max: 1, splitLine: { lineStyle: { color: pal.grid } }, axisLabel: { color: pal.muted, fontSize: 9.5 } },
         series: [
@@ -2465,7 +2740,22 @@ export const AcceptanceOcCurveSvg: React.FC<{
     (pal: ChartThemePalette): EChartsOption => ({
       title: { text: "Operating Characteristic (OC) Curve", left: 10, top: 6, textStyle: { fontSize: 12, fontWeight: 600, color: pal.text } },
       grid: { left: 50, right: 20, top: 36, bottom: 34 },
-      tooltip: { trigger: "axis" },
+      tooltip: {
+        trigger: "axis",
+        formatter: (par: any) => {
+          const first = Array.isArray(par) ? par[0] : par;
+          const [pctDef, pa] = extractTooltipXY(first);
+          if (pctDef === null || pa === null) return "";
+          return formatTooltipCard(
+            `% Defective: ${formatTooltipVal(pctDef, 3)}%`,
+            [
+              { label: "P(Accept)", value: `${(pa * 100).toFixed(2)}% (${formatTooltipVal(pa, 4)})`, color: pal.accent, bold: true },
+              { label: "P(Reject)", value: `${((1 - pa) * 100).toFixed(2)}%` },
+              { label: "AQL / RQL", value: `${fmtNum(aqlPct, 2)}% / ${fmtNum(rqlPct, 2)}%` },
+            ]
+          );
+        },
+      },
       xAxis: { type: "value", scale: true, name: "% Defective", nameLocation: "middle", nameGap: 20, splitLine: { lineStyle: { color: pal.grid } }, axisLabel: { color: pal.muted, fontSize: 10 } },
       yAxis: { type: "value", min: 0, max: 1, name: "P(Accept)", splitLine: { lineStyle: { color: pal.grid } }, axisLabel: { color: pal.muted, fontSize: 10 } },
       series: [
@@ -2520,7 +2810,22 @@ export const WeibullSurvivalSvg: React.FC<{
       title: { text: `Survival Function: ${variable}`, left: 10, top: 6, textStyle: { fontSize: 12.5, fontWeight: 600, color: pal.text } },
       grid: { left: 50, right: 20, top: 38, bottom: 32 },
       legend: { top: 6, right: 12, textStyle: { color: pal.muted, fontSize: 10 } },
-      tooltip: { trigger: "axis" },
+      tooltip: {
+        trigger: "axis",
+        formatter: (par: any) => {
+          const list = Array.isArray(par) ? par : par ? [par] : [];
+          const first = list[0];
+          const [t] = extractTooltipXY(first);
+          if (t === null) return "";
+          const kmPt = kmCurve.find((p) => Math.abs(p.time - t) < 1e-6);
+          return formatAxisSeriesTooltip(par, {
+            header: () => `Time (t): ${formatTooltipVal(t, 4)}`,
+            extraRows: () => [
+              ...(kmPt ? [{ label: "Observation", value: kmPt.censored ? "Censored (+)" : "Failure Event" }] : []),
+            ],
+          });
+        },
+      },
       xAxis: { type: "value", min: 0, splitLine: { lineStyle: { color: pal.grid } }, axisLabel: { color: pal.muted, fontSize: 10 } },
       yAxis: { type: "value", min: 0, max: 1.04, name: "S(t)", splitLine: { lineStyle: { color: pal.grid } }, axisLabel: { color: pal.muted, fontSize: 10 } },
       series: [
@@ -2582,7 +2887,17 @@ export const ScatterGroupSvg: React.FC<{
       return {
         title: { text: title, left: 10, top: 6, textStyle: { fontSize: 12, fontWeight: 600, color: pal.text } },
         grid: { left: 16, right: 20, top: 38, bottom: 38, containLabel: true },
-        tooltip: { trigger: "item" },
+        tooltip: {
+          trigger: "item",
+          formatter: (par: any) => {
+            const [x, y] = extractTooltipXY(par);
+            if (x === null || y === null) return "";
+            return formatTooltipCard(par.seriesName || title, [
+              { label: xLabel || "X", value: formatTooltipVal(x, 4) },
+              { label: yLabel || "Y", value: formatTooltipVal(y, 4), color: par.color, bold: true },
+            ]);
+          },
+        },
         xAxis: { type: "value", scale: true, ...computeTightBounds(xs, 0.08), name: xLabel, nameLocation: "middle", nameGap: 22, splitLine: { lineStyle: { color: pal.grid } }, axisLabel: { color: pal.muted, fontSize: 11 } },
         yAxis: { type: "value", scale: true, ...computeTightBounds(ys, 0.1), name: yLabel, splitLine: { lineStyle: { color: pal.grid } }, axisLabel: { color: pal.muted, fontSize: 11 } },
         series: uniqueG.map((g, gi) => {
@@ -2639,7 +2954,23 @@ export const PowerCurveSvg: React.FC<{
     (pal: ChartThemePalette): EChartsOption => ({
       title: { text: `${title} (Alpha = ${alpha})`, left: 10, top: 6, textStyle: { fontSize: 12, fontWeight: 600, color: pal.text } },
       grid: { left: 50, right: 24, top: 36, bottom: 32 },
-      tooltip: { trigger: "axis" },
+      tooltip: {
+        trigger: "axis",
+        formatter: (par: any) => {
+          const first = Array.isArray(par) ? par[0] : par;
+          const [eff, pwr] = extractTooltipXY(first);
+          if (eff === null || pwr === null) return "";
+          return formatTooltipCard(
+            `Effect / Delta: ${formatTooltipVal(eff, 4)}`,
+            [
+              { label: "Power (1 - β)", value: `${(pwr * 100).toFixed(2)}% (${formatTooltipVal(pwr, 4)})`, color: pal.accent, bold: true },
+              { label: "Type II Error (β)", value: `${((1 - pwr) * 100).toFixed(2)}%` },
+              { label: "80% Target", value: pwr >= 0.8 ? "Achieved (≥ 0.80)" : "Below 0.80", color: pwr >= 0.8 ? pal.success : pal.amber },
+            ],
+            `Alpha = ${alpha}`
+          );
+        },
+      },
       xAxis: { type: "value", scale: true, splitLine: { lineStyle: { color: pal.grid } }, axisLabel: { color: pal.muted, fontSize: 10 } },
       yAxis: { type: "value", min: 0, max: 1, name: "Power", splitLine: { lineStyle: { color: pal.grid } }, axisLabel: { color: pal.muted, fontSize: 10 } },
       series: [
@@ -2697,7 +3028,17 @@ export const DendrogramSvg: React.FC<{
       return {
         title: { text: title, left: 10, top: 6, textStyle: { fontSize: 12, fontWeight: 600, color: pal.text } },
         grid: { left: 16, right: 20, top: 38, bottom: axisCfg.bottomMargin, containLabel: true },
-        tooltip: { trigger: "item" },
+        tooltip: {
+          trigger: "item",
+          formatter: (par: any) => {
+            const [x, dist] = extractTooltipXY(par);
+            if (dist === null) return "";
+            return formatTooltipCard(par.seriesName || "Cluster Merge", [
+              { label: "Merge Distance", value: formatTooltipVal(dist, 4), color: pal.accent, bold: true },
+              ...(x !== null ? [{ label: "Axis Position", value: formatTooltipVal(x, 1) }] : []),
+            ]);
+          },
+        },
         xAxis: {
           type: "value",
           min: 0,
