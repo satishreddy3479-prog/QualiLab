@@ -2,6 +2,15 @@
 import os
 import sys
 from PyInstaller.utils.hooks import collect_submodules
+from PyInstaller.utils.win32.versioninfo import (
+    VSVersionInfo,
+    FixedFileInfo,
+    StringFileInfo,
+    StringTable,
+    StringStruct,
+    VarFileInfo,
+    VarStruct,
+)
 
 _ROOT = os.path.abspath(SPECPATH)
 if _ROOT not in sys.path:
@@ -16,7 +25,6 @@ hidden_imports = [
     'openpyxl',
     'docx',
     'PIL.Image',
-    'scipy.odr',
     'scipy.interpolate',
     'scipy.optimize',
     'scipy.cluster.hierarchy',
@@ -74,6 +82,39 @@ a = Analysis(
 )
 pyz = PYZ(a.pure)
 
+_version_info = VSVersionInfo(
+    ffi=FixedFileInfo(
+        filevers=(0, 1, 0, 0),
+        prodvers=(0, 1, 0, 0),
+        mask=0x3F,
+        flags=0x0,
+        OS=0x40004,
+        fileType=0x1,
+        subtype=0x0,
+        date=(0, 0),
+    ),
+    kids=[
+        StringFileInfo(
+            [
+                StringTable(
+                    '040904B0',
+                    [
+                        StringStruct('CompanyName', 'QualiLab Analytics'),
+                        StringStruct('FileDescription', 'QualiLab — Quality & Statistical Analytics Suite'),
+                        StringStruct('FileVersion', '0.1.0.0'),
+                        StringStruct('InternalName', 'QualiLabDesktop'),
+                        StringStruct('LegalCopyright', 'QualiLab Analytics'),
+                        StringStruct('OriginalFilename', 'QualiLabDesktop.exe'),
+                        StringStruct('ProductName', 'QualiLab Desktop'),
+                        StringStruct('ProductVersion', '0.1.0'),
+                    ],
+                )
+            ]
+        ),
+        VarFileInfo([VarStruct('Translation', [1033, 1200])]),
+    ],
+)
+
 exe = EXE(
     pyz,
     a.scripts,
@@ -94,4 +135,5 @@ exe = EXE(
     codesign_identity=None,
     entitlements_file=None,
     icon='assets/qualilab.ico',
+    version=_version_info,
 )

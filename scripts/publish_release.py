@@ -93,6 +93,12 @@ def _build_release_notes(commit_sha: str, exe_sha256: str, exe_bytes: int) -> st
             f"- **Commit:** `{commit_sha}`",
             f"- **Validation:** {val_line}",
             "",
+            "### Corporate / Managed Windows PCs",
+            "- If Microsoft Defender SmartScreen displays *\"Unknown publisher\"* without a *Run anyway* button, corporate IT policy requires either:",
+            "  1. Allowlisting the binary SHA-256 above (`QualiLabDesktop.exe.sha256`) in Defender/AppLocker, **or**",
+            "  2. Authenticode-signing the EXE via `scripts/sign_release.ps1` using your organization's internal code-signing PKI or commercial EV/OV certificate, **or**",
+            "  3. Running from source in an IT-approved Python environment via `scripts/launch_from_source.ps1`.",
+            "",
             "> This is a single rolling release; every new update refreshes this release cleanly so only one release is kept.",
         ]
     )

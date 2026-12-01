@@ -1,7 +1,11 @@
 param(
     [switch]$SkipTests,
     [switch]$OneDir,
-    [switch]$PublishRelease
+    [switch]$PublishRelease,
+    [string]$CertThumbprint = "",
+    [string]$PfxPath = "",
+    [string]$PfxPassword = "",
+    [string]$TimestampUrl = "http://timestamp.digicert.com"
 )
 
 $ErrorActionPreference = "Stop"
@@ -52,6 +56,11 @@ if ($OneDir) {
     Write-Host "[5/5] Packaging standalone EXE with QualiLabDesktop.spec..." -ForegroundColor Yellow
     & $pyinstaller --noconfirm --clean QualiLabDesktop.spec
     Write-Host "Done! Standalone binary ready at: dist\QualiLabDesktop.exe" -ForegroundColor Green
+
+    if (-not [string]::IsNullOrWhiteSpace($CertThumbprint) -or -not [string]::IsNullOrWhiteSpace($PfxPath)) {
+        Write-Host "[5.5/6] Signing QualiLabDesktop.exe with Authenticode certificate..." -ForegroundColor Yellow
+        & .\scripts\sign_release.ps1 -TargetPath "dist\QualiLabDesktop.exe" -CertThumbprint $CertThumbprint -PfxPath $PfxPath -PfxPassword $PfxPassword -TimestampUrl $TimestampUrl
+    }
 
     if ($PublishRelease) {
         Write-Host "[6/6] Updating single GitHub Release (latest)..." -ForegroundColor Yellow
