@@ -1,7 +1,15 @@
 # GEMINI.md: Development Rules for Six Sigma Desktop
 
 These rules are for **AI coding agents** (Gemini or any other) that change this codebase.
-They are separate from [AGENTS.md](AGENTS.md), which governs the *in-app* statistics assistant's behaviour toward users. Follow both. If they conflict, the order is: data integrity and security, then statistical correctness, then these rules, then user preference.
+They work alongside [AGENTS.md](AGENTS.md) (in-app statistics assistant behavior) and the mandatory project governance suite in [`docs/governance/`](docs/governance/README.md):
+- [`docs/governance/QUALILAB_MASTER_RULES.md`](docs/governance/QUALILAB_MASTER_RULES.md) — authority hierarchy, data provenance, non-fabrication, offline-first/privacy, prompt-injection defense, Study Lock & sign-off controls, and release/skill lifecycle
+- [`docs/governance/QUALILAB_MASTER_SKILLS.md`](docs/governance/QUALILAB_MASTER_SKILLS.md) — skill routing, metadata schema, registry conventions, dependencies, execution contract, and status lifecycle (`DRAFT -> REVIEW -> TESTING -> VALIDATED -> PRODUCTION`)
+- [`docs/governance/QUALILAB_VALIDATION_STANDARD.md`](docs/governance/QUALILAB_VALIDATION_STANDARD.md) — layers A–F (software, numerical, statistical, data integrity, visualization, AI), cross-software comparison rules, release gates, and change control
+- [`docs/governance/QUALILAB_AI_TOOL_CONTRACT.md`](docs/governance/QUALILAB_AI_TOOL_CONTRACT.md) — schema validation, error handling categories, confirmation gates, prompt context minimization, and audit logging
+- [`docs/governance/QUALILAB_MODULE_REGISTRY.md`](docs/governance/QUALILAB_MODULE_REGISTRY.md) & [`docs/governance/QUALILAB_SKILL_TEST_PLAN.md`](docs/governance/QUALILAB_SKILL_TEST_PLAN.md) — module audit inventory & skill test matrix
+- [`docs/governance/SKILL_TEMPLATE.md`](docs/governance/SKILL_TEMPLATE.md) & [`docs/governance/SKILLS/SKILL_INDEX.md`](docs/governance/SKILLS/SKILL_INDEX.md) — skill authoring template and domain skill index
+
+Follow all of them strictly. If they conflict, the order is: data integrity and security, then statistical correctness, then these rules, then user preference.
 
 Six Sigma is used for **quality-system records**: control charts, capability, MSA and DOE results that end up in audits and customer submissions. A wrong number that looks right is the worst possible bug. Optimise for correctness, then honesty, then features.
 

@@ -12,8 +12,8 @@ description: >-
 This skill defines the governing architecture, activation rules, dependency checks, execution contract, output contract, and validation checklist for statistical quality engineering skills in **QualiLab Desktop**.
 
 ## Governing Rules & Reference
-1. **Master Rules Precedence:** Always follow the project's [AGENTS.md](../../AGENTS.md) (`MASTER RULES — QUALITY STATISTICS AI`). Skills instruct how to conduct and explain an analysis—they **never** override Master Rules or replace deterministic calculations in `stat_engine/`.
-2. **Full Specification:** Read [references/MASTER_SKILLS.md](./references/MASTER_SKILLS.md) (`QS-SKILLS-001`, Version `1.0.0`) before creating new domain skills, building a skill registry, or orchestrating multi-skill workflows.
+1. **Master Rules Precedence:** Always follow [AGENTS.md](../../../AGENTS.md) and [`docs/governance/QUALILAB_MASTER_RULES.md`](../../../docs/governance/QUALILAB_MASTER_RULES.md). Skills instruct how to conduct and explain an analysis—they **never** override Master Rules or replace deterministic calculations in `stat_engine/`.
+2. **Governance & Foundation Specs:** Follow [`docs/governance/QUALILAB_MASTER_SKILLS.md`](../../../docs/governance/QUALILAB_MASTER_SKILLS.md), [`docs/governance/QUALILAB_VALIDATION_STANDARD.md`](../../../docs/governance/QUALILAB_VALIDATION_STANDARD.md), [`docs/governance/QUALILAB_AI_TOOL_CONTRACT.md`](../../../docs/governance/QUALILAB_AI_TOOL_CONTRACT.md), [`docs/governance/QUALILAB_SKILL_TEST_PLAN.md`](../../../docs/governance/QUALILAB_SKILL_TEST_PLAN.md), [`docs/governance/QUALILAB_MODULE_REGISTRY.md`](../../../docs/governance/QUALILAB_MODULE_REGISTRY.md), [`docs/governance/SKILL_TEMPLATE.md`](../../../docs/governance/SKILL_TEMPLATE.md), [`docs/governance/SKILLS/SKILL_INDEX.md`](../../../docs/governance/SKILLS/SKILL_INDEX.md), and [references/MASTER_SKILLS.md](./references/MASTER_SKILLS.md) (`QS-SKILLS-001`, Version `1.0.0`).
 
 ## Execution Protocol (Summary)
 When executing or authoring any statistical quality analysis:
