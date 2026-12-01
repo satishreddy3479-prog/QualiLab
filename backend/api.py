@@ -2637,8 +2637,11 @@ def api_graph_correlogram(req: CorrelogramRequest) -> dict[str, Any]:
     return compute_correlogram(req.columns, cluster_order=req.cluster_order)
 
 
-# Serve built React bundle when running standalone or PyInstaller-packaged
+# Serve built React bundle when running standalone, hosted, or PyInstaller-packaged
 _BASE_DIR = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent.parent))
-_DIST_DIR = _BASE_DIR / "frontend" / "dist"
-if _DIST_DIR.exists():
+_DIST_DIR = next(
+    (candidate for candidate in (_BASE_DIR / "frontend" / "dist", _BASE_DIR / "web_dist") if candidate.exists()),
+    None,
+)
+if _DIST_DIR is not None:
     app.mount("/", StaticFiles(directory=str(_DIST_DIR), html=True), name="frontend")

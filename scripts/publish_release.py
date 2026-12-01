@@ -22,6 +22,7 @@ import httpx
 ROOT = Path(__file__).resolve().parents[1]
 EXE_PATH = ROOT / "dist" / "QualiLabDesktop.exe"
 NOEXE_ZIP_PATH = ROOT / "dist" / "QualiLab-NoEXE-SourceBundle.zip"
+HF_GRADIO_ZIP_PATH = ROOT / "dist" / "QualiLab-HF-GradioSpace.zip"
 MANIFEST_PATH = ROOT / "backend" / "validation_manifest.json"
 RELEASE_TAG = "latest"
 
@@ -95,6 +96,35 @@ def _build_noexe_source_zip(dest_zip: Path) -> int:
     return dest_zip.stat().st_size
 
 
+def _build_hf_gradio_zip(dest_zip: Path) -> int:
+    """Bundle pre-built web_dist + app.py + requirements.txt for Hugging Face Blank Gradio Spaces."""
+    dest_zip.parent.mkdir(parents=True, exist_ok=True)
+    dist_src = ROOT / "frontend" / "dist"
+    if not dist_src.is_dir():
+        dist_src = ROOT / "web_dist"
+    dirs = ["backend", "stat_engine", "assets"]
+    files = ["app.py", "requirements.txt", "pyproject.toml"]
+    with zipfile.ZipFile(dest_zip, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+        for rel_dir in dirs:
+            base = ROOT / rel_dir
+            if not base.is_dir():
+                continue
+            for p in sorted(base.rglob("*")):
+                if p.is_dir() or "__pycache__" in p.parts or p.suffix == ".pyc":
+                    continue
+                zf.write(p, arcname=p.relative_to(ROOT).as_posix())
+        if dist_src.is_dir():
+            for p in sorted(dist_src.rglob("*")):
+                if p.is_dir():
+                    continue
+                zf.write(p, arcname=f"web_dist/{p.relative_to(dist_src).as_posix()}")
+        for rel_file in files:
+            p = ROOT / rel_file
+            if p.is_file():
+                zf.write(p, arcname=rel_file)
+    return dest_zip.stat().st_size
+
+
 def _sha256_file(path: Path) -> str:
     h = hashlib.sha256()
     with path.open("rb") as f:
@@ -133,7 +163,8 @@ def _build_release_notes(commit_sha: str, exe_sha256: str, exe_bytes: int) -> st
             f"- **Commit:** `{commit_sha}`",
             f"- **Validation:** {val_line}",
             "",
-            "### Corporate / Managed Windows PCs",
+            "### Corporate / Managed Windows PCs (No Local `.exe` / No Python)",
+            "- **Hosted Web App (`QualiLab-HF-GradioSpace.zip`):** Extract and upload its contents into a free Hugging Face **Gradio (`Blank`)** Space (`Files → Add file → Upload files`), or deploy `Dockerfile` / `render.yaml` on Render, then open in Chrome/Edge.",
             "- If Microsoft Defender SmartScreen displays *\"Unknown publisher\"* without a *Run anyway* button (because the standalone EXE does not carry an organization/commercial Authenticode signature):",
             "  1. **Zero-EXE Edge App Option:** Download **`QualiLab-NoEXE-SourceBundle.zip`**, unzip it, run `pip install -e .`, and launch `python scripts/launch_edge_app.py` (uses signed `python.exe` + signed `msedge.exe --app=...` with pre-built UI and zero unsigned custom `.exe`).",
             "  2. **IT Hash Allowlist:** Send your IT admin `QualiLabDesktop.exe.sha256` to allowlist `QualiLabDesktop.exe` in Defender/AppLocker.",
@@ -156,6 +187,7 @@ def main() -> int:
     exe_bytes = EXE_PATH.stat().st_size
     exe_sha256 = _sha256_file(EXE_PATH)
     noexe_bytes = _build_noexe_source_zip(NOEXE_ZIP_PATH)
+    hf_gradio_bytes = _build_hf_gradio_zip(HF_GRADIO_ZIP_PATH)
     notes = _build_release_notes(commit_sha, exe_sha256, exe_bytes)
 
     # Point rolling tag 'latest' strictly at HEAD and push cleanly
@@ -247,6 +279,17 @@ def main() -> int:
                 content=f_zip.read(),
             )
             r_zip.raise_for_status()
+
+        # Upload QualiLab-HF-GradioSpace.zip (for Hugging Face free Blank Gradio Spaces)
+        print(f"Uploading {HF_GRADIO_ZIP_PATH.name} ({hf_gradio_bytes:,} bytes)...")
+        with HF_GRADIO_ZIP_PATH.open("rb") as f_hf:
+            r_hf = client.post(
+                upload_url,
+                params={"name": "QualiLab-HF-GradioSpace.zip"},
+                headers={**headers, "Content-Type": "application/zip"},
+                content=f_hf.read(),
+            )
+            r_hf.raise_for_status()
 
         # Verify exactly one release exists
         r_verify = client.get(f"{api_base}/releases")

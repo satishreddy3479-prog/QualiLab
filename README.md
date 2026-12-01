@@ -51,8 +51,9 @@ npm run dev
 ```
 Output binary is generated at `dist/QualiLabDesktop.exe` (or pass `-OneDir` for folder distribution).
 
-### Hosted Web App (Docker / Render — No Local Python or `.exe` Needed)
+### Hosted Web App (Hugging Face Gradio / Render / Docker — No Local Python or `.exe` Needed)
 If target PCs block unsigned `.exe` files via SmartScreen/AppLocker **and** do not have Python installed, deploy QualiLab once as a web app and open its HTTPS URL in Microsoft Edge or Chrome:
+- **Hugging Face Spaces (`Gradio → Blank`, Free 16 GB RAM):** Download and unzip `QualiLab-HF-GradioSpace.zip` from the latest GitHub Release and upload its extracted contents (`app.py`, `requirements.txt`, `pyproject.toml`, `backend/`, `stat_engine/`, `web_dist/`, `assets/`) to your Blank Gradio Space (**Files → Add file → Upload files**). `app.py` serves FastAPI + `web_dist/` on `0.0.0.0:7860`.
 - **Docker:** `Dockerfile` builds `frontend/` with Node 20 and runs `uvicorn backend.api:app --host 0.0.0.0 --port ${PORT:-8000}` on Python 3.12-slim.
 - **Render Blueprint:** Connect the repository in Render using `render.yaml` (free tier web service, `healthCheckPath: /api/health`).
 - **Locked-Down Windows PCs With Store Access:** Install Microsoft-signed Python (`winget install Python.Python.3.12`), extract `QualiLab-NoEXE-SourceBundle.zip` from the latest GitHub Release, and run `launch_edge_app.py`.
