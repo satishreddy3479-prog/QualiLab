@@ -487,21 +487,27 @@ def test_multi_pareto_and_minitab_stat_tool_variations() -> None:
     assert abs(chi_raw["pearson_p_value"] - chi_tbl["pearson_p_value"]) < 1e-9
 
 
-def test_pyinstaller_spec_collects_all_lazy_imports() -> None:
-    """Verify SixSigmaDesktop.spec collects every backend and stat_engine module in _LAZY_IMPORTS."""
+def test_lazy_imports_and_web_packaging_intact() -> None:
+    """Verify every module/symbol in backend.api._LAZY_IMPORTS is importable and web assets exist without EXE specs."""
+    import importlib
     from pathlib import Path
-    from PyInstaller.utils.hooks import collect_submodules
     import backend.api as api
 
     root = Path(__file__).resolve().parents[1]
-    spec_text = (root / "SixSigmaDesktop.spec").read_text(encoding="utf-8")
-    assert "backend.importer" in spec_text
-    assert "backend.graph_suite" in spec_text
-    assert "pathex=[_ROOT]" in spec_text
+    assert (root / "Dockerfile").is_file()
+    assert (root / "render.yaml").is_file()
+    assert (root / "web_dist" / "index.html").is_file()
+    assert not (root / "SixSigmaDesktop.spec").exists()
 
-    collected = set(collect_submodules("backend")) | set(collect_submodules("stat_engine"))
-    missing = sorted({mod for _, (mod, _) in api._LAZY_IMPORTS.items() if mod not in collected})
-    assert missing == [], f"Modules missing from PyInstaller collection: {missing}"
+    missing = []
+    for name, (mod, attr) in api._LAZY_IMPORTS.items():
+        try:
+            loaded = importlib.import_module(mod)
+            if not hasattr(loaded, attr):
+                missing.append(f"{name}: {mod}.{attr}")
+        except Exception as exc:
+            missing.append(f"{name}: {mod} ({exc})")
+    assert missing == [], f"Broken lazy imports: {missing}"
 
 
 def test_normality_multi_test_subtle_departures_and_ci_band_parity() -> None:

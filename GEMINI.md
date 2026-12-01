@@ -28,7 +28,7 @@ Six Sigma is used for **quality-system records**: control charts, capability, MS
 | Desktop shell | `desktop_app.py` | pywebview + uvicorn on 127.0.0.1 with a per-launch API token |
 | Tests | `tests/`, `test_edge_cases.py`, `test_reference_cases.py` | pytest. NIST data in `tests/data/strd/`, runner `tests/nist_strd_runner.py` |
 | Validation manifest | `generate_validation_manifest.py` writes `backend/validation_manifest.json` | Engine SHA-256 plus recorded test results; shown on every report |
-| Packaging | `SixSigmaDesktop.spec` (PyInstaller, one-file exe) | Output `dist/SixSigmaDesktop.exe` |
+| Web Deployment | `Dockerfile`, `render.yaml`, `app.py`, `web_dist/` | Auto-deployed directly from `origin/main` (zero `.exe` binaries built or shipped) |
 
 ## 2. Commands (run from the project root, Windows)
 
@@ -44,11 +44,8 @@ Six Sigma is used for **quality-system records**: control charts, capability, MS
 ```powershell
 cd frontend; npm run build; cd ..
 ```
-```powershell
-.\.venv\Scripts\pyinstaller.exe SixSigmaDesktop.spec --noconfirm
-```
 
-`npm run build` runs `tsc` first, so a type error fails the build. Close a running `SixSigmaDesktop.exe` before packaging.
+`npm run build` runs `tsc` first, so a type error fails the build. After `npm run build`, sync `frontend/dist/` into `web_dist/` before pushing to `origin/main`. **Do not build `.exe` / PyInstaller binaries.**
 
 ## 3. Non-negotiable statistical rules
 
@@ -127,7 +124,7 @@ Reports and the UI show a validation stamp. It must only state what was **actual
    - The full pytest command passes.
    - `npm run build` passes (when the frontend was touched).
    - The manifest has been regenerated (when `stat_engine/` was touched).
-   - When publishing binaries or shipping updates to GitHub, update the **single rolling GitHub Release** (`.\.venv\Scripts\python.exe scripts\publish_release.py` or `.\build_portable.ps1 -PublishRelease`) and verify **only one release** (`latest`) exists on GitHub.
+   - When shipping updates to GitHub Releases, update the **single rolling GitHub Release** (`.\.venv\Scripts\python.exe scripts\publish_release.py` — zero-EXE web/source bundles only) and verify **only one release** (`latest`) exists on GitHub. Do not build `.exe` / PyInstaller artifacts.
    - Your summary states plainly what was **not** verified (e.g. "not clicked through in the UI").
 5. **Report facts, not adjectives.** No "100% verified" or "exact parity" unless a test shows it.
 
@@ -139,7 +136,7 @@ Reports and the UI show a validation stamp. It must only state what was **actual
 | `.agents/skills/qualilab-time-ordered-data/SKILL.md` | Control charts, capability, run charts, anything with row order, subgroups or missing values |
 | `.agents/skills/qualilab-default-conventions/SKILL.md` | Choosing or changing defaults, estimators and formulas |
 | `.agents/skills/qualilab-numerical-accuracy/SKILL.md` | Regression, ANOVA, sums of squares, NIST tests, precision problems |
-| `.agents/skills/qualilab-validation-and-release/SKILL.md` | Validation manifest, report stamp wording, building and shipping the exe |
+| `.agents/skills/qualilab-validation-and-release/SKILL.md` | Validation manifest, report stamp wording, web-first release & Render/GitHub shipping |
 | `.agents/skills/qualilab-security/SKILL.md` | Server, desktop bridge, file import/export, calculator, anything touching user input |
 | `.agents/skills/qualilab-normality-and-subtle-diagnostics/SKILL.md` | Normality tests, probability plots, Capability Sixpack probability panels, subtle-departure / worm plots |
 | `.agents/skills/qualilab-chart-parity-and-layout/SKILL.md` | Chart visualization parity, Percent probability scale axes, CI band rendering, ECharts layout checks |

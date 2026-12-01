@@ -1,10 +1,10 @@
 ---
 name: qualilab-validation-and-release
 description: >-
-  How QualiLab's validation manifest and the validation stamp on reports work, the wording rules for
-  validation claims, and the release procedure (tests, manifest, frontend build, PyInstaller exe,
-  smoke test). Activate before changing validation text, regenerating the manifest, or building or
-  shipping QualiLabDesktop.exe.
+  How QualiLab/Six Sigma's validation manifest and report validation stamp work, the wording rules
+  for validation claims, and the web-first release procedure (tests, manifest, frontend build,
+  web_dist sync, and rolling GitHub/Render deployment — zero .exe packaging). Activate before
+  changing validation text, regenerating the manifest, or shipping an update.
 ---
 
 # Validation manifest, claims and release
@@ -42,35 +42,25 @@ After **any** change under `stat_engine/`, including comments and formatting (th
 ```
 If it fails, fix the cause. Do not edit the JSON by hand.
 
-## Release procedure
+## Release procedure (Web-First, Zero EXE)
 1. Make sure no other agent or editor is changing files: compare modification times, and ask the user if in doubt.
 2. Run the tests:
    ```powershell
    .\.venv\Scripts\python.exe -m pytest tests test_edge_cases.py test_reference_cases.py -q
    ```
-3. Build the frontend:
+3. Build the frontend and sync `web_dist/`:
    ```powershell
    cd frontend; npm run build; cd ..
+   Remove-Item -Recurse -Force web_dist; Copy-Item -Recurse frontend\dist web_dist
    ```
-4. Regenerate the manifest (step above) after the final engine change.
-5. Package. Close any running QualiLabDesktop.exe first.
-   ```powershell
-   .\.venv\Scripts\pyinstaller.exe QualiLabDesktop.spec --noconfirm
-   ```
-   The spec bundles `frontend/dist`, `assets`, `stat_engine` and `backend/validation_manifest.json`. If you add a data file the app needs at run time, add it to `datas` in the spec.
-6. Smoke test the exe:
-   - It starts.
-   - The status pill shows VALIDATED.
-   - One analysis runs from each menu group.
-   - A Word and a PDF report export, and the validation summary reads correctly.
-   - A blank cell in an Xbar-R dataset gives the right subgroup count.
+4. Regenerate the manifest (step above) after the final engine change (`.\.venv\Scripts\python.exe generate_validation_manifest.py`).
+5. **Do NOT build PyInstaller `.exe` binaries** (`dist/` or `build/`).
+6. Smoke test the web server (`uvicorn backend.api:app`) or local Edge wrapper:
+   - Health endpoint `/api/health` returns OK and the status pill shows `VALIDATED`.
+   - Analysis and charts run cleanly, and Word/PDF export shows the validation summary.
 7. Write release notes that list user-visible changes, any changed defaults (with their source), and anything not verified.
-8. Publish / update the **single rolling GitHub Release** (`latest`):
-   ```powershell
-   .\.venv\Scripts\python.exe scripts\publish_release.py
-   ```
-   (or pass `-PublishRelease` to `build_portable.ps1`). Never accumulate multiple GitHub Releases—delete any stale tags/releases and overwrite `dist/QualiLabDesktop.exe` on `latest` so **only one release exists**.
+8. Push `origin/main` (auto-deploys Render `sixsigma`) and, when refreshing bundles, run `.\.venv\Scripts\python.exe scripts\publish_release.py` so **only one rolling release** (`latest`) exists on GitHub with zero `.exe` files.
 
-## Known packaging facts
-- **One-file exe (~95 MB).** It unpacks to %TEMP% at every start, so the first launch is slow. It is unsigned, so expect SmartScreen warnings and possible antivirus false positives. Code-signing needs the user's certificate; do not sign with anything else.
+## Known environment facts
+- **Zero-EXE deployment:** The app runs via Docker / Render (`render.yaml` + `Dockerfile`), Hugging Face Spaces (`app.py` + `web_dist/`), or local Python (`uvicorn` / `scripts/launch_edge_app.py`).
 - **Python lives in `.venv`.** Do not upgrade packages during a release: SciPy and statsmodels updates can change results. Upgrade in a separate change and re-run validation.

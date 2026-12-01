@@ -45,18 +45,12 @@ npm install
 npm run dev
 ```
 
-### Portable Windows EXE Build
-```powershell
-.\build_portable.ps1
-```
-Output binary is generated at `dist/SixSigmaDesktop.exe` (or pass `-OneDir` for folder distribution).
-
-### Hosted Web App (Hugging Face Gradio / Render / Docker — No Local Python or `.exe` Needed)
-If target PCs block unsigned `.exe` files via SmartScreen/AppLocker **and** do not have Python installed, deploy Six Sigma once as a web app and open its HTTPS URL in Microsoft Edge or Chrome:
-- **Hugging Face Spaces (`Gradio → Blank`, Free 16 GB RAM):** Download and unzip `SixSigma-HF-GradioSpace.zip` from the latest GitHub Release and upload its extracted contents (`app.py`, `requirements.txt`, `pyproject.toml`, `backend/`, `stat_engine/`, `web_dist/`, `assets/`) to your Blank Gradio Space (**Files → Add file → Upload files**). `app.py` serves FastAPI + `web_dist/` on `0.0.0.0:7860`.
+### Hosted Web App (Render / Docker / Hugging Face Gradio — Zero `.exe` Required)
+Deploy Six Sigma directly from GitHub as a zero-install web app and open its HTTPS URL in Microsoft Edge or Chrome:
+- **Render Blueprint (Auto-Deploy from GitHub):** Connect the repository in Render using `render.yaml` (`name: sixsigma`, `runtime: docker`, `healthCheckPath: /api/health`, `autoDeploy: true`).
 - **Docker:** `Dockerfile` builds `frontend/` with Node 20 and runs `uvicorn backend.api:app --host 0.0.0.0 --port ${PORT:-8000}` on Python 3.12-slim.
-- **Render Blueprint:** Connect the repository in Render using `render.yaml` (`name: sixsigma`, free tier web service, `healthCheckPath: /api/health`).
-- **Locked-Down Windows PCs With Store Access:** Install Microsoft-signed Python (`winget install Python.Python.3.12`), extract `SixSigma-NoEXE-SourceBundle.zip` from the latest GitHub Release, and run `launch_edge_app.py`.
+- **Hugging Face Spaces (`Gradio → Blank`, Free 16 GB RAM):** Download and unzip `SixSigma-HF-GradioSpace.zip` from the latest GitHub Release and upload its extracted contents (`app.py`, `requirements.txt`, `pyproject.toml`, `backend/`, `stat_engine/`, `web_dist/`, `assets/`) to your Blank Gradio Space (**Files → Add file → Upload files**). `app.py` serves FastAPI + `web_dist/` on `0.0.0.0:7860`.
+- **Local Python Web / Edge Window:** Run `.\.venv\Scripts\python.exe scripts\launch_edge_app.py` (uses signed `python.exe` + signed Microsoft Edge `--app=...`) or `uvicorn backend.api:app`.
 
 ---
 
