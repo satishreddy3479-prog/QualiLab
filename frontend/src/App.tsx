@@ -52,8 +52,15 @@ const CalcToolDialog = lazy(() =>
   import("./components/CalcToolDialog").then((m) => ({ default: m.CalcToolDialog }))
 );
 const WorkspaceApp = lazy(() => import("./workspace/WorkspaceApp"));
-import { AppWorkspaceMode, WorkspaceProjectState } from "./workspace/types";
+import { AppWorkspaceMode, WorkspaceCatalogResponse, WorkspaceProjectState } from "./workspace/types";
 import { createEmptyWorkspaceProject } from "./workspace/templates/diagramStarters";
+import { fetchWorkspaceCatalog } from "./workspace/workspaceApi";
+import type { WorkspaceMenuCommand } from "./workspace/WorkspaceApp";
+import {
+  WORKSPACE_MENU_KEYS,
+  WorkspaceMenuDropdown,
+  WorkspaceMenuKey,
+} from "./workspace/WorkspaceMenuItems";
 import {
   AnalysisToolId,
   CalcToolId,
@@ -312,7 +319,22 @@ export const App: React.FC = () => {
     createEmptyWorkspaceProject("dmaic", false)
   );
   const [openMenu, setOpenMenu] = useState<MenuKey>(null);
+  const [openWsMenu, setOpenWsMenu] = useState<WorkspaceMenuKey | null>(null);
+  const [wsMenuCommand, setWsMenuCommand] = useState<WorkspaceMenuCommand | null>(null);
+  const wsCmdSeqRef = useRef(0);
+  const [wsCatalog, setWsCatalog] = useState<WorkspaceCatalogResponse | null>(null);
   const [menuAnchorRect, setMenuAnchorRect] = useState<FlyoutAnchorRect | null>(null);
+
+  const sendWorkspaceCmd = useCallback((type: WorkspaceMenuCommand["type"], payload?: string) => {
+    wsCmdSeqRef.current += 1;
+    setWsMenuCommand({ id: wsCmdSeqRef.current, type, payload });
+  }, []);
+
+  useEffect(() => {
+    if (appMode === "workspace" && !wsCatalog) {
+      void fetchWorkspaceCatalog().then(setWsCatalog).catch(() => {});
+    }
+  }, [appMode, wsCatalog]);
   const [calcSubmenu, setCalcSubmenu] = useState<{
     key: "patterned" | "random" | "resampling" | "prob" | "matrices";
     rect: FlyoutAnchorRect;
@@ -568,6 +590,7 @@ export const App: React.FC = () => {
   useEffect(() => {
     const close = () => {
       setOpenMenu(null);
+      setOpenWsMenu(null);
       setMenuAnchorRect(null);
       setCalcSubmenu(null);
       setStatSubmenu(null);
@@ -585,6 +608,7 @@ export const App: React.FC = () => {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
         e.preventDefault();
         setOpenMenu(null);
+        setOpenWsMenu(null);
         setMenuAnchorRect(null);
         setCalcSubmenu(null);
         setStatSubmenu(null);
@@ -1244,6 +1268,75 @@ export const App: React.FC = () => {
   }, []);
 
   const paletteActions: PaletteAction[] = useMemo(() => {
+    if (appMode === "workspace") {
+      const wsList: PaletteAction[] = [
+        {
+          id: "ws-gallery",
+          label: "New Tool / Template Gallery...",
+          category: "Workspace • File",
+          iconKey: "graph-builder",
+          keywords: "new template gallery tools workspace 136",
+          run: () => sendWorkspaceCmd("open_gallery"),
+        },
+        {
+          id: "ws-monte-carlo",
+          label: "Monte Carlo Simulation Workbench",
+          category: "Workspace • Simulation",
+          iconKey: "capability-normal",
+          keywords: "monte carlo simulation distribution sensitivity cpk ppk",
+          run: () => sendWorkspaceCmd("insert_mc"),
+        },
+        {
+          id: "ws-data-defs",
+          label: "Data Definitions (Project Fields & Tables)",
+          category: "Workspace • Project",
+          iconKey: "data-stack",
+          keywords: "data definitions global variables linked fields",
+          run: () => sendWorkspaceCmd("open_data_defs"),
+        },
+        {
+          id: "ws-cascade-fmea",
+          label: "Cascade FMEA High Risks → Control Plan",
+          category: "Workspace • Quality",
+          iconKey: "pareto-chart",
+          keywords: "fmea pfmea dfmea control plan cascade ap rpn",
+          run: () => sendWorkspaceCmd("cascade_fmea"),
+        },
+        {
+          id: "ws-clone-vsm",
+          label: "Clone Current VSM → Future State",
+          category: "Workspace • Lean",
+          iconKey: "pareto-chart",
+          keywords: "vsm value stream future state clone",
+          run: () => sendWorkspaceCmd("clone_vsm"),
+        },
+        ...(wsCatalog?.diagrams ?? []).map((d) => ({
+          id: `ws-diag-${d.id}`,
+          label: d.name,
+          category: `Diagram • ${d.category}`,
+          iconKey: "graph-builder",
+          keywords: `${d.category} ${d.description} diagram flowchart vsm fishbone rca`,
+          run: () => sendWorkspaceCmd("insert_diagram", d.id),
+        })),
+        ...(wsCatalog?.forms ?? []).map((f) => ({
+          id: `ws-form-${f.id}`,
+          label: f.name,
+          category: `Template • ${f.category}`,
+          iconKey: "file-ws",
+          keywords: `${f.category} ${f.description} form template`,
+          run: () => sendWorkspaceCmd("insert_form", f.id),
+        })),
+        { id: "ws-export-pdf", label: "Export Workspace Report (PDF)", category: "Workspace • Export", iconKey: "file-export", keywords: "pdf export workspace report", run: () => sendWorkspaceCmd("export", "pdf") },
+        { id: "ws-export-docx", label: "Export Workspace Report (Word DOCX)", category: "Workspace • Export", iconKey: "file-export", keywords: "docx word export workspace report", run: () => sendWorkspaceCmd("export", "docx") },
+        { id: "ws-export-xlsx", label: "Export Workspace Report (Excel XLSX)", category: "Workspace • Export", iconKey: "file-export", keywords: "xlsx excel export workspace report", run: () => sendWorkspaceCmd("export", "xlsx") },
+        { id: "ws-open", label: "Open Project (.qlab / .qprj)...", category: "Workspace • File", iconKey: "file-open", keywords: "open load project qlab", run: () => projectInputRef.current?.click() },
+        { id: "ws-save", label: "Save Portable Project (.qlab)", category: "Workspace • File", iconKey: "file-save", keywords: "save project qprj qlab", run: () => void handleSaveProject() },
+        { id: "ws-lock", label: studyLock.locked ? "Manage Study Lock (Read-Only)..." : "Finalize / Lock Study (Read-Only)...", category: "Workspace • File", iconKey: "file-save", keywords: "lock finalize ppap iatf read only sign off", run: () => openStudyLockDialog() },
+        { id: "ws-theme", label: `Switch to ${theme === "light" ? "Night (Midnight Observatory)" : "Day (Daylight Studio)"} Theme`, category: "Workspace • View", iconKey: "view-theme", keywords: "theme mode dark light day night", run: () => setThemeMode(theme === "light" ? "dark" : "light") },
+      ];
+      return wsList;
+    }
+
     const list: PaletteAction[] = [];
     for (const cat of STAT_CATEGORIES) {
       for (const item of cat.items) {
@@ -1335,7 +1428,7 @@ export const App: React.FC = () => {
       { id: "ws-theme", label: `Switch to ${theme === "light" ? "Night (Midnight Observatory)" : "Day (Daylight Studio)"} Theme`, category: "View", iconKey: "view-theme", keywords: "theme mode dark light day night", run: () => setThemeMode(theme === "light" ? "dark" : "light") },
     ];
     return [...list, ...extra];
-  }, [theme, worksheets, outputs, pinnedIds, reportMeta, studyLock]);
+  }, [appMode, wsCatalog, sendWorkspaceCmd, theme, worksheets, outputs, pinnedIds, reportMeta, studyLock]);
 
   const populatedRowCount = Math.max(
     0,
@@ -1365,7 +1458,49 @@ export const App: React.FC = () => {
 
       {/* Row 1: Studio Menu Bar & Global Chrome */}
       <div className="menu-bar no-print" onClick={(e) => e.stopPropagation()}>
-        {(["File", "Data", "Calc", "Stat", "Graph", "View", "Help"] as const).map((menu) => (
+        {appMode === "workspace"
+          ? WORKSPACE_MENU_KEYS.map((wsMenu) => (
+              <div className="menu-item-wrap" key={`ws-${wsMenu}`}>
+                <button
+                  className={`menu-trigger ${openWsMenu === wsMenu ? "active" : ""}`}
+                  onClick={(e) => {
+                    setOpenMenu(null);
+                    setShowThemePicker(false);
+                    const r = rectOf(e.currentTarget);
+                    setOpenWsMenu((cur) => {
+                      if (cur === wsMenu) {
+                        setMenuAnchorRect(null);
+                        return null;
+                      }
+                      setMenuAnchorRect(r);
+                      return wsMenu;
+                    });
+                  }}
+                >
+                  {wsMenu}
+                </button>
+                {openWsMenu === wsMenu && menuAnchorRect && (
+                  <WorkspaceMenuDropdown
+                    menu={wsMenu}
+                    anchorRect={menuAnchorRect}
+                    theme={theme}
+                    studyLock={studyLock}
+                    onClose={() => {
+                      setOpenWsMenu(null);
+                      setMenuAnchorRect(null);
+                    }}
+                    onSendCommand={sendWorkspaceCmd}
+                    onOpenProjectFile={() => projectInputRef.current?.click()}
+                    onSaveProjectFile={() => void handleSaveProject()}
+                    onOpenStudyLock={openStudyLockDialog}
+                    onToggleTheme={() => setThemeMode(theme === "light" ? "dark" : "light")}
+                    onOpenCommandPalette={() => setShowCommandPalette(true)}
+                    onOpenEngineCert={() => setShowEngineCert(true)}
+                  />
+                )}
+              </div>
+            ))
+          : (["File", "Data", "Calc", "Stat", "Graph", "View", "Help"] as const).map((menu) => (
           <div className="menu-item-wrap" key={menu}>
             <button
               className={`menu-trigger ${openMenu === menu ? "active" : ""}`}
@@ -2175,7 +2310,13 @@ export const App: React.FC = () => {
               role="tab"
               aria-selected={appMode === "stat"}
               className={appMode === "stat" ? "active" : ""}
-              onClick={() => setAppMode("stat")}
+              onClick={() => {
+                setAppMode("stat");
+                setOpenMenu(null);
+                setOpenWsMenu(null);
+                setMenuAnchorRect(null);
+                setStatusMsg("Stat Studio ready — Enter, paste, or import CSV/Excel data.");
+              }}
             >
               Stat Studio
             </button>
@@ -2184,20 +2325,28 @@ export const App: React.FC = () => {
               role="tab"
               aria-selected={appMode === "workspace"}
               className={appMode === "workspace" ? "active" : ""}
-              onClick={() => setAppMode("workspace")}
+              onClick={() => {
+                setAppMode("workspace");
+                setOpenMenu(null);
+                setOpenWsMenu(null);
+                setMenuAnchorRect(null);
+                setStatusMsg("Workspace ready — Interactive Flowcharts, VSM, RCA & 136 Templates.");
+              }}
             >
               Workspace
             </button>
           </div>
-          <button
-            type="button"
-            className={`tool-btn compact chrome-pill-btn ${showNavigator ? "active-subtle" : ""}`}
-            onClick={() => setShowNavigator((s) => !s)}
-            title={showNavigator ? "Hide Project Navigator" : "Show Project Navigator"}
-          >
-            <PanelLeft size={12} />
-            <span>Navigator</span>
-          </button>
+          {appMode === "stat" && (
+            <button
+              type="button"
+              className={`tool-btn compact chrome-pill-btn ${showNavigator ? "active-subtle" : ""}`}
+              onClick={() => setShowNavigator((s) => !s)}
+              title={showNavigator ? "Hide Project Navigator" : "Show Project Navigator"}
+            >
+              <PanelLeft size={12} />
+              <span>Navigator</span>
+            </button>
+          )}
 
           <button
             className="tool-btn cmdk-trigger"
@@ -2270,15 +2419,17 @@ export const App: React.FC = () => {
             )}
           </div>
 
-          <button
-            className={`tool-btn compact chrome-pill-btn ${pinnedIds.length > 0 ? "basket-has-items" : ""}`}
-            onClick={() => openExportStudio()}
-            title="Report Basket — Export PDF / Word / Excel"
-          >
-            <Pin size={12} />
-            <span>Basket</span>
-            <span className="toolbar-badge">{pinnedIds.length}</span>
-          </button>
+          {appMode === "stat" && (
+            <button
+              className={`tool-btn compact chrome-pill-btn ${pinnedIds.length > 0 ? "basket-has-items" : ""}`}
+              onClick={() => openExportStudio()}
+              title="Report Basket — Export PDF / Word / Excel"
+            >
+              <Pin size={12} />
+              <span>Basket</span>
+              <span className="toolbar-badge">{pinnedIds.length}</span>
+            </button>
+          )}
 
           <button
             type="button"
@@ -2333,6 +2484,9 @@ export const App: React.FC = () => {
               worksheets={worksheets}
               statOutputs={outputs}
               studyLock={studyLock}
+              theme={theme}
+              menuCommand={wsMenuCommand}
+              onCatalogLoaded={setWsCatalog}
               onStatus={setStatusMsg}
               onLaunchStatStudioTool={(toolId) => {
                 setAppMode("stat");
@@ -2711,7 +2865,7 @@ export const App: React.FC = () => {
             </span>
           )}
           <span>{statusMsg}</span>
-          {deletedWsUndo && (
+          {appMode === "stat" && deletedWsUndo && (
             <button
               type="button"
               className="tool-btn compact"
@@ -2722,11 +2876,18 @@ export const App: React.FC = () => {
             </button>
           )}
         </span>
-        <span>
-          {calcSeed !== null ? `RNG Base: ${calcSeed} (Session) • ` : ""}
-          {isDirty ? "Unsaved • " : ""}
-          {activeWs.name} • {populatedRowCount} populated rows × {activeWs.columns.length} cols
-        </span>
+        {appMode === "workspace" ? (
+          <span>
+            {isDirty ? "Unsaved • " : ""}
+            {workspaceProject.projectName} • {workspaceProject.toolsOnly ? "TOOLS-ONLY" : workspaceProject.roadmapId.toUpperCase()} • {workspaceProject.items.length} workspace {workspaceProject.items.length === 1 ? "tool" : "tools"}
+          </span>
+        ) : (
+          <span>
+            {calcSeed !== null ? `RNG Base: ${calcSeed} (Session) • ` : ""}
+            {isDirty ? "Unsaved • " : ""}
+            {activeWs.name} • {populatedRowCount} populated rows × {activeWs.columns.length} cols
+          </span>
+        )}
       </div>
 
       <Suspense fallback={null}>

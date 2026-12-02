@@ -51,14 +51,16 @@ interface VsmSvgTimelineLayerProps {
   shapes: CanvasShape[];
   meta?: VsmMapMeta;
   yOffset?: number;
+  isDark?: boolean;
 }
 
 export const VsmSvgTimelineLayer: React.FC<VsmSvgTimelineLayerProps> = ({
   shapes,
   meta,
   yOffset = 420,
+  isDark: isDarkProp,
 }) => {
-  const isDark = typeof document !== "undefined" && document.documentElement.getAttribute("data-theme") === "dark";
+  const isDark = isDarkProp ?? (typeof document !== "undefined" && document.documentElement.getAttribute("data-theme") === "dark");
   const m = calculateVsmMetricsLocal(shapes, meta);
   const availSec = Math.max(1, Number(meta?.availableProductionSeconds ?? 27000));
   const steps = [...shapes]

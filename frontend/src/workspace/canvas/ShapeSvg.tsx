@@ -3,6 +3,7 @@ import { CanvasShape } from "../types";
 
 interface ShapeSvgProps {
   shape: CanvasShape;
+  isDark: boolean;
   isSelected: boolean;
   isOverTakt?: boolean;
   isBottleneck?: boolean;
@@ -314,6 +315,7 @@ function renderGeometry(shape: CanvasShape, isDark: boolean) {
 
 export const ShapeSvg: React.FC<ShapeSvgProps> = ({
   shape,
+  isDark,
   isSelected,
   isOverTakt = false,
   isBottleneck = false,
@@ -326,7 +328,6 @@ export const ShapeSvg: React.FC<ShapeSvgProps> = ({
   onPortClick,
   onStartResize,
 }) => {
-  const isDark = typeof document !== "undefined" && document.documentElement.getAttribute("data-theme") === "dark";
   const textColor = shape.textColor || (isDark ? "#F1F5F9" : "#0F172A");
   const { width: w, height: h } = shape;
 
@@ -361,6 +362,7 @@ export const ShapeSvg: React.FC<ShapeSvgProps> = ({
     <g
       transform={`translate(${shape.x}, ${shape.y})`}
       className="ws-shape-group"
+      filter="url(#ws-node-shadow)"
       onMouseDown={onMouseDown}
       onDoubleClick={onDoubleClick}
       style={{ cursor: shape.locked ? "default" : "move" }}

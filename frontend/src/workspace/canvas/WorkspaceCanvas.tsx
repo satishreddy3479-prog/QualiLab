@@ -16,6 +16,7 @@ import {
   Maximize2,
   MessageSquare,
   MousePointer,
+  PanelRight,
   Plus,
   Redo2,
   Trash2,
@@ -24,6 +25,7 @@ import {
   ZoomIn,
   ZoomOut,
 } from "lucide-react";
+import { ShapeMiniIcon } from "./ShapePaletteIcons";
 import {
   CanvasConnector,
   CanvasShape,
@@ -160,6 +162,10 @@ function buildConnectorPath(
 interface WorkspaceCanvasProps {
   doc: DiagramDoc;
   readOnly: boolean;
+  theme?: "light" | "dark";
+  showInspector?: boolean;
+  onToggleInspector?: () => void;
+  actionSignal?: { id: number; type: string } | null;
   onChange: (next: DiagramDoc) => void;
   onPromoteToForm?: (sourceTitle: string, targetTemplateId: string, rows: Record<string, unknown>[]) => void;
   onCloneFutureVsm?: (doc: DiagramDoc) => void;
@@ -169,11 +175,19 @@ interface WorkspaceCanvasProps {
 export const WorkspaceCanvas: React.FC<WorkspaceCanvasProps> = ({
   doc,
   readOnly,
+  theme = "light",
+  showInspector: showInspectorProp,
+  onToggleInspector,
+  actionSignal,
   onChange,
   onPromoteToForm,
   onCloneFutureVsm,
   svgRef,
 }) => {
+  const isDark = theme === "dark";
+  const [localInspector, setLocalInspector] = useState<boolean>(false);
+  const showInspector = showInspectorProp ?? localInspector;
+  const toggleInspector = onToggleInspector || (() => setLocalInspector((v) => !v));
   const localSvgRef = useRef<SVGSVGElement | null>(null);
   const effectiveSvgRef = svgRef || localSvgRef;
 
@@ -224,21 +238,37 @@ export const WorkspaceCanvas: React.FC<WorkspaceCanvasProps> = ({
     [doc, onChange, readOnly]
   );
 
-  const handleUndo = () => {
+  const handleUndo = useCallback(() => {
     if (undoStack.length === 0 || readOnly) return;
     const prev = undoStack[undoStack.length - 1];
     setUndoStack((s) => s.slice(0, -1));
     setRedoStack((r) => [...r, doc]);
     onChange(prev);
-  };
+  }, [doc, onChange, readOnly, undoStack]);
 
-  const handleRedo = () => {
+  const handleRedo = useCallback(() => {
     if (redoStack.length === 0 || readOnly) return;
     const next = redoStack[redoStack.length - 1];
     setRedoStack((r) => r.slice(0, -1));
     setUndoStack((s) => [...s, doc]);
     onChange(next);
-  };
+  }, [doc, onChange, readOnly, redoStack]);
+
+  useEffect(() => {
+    if (!actionSignal) return;
+    if (actionSignal.type === "undo") handleUndo();
+    else if (actionSignal.type === "redo") handleRedo();
+    else if (actionSignal.type === "zoom_fit" || actionSignal.type === "zoom_100") {
+      setZoom(1);
+      setPan({ x: 0, y: 0 });
+    } else if (actionSignal.type === "toggle_grid") {
+      onChange({ ...doc, showGrid: !doc.showGrid });
+    } else if (actionSignal.type === "toggle_snap") {
+      onChange({ ...doc, snapToGrid: !doc.snapToGrid });
+    } else if (actionSignal.type === "toggle_brain_sync") {
+      setShowBrainSync((s) => !s);
+    }
+  }, [actionSignal?.id]);
 
   // Dragging & Resizing State
   const dragStateRef = useRef<{
@@ -308,6 +338,20 @@ export const WorkspaceCanvas: React.FC<WorkspaceCanvasProps> = ({
     if (!doc.phases || doc.phases.length === 0) return 1240;
     return 150 + doc.phases.reduce((acc, p) => acc + p.width, 0);
   }, [doc.phases]);
+
+  const fitViewBox = useMemo(() => {
+    if (doc.shapes.length === 0) return { minX: 0, minY: 0, width: 1200, height: 620 };
+    const minX = Math.min(...doc.shapes.map((s) => s.x), isCrossFunc ? 0 : 40) - 40;
+    const minY = Math.min(...doc.shapes.map((s) => s.y), 12) - 32;
+    const maxX = Math.max(...doc.shapes.map((s) => s.x + s.width), isCrossFunc ? swimlaneTotalWidth + 24 : 980) + (isVsm ? 250 : 60);
+    const maxY = Math.max(...doc.shapes.map((s) => s.y + s.height), isVsm ? 510 : 420) + 45;
+    return {
+      minX: Math.round(minX),
+      minY: Math.round(minY),
+      width: Math.max(820, Math.round(maxX - minX)),
+      height: Math.max(460, Math.round(maxY - minY)),
+    };
+  }, [doc.shapes, isCrossFunc, isVsm, swimlaneTotalWidth]);
 
   const toCanvasCoords = (clientX: number, clientY: number) => {
     const el = effectiveSvgRef.current;
@@ -713,12 +757,20 @@ export const WorkspaceCanvas: React.FC<WorkspaceCanvasProps> = ({
           <button type="button" className="ws-tb-btn" onClick={handleExportSvgFile} title="Download Crisp SVG">
             <Download size={14} /> SVG
           </button>
+          <button
+            type="button"
+            className={`ws-tb-btn ${showInspector ? "active" : ""}`}
+            onClick={toggleInspector}
+            title={showInspector ? "Hide Shape Data Inspector" : "Show Shape Data Inspector"}
+          >
+            <PanelRight size={14} /> <span>Inspector</span>
+          </button>
         </div>
       </div>
 
       {/* Main 3-Column Studio Body */}
       <div className="ws-canvas-body">
-        {/* Left Symbol Palette */}
+        {/* Left Symbol Palette (Modern 2-Column SVG Grid) */}
         <aside className="ws-palette">
           <div className="ws-palette-tabs">
             {(
@@ -751,8 +803,8 @@ export const WorkspaceCanvas: React.FC<WorkspaceCanvasProps> = ({
                 onClick={() => addShapeToCanvas(item)}
                 title={`Click or drag to add ${item.label}`}
               >
-                <span className="ws-chip-dot" />
-                <span>{item.label}</span>
+                <span className="ws-palette-glyph"><ShapeMiniIcon kind={item.kind} /></span>
+                <span className="ws-palette-lbl">{item.label}</span>
               </button>
             ))}
           </div>
@@ -779,7 +831,8 @@ export const WorkspaceCanvas: React.FC<WorkspaceCanvasProps> = ({
             className="ws-svg-board"
             width="100%"
             height="100%"
-            viewBox="0 0 1400 720"
+            viewBox={`${fitViewBox.minX} ${fitViewBox.minY} ${fitViewBox.width} ${fitViewBox.height}`}
+            preserveAspectRatio="xMidYMid meet"
             onMouseMove={handleCanvasMouseMove}
             onMouseUp={handleCanvasMouseUp}
             onMouseDown={(e) => {
@@ -795,8 +848,11 @@ export const WorkspaceCanvas: React.FC<WorkspaceCanvasProps> = ({
           >
             <defs>
               <pattern id="ws-grid-pat" width={doc.gridSize} height={doc.gridSize} patternUnits="userSpaceOnUse">
-                <path d={`M ${doc.gridSize} 0 L 0 0 0 ${doc.gridSize}`} fill="none" stroke="rgba(148,163,184,0.18)" strokeWidth="0.8" />
+                <circle cx={2} cy={2} r={1.15} fill={isDark ? "rgba(148,163,184,0.22)" : "rgba(100,116,139,0.28)"} />
               </pattern>
+              <filter id="ws-node-shadow" x="-10%" y="-10%" width="120%" height="125%">
+                <feDropShadow dx="0" dy="2" stdDeviation="2.5" floodColor={isDark ? "#000000" : "#0F172A"} floodOpacity={isDark ? "0.45" : "0.08"} />
+              </filter>
               <marker id="ws-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
                 <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="context-stroke" />
               </marker>
@@ -919,6 +975,7 @@ export const WorkspaceCanvas: React.FC<WorkspaceCanvasProps> = ({
                 <ShapeSvg
                   key={s.id}
                   shape={s}
+                  isDark={isDark}
                   isSelected={selectedIds.includes(s.id)}
                   isOverTakt={Boolean(vsmMetrics?.bottleneckIds.includes(s.id))}
                   isBottleneck={!isVsm && processMetrics.bottleneckId === s.id}
@@ -988,7 +1045,7 @@ export const WorkspaceCanvas: React.FC<WorkspaceCanvasProps> = ({
               ))}
 
               {/* Automated VSM Takt & Sawtooth Ladder */}
-              {isVsm && <VsmSvgTimelineLayer shapes={doc.shapes} meta={doc.vsmMeta} />}
+              {isVsm && <VsmSvgTimelineLayer shapes={doc.shapes} meta={doc.vsmMeta} isDark={isDark} />}
 
               {/* Dynamic Snap Lines */}
               {snapGuides.x !== undefined && (
@@ -1042,6 +1099,7 @@ export const WorkspaceCanvas: React.FC<WorkspaceCanvasProps> = ({
         </div>
 
         {/* Right Inspector Panel: VSM Settings / Shape Data / Connector */}
+        {showInspector && (
         <aside className="ws-inspector">
           {isVsm && (
             <div className="ws-insp-section">
@@ -1466,6 +1524,7 @@ export const WorkspaceCanvas: React.FC<WorkspaceCanvasProps> = ({
             </div>
           )}
         </aside>
+        )}
       </div>
 
       {/* Live Map Metrics Status Bar */}

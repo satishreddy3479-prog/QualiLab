@@ -1,11 +1,13 @@
-import React, { useEffect, useMemo, useRef, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   BookmarkPlus,
+  ChevronDown,
   Database,
   FileDown,
   FileSpreadsheet,
   FolderOpen,
   GitBranch,
+  PanelLeft,
   Plus,
   Trash2,
   Workflow,
@@ -38,12 +40,34 @@ import { WorkspaceBackstageModal } from "./WorkspaceBackstageModal";
 import { exportWorkspaceReport } from "./workspaceExport";
 import "./workspace.css";
 
+export interface WorkspaceMenuCommand {
+  id: number;
+  type:
+    | "open_gallery"
+    | "open_data_defs"
+    | "save_template"
+    | "new_project"
+    | "insert_diagram"
+    | "insert_form"
+    | "insert_mc"
+    | "export"
+    | "toggle_explorer"
+    | "toggle_inspector"
+    | "cascade_fmea"
+    | "clone_vsm"
+    | "canvas_action";
+  payload?: string;
+}
+
 interface WorkspaceAppProps {
   project: WorkspaceProjectState;
   onChange: (next: WorkspaceProjectState) => void;
   worksheets: Worksheet[];
   statOutputs: OutputItem[];
   studyLock: StudyLockMetadata;
+  theme: "light" | "dark";
+  menuCommand?: WorkspaceMenuCommand | null;
+  onCatalogLoaded?: (catalog: WorkspaceCatalogResponse) => void;
   onStatus: (msg: string) => void;
   onLaunchStatStudioTool?: (toolId: string) => void;
 }
@@ -54,21 +78,31 @@ export const WorkspaceApp: React.FC<WorkspaceAppProps> = ({
   worksheets,
   statOutputs,
   studyLock,
+  theme,
+  menuCommand,
+  onCatalogLoaded,
   onStatus,
   onLaunchStatStudioTool,
 }) => {
   const [catalog, setCatalog] = useState<WorkspaceCatalogResponse | null>(null);
   const [showNewModal, setShowNewModal] = useState(false);
   const [showDataDefs, setShowDataDefs] = useState(false);
+  const [showExplorer, setShowExplorer] = useState(true);
+  const [showInspector, setShowInspector] = useState(false);
+  const [showExportMenu, setShowExportMenu] = useState(false);
+  const [canvasSignal, setCanvasSignal] = useState<{ id: number; type: string } | null>(null);
   const [targetPhaseId, setTargetPhaseId] = useState<string | undefined>(project.phases[0]?.id);
   const [exportingFmt, setExportingFmt] = useState<string | null>(null);
   const activeSvgRef = useRef<SVGSVGElement | null>(null);
 
   useEffect(() => {
     void fetchWorkspaceCatalog()
-      .then((res) => setCatalog(res))
+      .then((res) => {
+        setCatalog(res);
+        onCatalogLoaded?.(res);
+      })
       .catch((err) => onStatus(err instanceof Error ? err.message : "Failed to load Workspace catalog."));
-  }, [onStatus]);
+  }, [onCatalogLoaded, onStatus]);
 
   const activeItem = useMemo(
     () => project.items.find((i) => i.id === project.activeItemId) || project.items[0] || null,
@@ -87,29 +121,35 @@ export const WorkspaceApp: React.FC<WorkspaceAppProps> = ({
 
   const readOnly = Boolean(studyLock?.locked);
 
-  const addDiagram = (meta: DiagramMeta) => {
-    if (readOnly) return;
-    const diag = createDiagramStarter(meta.id, meta.name, targetPhaseId);
-    onChange({
-      ...project,
-      items: [...project.items, diag],
-      activeItemId: diag.id,
-    });
-    onStatus(`Added ${meta.name}.`);
-  };
+  const addDiagram = useCallback(
+    (meta: DiagramMeta) => {
+      if (readOnly) return;
+      const diag = createDiagramStarter(meta.id, meta.name, targetPhaseId);
+      onChange({
+        ...project,
+        items: [...project.items, diag],
+        activeItemId: diag.id,
+      });
+      onStatus(`Added ${meta.name}.`);
+    },
+    [onChange, onStatus, project, readOnly, targetPhaseId]
+  );
 
-  const addForm = (schema: FormTemplateSchema) => {
-    if (readOnly) return;
-    const form = createFormStarter(schema, targetPhaseId);
-    onChange({
-      ...project,
-      items: [...project.items, form],
-      activeItemId: form.id,
-    });
-    onStatus(`Added ${schema.name}.`);
-  };
+  const addForm = useCallback(
+    (schema: FormTemplateSchema) => {
+      if (readOnly) return;
+      const form = createFormStarter(schema, targetPhaseId);
+      onChange({
+        ...project,
+        items: [...project.items, form],
+        activeItemId: form.id,
+      });
+      onStatus(`Added ${schema.name}.`);
+    },
+    [onChange, onStatus, project, readOnly, targetPhaseId]
+  );
 
-  const addMonteCarlo = () => {
+  const addMonteCarlo = useCallback(() => {
     if (readOnly) return;
     const mc = createMonteCarloStarter(targetPhaseId);
     onChange({
@@ -118,7 +158,7 @@ export const WorkspaceApp: React.FC<WorkspaceAppProps> = ({
       activeItemId: mc.id,
     });
     onStatus("Added Monte Carlo Simulation workbench.");
-  };
+  }, [onChange, onStatus, project, readOnly, targetPhaseId]);
 
   const launchRecommendedToken = (token: string, phaseId: string) => {
     if (!catalog || readOnly) return;
@@ -137,23 +177,26 @@ export const WorkspaceApp: React.FC<WorkspaceAppProps> = ({
     if (fm) addForm(fm);
   };
 
-  const handleCloneFutureVsm = (src: DiagramDoc) => {
-    if (readOnly) return;
-    const cloned: DiagramDoc = {
-      ...JSON.parse(JSON.stringify(src)),
-      id: uid("diag"),
-      title: `${src.title} — Future State`,
-      updatedAt: new Date().toISOString(),
-    };
-    onChange({
-      ...project,
-      items: [...project.items, cloned],
-      activeItemId: cloned.id,
-    });
-    onStatus("Created Future State VSM copy for comparison.");
-  };
+  const handleCloneFutureVsm = useCallback(
+    (src: DiagramDoc) => {
+      if (readOnly) return;
+      const cloned: DiagramDoc = {
+        ...JSON.parse(JSON.stringify(src)),
+        id: uid("diag"),
+        title: `${src.title} — Future State`,
+        updatedAt: new Date().toISOString(),
+      };
+      onChange({
+        ...project,
+        items: [...project.items, cloned],
+        activeItemId: cloned.id,
+      });
+      onStatus("Created Future State VSM copy for comparison.");
+    },
+    [onChange, onStatus, project, readOnly]
+  );
 
-  const handleSaveActiveAsTemplate = () => {
+  const handleSaveActiveAsTemplate = useCallback(() => {
     if (!activeItem) return;
     const tplName = prompt("Template Name:", `${activeItem.title} Template`);
     if (!tplName?.trim()) return;
@@ -174,48 +217,51 @@ export const WorkspaceApp: React.FC<WorkspaceAppProps> = ({
       customTemplates: [...project.customTemplates, tpl],
     });
     onStatus(`Saved custom template "${tpl.name}".`);
-  };
+  }, [activeItem, onChange, onStatus, project]);
 
-  const handleCascadeFmeaToControlPlan = (cpFormId: string) => {
-    const fmeaForms = forms.filter((f) => f.templateId.includes("fmea"));
-    const newCpRows: Record<string, unknown>[] = [];
-    for (const fm of fmeaForms) {
-      const rows = Array.isArray(fm.values?.rows) ? (fm.values.rows as Record<string, unknown>[]) : [];
-      for (const r of rows) {
-        const isHigh = String(r.ap || "") === "H" || String(r.ap || "") === "M" || Number(r.rpn || 0) >= 80;
-        if (!isHigh) continue;
-        newCpRows.push({
-          part_proc_no: "OP-FMEA",
-          process_name: String(r.process_item || r.process_step || r.step || r.component || ""),
-          machine_tool: "",
-          char_no: "FMEA-1",
-          product_char: String(r.failure_mode || ""),
-          process_char: String(r.failure_cause || r.cause || ""),
-          special_class: String(r.special_class || "SC"),
-          spec_tol: "",
-          eval_tech: String(r.det_ctrl || r.controls || r.ctrl || ""),
-          sample_size: "5",
-          sample_freq: "Every Shift",
-          control_method: "Xbar-R Chart",
-          reaction_plan: String(r.action || "Quarantine & notify Quality"),
-          owner: "Process Owner",
-        });
+  const handleCascadeFmeaToControlPlan = useCallback(
+    (cpFormId: string) => {
+      const fmeaForms = forms.filter((f) => f.templateId.includes("fmea"));
+      const newCpRows: Record<string, unknown>[] = [];
+      for (const fm of fmeaForms) {
+        const rows = Array.isArray(fm.values?.rows) ? (fm.values.rows as Record<string, unknown>[]) : [];
+        for (const r of rows) {
+          const isHigh = String(r.ap || "") === "H" || String(r.ap || "") === "M" || Number(r.rpn || 0) >= 80;
+          if (!isHigh) continue;
+          newCpRows.push({
+            part_proc_no: "OP-FMEA",
+            process_name: String(r.process_item || r.process_step || r.step || r.component || ""),
+            machine_tool: "",
+            char_no: "FMEA-1",
+            product_char: String(r.failure_mode || ""),
+            process_char: String(r.failure_cause || r.cause || ""),
+            special_class: String(r.special_class || "SC"),
+            spec_tol: "",
+            eval_tech: String(r.det_ctrl || r.controls || r.ctrl || ""),
+            sample_size: "5",
+            sample_freq: "Every Shift",
+            control_method: "Xbar-R Chart",
+            reaction_plan: String(r.action || "Quarantine & notify Quality"),
+            owner: "Process Owner",
+          });
+        }
       }
-    }
-    if (newCpRows.length === 0) {
-      onStatus("No High/Medium AP or RPN >= 80 FMEA rows found to cascade.");
-      return;
-    }
-    onChange({
-      ...project,
-      items: project.items.map((it) => {
-        if (it.id !== cpFormId || it.kind !== "form") return it;
-        const cur = Array.isArray(it.values?.rows) ? (it.values.rows as Record<string, unknown>[]) : [];
-        return { ...it, values: { ...it.values, rows: [...cur, ...newCpRows] }, updatedAt: new Date().toISOString() };
-      }),
-    });
-    onStatus(`Cascaded ${newCpRows.length} high-risk FMEA item(s) into Control Plan.`);
-  };
+      if (newCpRows.length === 0) {
+        onStatus("No High/Medium AP or RPN >= 80 FMEA rows found to cascade.");
+        return;
+      }
+      onChange({
+        ...project,
+        items: project.items.map((it) => {
+          if (it.id !== cpFormId || it.kind !== "form") return it;
+          const cur = Array.isArray(it.values?.rows) ? (it.values.rows as Record<string, unknown>[]) : [];
+          return { ...it, values: { ...it.values, rows: [...cur, ...newCpRows] }, updatedAt: new Date().toISOString() };
+        }),
+      });
+      onStatus(`Cascaded ${newCpRows.length} high-risk FMEA item(s) into Control Plan.`);
+    },
+    [forms, onChange, onStatus, project]
+  );
 
   const handlePromoteToForm = (sourceTitle: string, targetTemplateId: string, rows: Record<string, unknown>[]) => {
     if (!catalog || readOnly) return;
@@ -238,24 +284,105 @@ export const WorkspaceApp: React.FC<WorkspaceAppProps> = ({
     onStatus(`Created ${schema.name} from ${sourceTitle}.`);
   };
 
-  const handleExport = async (fmt: "pdf" | "docx" | "xlsx") => {
-    if (!catalog) return;
-    setExportingFmt(fmt);
-    try {
-      const res = await exportWorkspaceReport(fmt, project, catalog.forms, activeSvgRef.current);
-      onStatus(res.saved ? `Exported Workspace ${fmt.toUpperCase()} report.` : "Export cancelled.");
-    } catch (err) {
-      onStatus(err instanceof Error ? err.message : "Export failed.");
-    } finally {
-      setExportingFmt(null);
+  const handleExport = useCallback(
+    async (fmt: "pdf" | "docx" | "xlsx") => {
+      if (!catalog) return;
+      setShowExportMenu(false);
+      setExportingFmt(fmt);
+      try {
+        const res = await exportWorkspaceReport(fmt, project, catalog.forms, activeSvgRef.current);
+        onStatus(res.saved ? `Exported Workspace ${fmt.toUpperCase()} report.` : "Export cancelled.");
+      } catch (err) {
+        onStatus(err instanceof Error ? err.message : "Export failed.");
+      } finally {
+        setExportingFmt(null);
+      }
+    },
+    [catalog, onStatus, project]
+  );
+
+  useEffect(() => {
+    if (!menuCommand) return;
+    switch (menuCommand.type) {
+      case "open_gallery":
+        setShowNewModal(true);
+        break;
+      case "open_data_defs":
+        setShowDataDefs(true);
+        break;
+      case "save_template":
+        handleSaveActiveAsTemplate();
+        break;
+      case "toggle_explorer":
+        setShowExplorer((s) => !s);
+        break;
+      case "toggle_inspector":
+        setShowInspector((s) => !s);
+        break;
+      case "new_project": {
+        const p = menuCommand.payload || "dmaic";
+        const toolsOnly = p === "tools_only";
+        onChange(createEmptyWorkspaceProject(p, toolsOnly));
+        onStatus(toolsOnly ? "Started Tools-Only Workspace project." : `Started ${p.toUpperCase()} project.`);
+        break;
+      }
+      case "insert_diagram": {
+        const dm = catalog?.diagrams.find((d) => d.id === menuCommand.payload);
+        if (dm) addDiagram(dm);
+        break;
+      }
+      case "insert_form": {
+        const fm = catalog?.forms.find((f) => f.id === menuCommand.payload);
+        if (fm) addForm(fm);
+        break;
+      }
+      case "insert_mc":
+        addMonteCarlo();
+        break;
+      case "export":
+        if (menuCommand.payload === "pdf" || menuCommand.payload === "docx" || menuCommand.payload === "xlsx") {
+          void handleExport(menuCommand.payload);
+        }
+        break;
+      case "cascade_fmea": {
+        const cp = forms.find((f) => f.templateId === "control_plan");
+        if (cp) {
+          handleCascadeFmeaToControlPlan(cp.id);
+        } else {
+          onStatus("Insert a Control Plan first to cascade FMEA items.");
+        }
+        break;
+      }
+      case "clone_vsm": {
+        const vsm = activeItem?.kind === "diagram" && activeItem.diagramKind.startsWith("vsm_")
+          ? activeItem
+          : diagrams.find((d) => d.diagramKind.startsWith("vsm_"));
+        if (vsm) handleCloneFutureVsm(vsm);
+        else onStatus("Open or insert a Value Stream Map first.");
+        break;
+      }
+      case "canvas_action":
+        if (menuCommand.payload) {
+          setCanvasSignal({ id: menuCommand.id, type: menuCommand.payload });
+        }
+        break;
     }
-  };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [menuCommand?.id]);
 
   return (
-    <div className="ws-root">
-      {/* Top Workspace Action Strip */}
+    <div className="ws-root" onClick={() => setShowExportMenu(false)}>
+      {/* Sleek Compact Studio Context Strip */}
       <div className="ws-top-strip no-print">
         <div className="ws-top-left">
+          <button
+            type="button"
+            className={`ws-tb-btn ${showExplorer ? "active" : ""}`}
+            onClick={() => setShowExplorer((s) => !s)}
+            title={showExplorer ? "Hide Workspace Explorer" : "Show Workspace Explorer"}
+          >
+            <PanelLeft size={14} />
+          </button>
           <input
             className="ws-proj-title-input"
             disabled={readOnly}
@@ -263,7 +390,7 @@ export const WorkspaceApp: React.FC<WorkspaceAppProps> = ({
             onChange={(e) => onChange({ ...project, projectName: e.target.value })}
           />
           <span className="ws-roadmap-chip">{project.toolsOnly ? "TOOLS-ONLY" : project.roadmapId.toUpperCase()}</span>
-          <span className="ws-count-chip">{project.items.length} active tools</span>
+          <span className="ws-count-chip">{project.items.length} tools</span>
         </div>
 
         <div className="ws-top-actions">
@@ -276,122 +403,130 @@ export const WorkspaceApp: React.FC<WorkspaceAppProps> = ({
           <button type="button" className="ws-tb-btn" disabled={!activeItem} onClick={handleSaveActiveAsTemplate}>
             <BookmarkPlus size={14} /> <span>Save Template</span>
           </button>
-          <div className="ws-export-pills">
-            <button type="button" className="ws-tb-btn" disabled={exportingFmt !== null} onClick={() => void handleExport("pdf")}>
-              <FileDown size={13} /> {exportingFmt === "pdf" ? "..." : "PDF"}
+          <div className="ws-export-dropdown-wrap" onClick={(e) => e.stopPropagation()}>
+            <button
+              type="button"
+              className="ws-tb-btn"
+              disabled={exportingFmt !== null}
+              onClick={() => setShowExportMenu((s) => !s)}
+            >
+              <FileDown size={14} />
+              <span>{exportingFmt ? `Exporting ${exportingFmt.toUpperCase()}...` : "Export"}</span>
+              <ChevronDown size={12} />
             </button>
-            <button type="button" className="ws-tb-btn" disabled={exportingFmt !== null} onClick={() => void handleExport("docx")}>
-              <FileDown size={13} /> {exportingFmt === "docx" ? "..." : "Word"}
-            </button>
-            <button type="button" className="ws-tb-btn" disabled={exportingFmt !== null} onClick={() => void handleExport("xlsx")}>
-              <FileDown size={13} /> {exportingFmt === "xlsx" ? "..." : "Excel"}
-            </button>
+            {showExportMenu && (
+              <div className="ws-export-menu">
+                <button type="button" onClick={() => void handleExport("pdf")}>Export PDF Report (.pdf)</button>
+                <button type="button" onClick={() => void handleExport("docx")}>Export Word Report (.docx)</button>
+                <button type="button" onClick={() => void handleExport("xlsx")}>Export Excel Workbook (.xlsx)</button>
+              </div>
+            )}
           </div>
         </div>
       </div>
 
-      {/* Main Split: Project Explorer + Active Workbench */}
+      {/* Main Split: Collapsible Explorer + Active Workbench */}
       <div className="ws-main-split">
-        <aside className="ws-explorer no-print">
-          <div className="ws-explorer-hdr">
-            <span>Workspace Explorer</span>
-            {!readOnly && (
-              <button type="button" className="ws-mini-btn" onClick={() => setShowNewModal(true)} title="Insert New Tool">
-                <Plus size={12} /> Add
-              </button>
-            )}
-          </div>
+        {showExplorer && (
+          <aside className="ws-explorer no-print">
+            <div className="ws-explorer-hdr">
+              <span>Workspace Explorer</span>
+              {!readOnly && (
+                <button type="button" className="ws-mini-btn" onClick={() => setShowNewModal(true)} title="Insert New Tool">
+                  <Plus size={12} /> Add
+                </button>
+              )}
+            </div>
 
-          <div className="ws-explorer-tree">
-            {/* Phase Folders */}
-            {!project.toolsOnly &&
-              project.phases.map((ph) => {
-                const phItems = project.items.filter((i) => i.phaseId === ph.id);
-                return (
-                  <div key={ph.id} className="ws-phase-block">
-                    <div className="ws-phase-hdr">
-                      <span className="ws-phase-name"><FolderOpen size={13} /> {ph.name}</span>
-                      <select
-                        className="ws-phase-status"
-                        disabled={readOnly}
-                        value={ph.status}
-                        onChange={(e) =>
-                          onChange({
-                            ...project,
-                            phases: project.phases.map((p) => (p.id === ph.id ? { ...p, status: e.target.value as PhaseStatus } : p)),
-                          })
-                        }
-                      >
-                        <option value="Not Started">Not Started</option>
-                        <option value="In Progress">In Progress</option>
-                        <option value="Complete">Complete</option>
-                        <option value="Blocked">Blocked</option>
-                      </select>
+            <div className="ws-explorer-tree">
+              {!project.toolsOnly &&
+                project.phases.map((ph) => {
+                  const phItems = project.items.filter((i) => i.phaseId === ph.id);
+                  return (
+                    <div key={ph.id} className="ws-phase-block">
+                      <div className="ws-phase-hdr">
+                        <span className="ws-phase-name"><FolderOpen size={13} /> {ph.name}</span>
+                        <select
+                          className="ws-phase-status"
+                          disabled={readOnly}
+                          value={ph.status}
+                          onChange={(e) =>
+                            onChange({
+                              ...project,
+                              phases: project.phases.map((p) => (p.id === ph.id ? { ...p, status: e.target.value as PhaseStatus } : p)),
+                            })
+                          }
+                        >
+                          <option value="Not Started">Not Started</option>
+                          <option value="In Progress">In Progress</option>
+                          <option value="Complete">Complete</option>
+                          <option value="Blocked">Blocked</option>
+                        </select>
+                      </div>
+                      {phItems.map((it) => (
+                        <div
+                          key={it.id}
+                          className={`ws-tree-item ${activeItem?.id === it.id ? "active" : ""}`}
+                          onClick={() => onChange({ ...project, activeItemId: it.id })}
+                        >
+                          {it.kind === "diagram" ? <Workflow size={13} /> : it.kind === "monte_carlo" ? <GitBranch size={13} /> : <FileSpreadsheet size={13} />}
+                          <span>{it.title}</span>
+                          {!readOnly && project.items.length > 1 && (
+                            <button
+                              type="button"
+                              className="ws-tree-del"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                const rem = project.items.filter((x) => x.id !== it.id);
+                                onChange({ ...project, items: rem, activeItemId: rem[0]?.id || null });
+                              }}
+                            >
+                              <Trash2 size={11} />
+                            </button>
+                          )}
+                        </div>
+                      ))}
+                      {!readOnly && (
+                        <div className="ws-rec-chips">
+                          {ph.recommendedTools.slice(0, 3).map((tok) => (
+                            <button key={tok} type="button" onClick={() => launchRecommendedToken(tok, ph.id)}>
+                              + {tok.replace("diagram:", "").replace(/_/g, " ")}
+                            </button>
+                          ))}
+                        </div>
+                      )}
                     </div>
-                    {phItems.map((it) => (
-                      <div
-                        key={it.id}
-                        className={`ws-tree-item ${activeItem?.id === it.id ? "active" : ""}`}
-                        onClick={() => onChange({ ...project, activeItemId: it.id })}
+                  );
+                })}
+
+              {project.items
+                .filter((it) => project.toolsOnly || !project.phases.some((p) => p.id === it.phaseId))
+                .map((it) => (
+                  <div
+                    key={it.id}
+                    className={`ws-tree-item ${activeItem?.id === it.id ? "active" : ""}`}
+                    onClick={() => onChange({ ...project, activeItemId: it.id })}
+                  >
+                    {it.kind === "diagram" ? <Workflow size={13} /> : it.kind === "monte_carlo" ? <GitBranch size={13} /> : <FileSpreadsheet size={13} />}
+                    <span>{it.title}</span>
+                    {!readOnly && project.items.length > 1 && (
+                      <button
+                        type="button"
+                        className="ws-tree-del"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          const rem = project.items.filter((x) => x.id !== it.id);
+                          onChange({ ...project, items: rem, activeItemId: rem[0]?.id || null });
+                        }}
                       >
-                        {it.kind === "diagram" ? <Workflow size={13} /> : it.kind === "monte_carlo" ? <GitBranch size={13} /> : <FileSpreadsheet size={13} />}
-                        <span>{it.title}</span>
-                        {!readOnly && project.items.length > 1 && (
-                          <button
-                            type="button"
-                            className="ws-tree-del"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              const rem = project.items.filter((x) => x.id !== it.id);
-                              onChange({ ...project, items: rem, activeItemId: rem[0]?.id || null });
-                            }}
-                          >
-                            <Trash2 size={11} />
-                          </button>
-                        )}
-                      </div>
-                    ))}
-                    {!readOnly && (
-                      <div className="ws-rec-chips">
-                        {ph.recommendedTools.slice(0, 3).map((tok) => (
-                          <button key={tok} type="button" onClick={() => launchRecommendedToken(tok, ph.id)}>
-                            + {tok.replace("diagram:", "").replace(/_/g, " ")}
-                          </button>
-                        ))}
-                      </div>
+                        <Trash2 size={11} />
+                      </button>
                     )}
                   </div>
-                );
-              })}
-
-            {/* Unassigned / Tools-Only Items */}
-            {project.items
-              .filter((it) => project.toolsOnly || !project.phases.some((p) => p.id === it.phaseId))
-              .map((it) => (
-                <div
-                  key={it.id}
-                  className={`ws-tree-item ${activeItem?.id === it.id ? "active" : ""}`}
-                  onClick={() => onChange({ ...project, activeItemId: it.id })}
-                >
-                  {it.kind === "diagram" ? <Workflow size={13} /> : it.kind === "monte_carlo" ? <GitBranch size={13} /> : <FileSpreadsheet size={13} />}
-                  <span>{it.title}</span>
-                  {!readOnly && project.items.length > 1 && (
-                    <button
-                      type="button"
-                      className="ws-tree-del"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        const rem = project.items.filter((x) => x.id !== it.id);
-                        onChange({ ...project, items: rem, activeItemId: rem[0]?.id || null });
-                      }}
-                    >
-                      <Trash2 size={11} />
-                    </button>
-                  )}
-                </div>
-              ))}
-          </div>
-        </aside>
+                ))}
+            </div>
+          </aside>
+        )}
 
         {/* Active Center Work Area */}
         <main className="ws-stage">
@@ -399,6 +534,10 @@ export const WorkspaceApp: React.FC<WorkspaceAppProps> = ({
             <WorkspaceCanvas
               doc={activeItem}
               readOnly={readOnly}
+              theme={theme}
+              showInspector={showInspector}
+              onToggleInspector={() => setShowInspector((s) => !s)}
+              actionSignal={canvasSignal}
               svgRef={activeSvgRef}
               onChange={(nextDiag) =>
                 onChange({
