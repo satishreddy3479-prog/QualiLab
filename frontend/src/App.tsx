@@ -323,9 +323,11 @@ export const App: React.FC = () => {
   });
   const [isDirty, setIsDirty] = useState<boolean>(false);
   const [showNavigator, setShowNavigator] = useState<boolean>(true);
-  const closeNavigatorForPresentation = useCallback(() => {
-    setShowNavigator((prev) => (prev ? false : prev));
-  }, []);
+  const [navCollapsed, setNavCollapsed] = useState<{
+    datasets: boolean;
+    analyses: boolean;
+    basket: boolean;
+  }>({ datasets: false, analyses: false, basket: false });
   const [navWidth, setNavWidth] = useState<number>(240);
   const [outputPct, setOutputPct] = useState<number>(56);
   const [popoutTools, setPopoutTools] = useState<boolean>(() => {
@@ -2108,117 +2110,149 @@ export const App: React.FC = () => {
               <div className="nav-tree">
                 {/* Datasets */}
                 <div className="nav-section">
-                  <div className="nav-group-title">▾ DATASETS ({worksheets.length})</div>
-                  {worksheets.map((ws) => (
-                    <div
-                      key={ws.id}
-                      className={`nav-node nav-node-row ${activeWs.id === ws.id ? "active" : ""}`}
-                      onClick={() => setActiveWsId(ws.id)}
-                    >
-                      <Database size={12} style={{ flexShrink: 0, opacity: 0.75 }} />
-                      <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", flex: 1 }}>
-                        {ws.name}
-                      </span>
-                      {worksheets.length > 1 && (
-                        <button
-                          type="button"
-                          className="nav-del-btn"
-                          title={`Delete ${ws.name}`}
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            handleDeleteWorksheet(ws.id);
-                          }}
-                        >
-                          ×
-                        </button>
-                      )}
-                    </div>
-                  ))}
+                  <button
+                    type="button"
+                    className="nav-group-title"
+                    aria-expanded={!navCollapsed.datasets}
+                    onClick={() => setNavCollapsed((p) => ({ ...p, datasets: !p.datasets }))}
+                    title={navCollapsed.datasets ? "Expand Datasets" : "Minimize Datasets"}
+                  >
+                    <span>{navCollapsed.datasets ? "▸" : "▾"} DATASETS</span>
+                    <span className="nav-group-count">({worksheets.length})</span>
+                  </button>
+                  {!navCollapsed.datasets &&
+                    worksheets.map((ws) => (
+                      <div
+                        key={ws.id}
+                        className={`nav-node nav-node-row ${activeWs.id === ws.id ? "active" : ""}`}
+                        onClick={() => setActiveWsId(ws.id)}
+                      >
+                        <Database size={12} style={{ flexShrink: 0, opacity: 0.75 }} />
+                        <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", flex: 1 }}>
+                          {ws.name}
+                        </span>
+                        {worksheets.length > 1 && (
+                          <button
+                            type="button"
+                            className="nav-del-btn"
+                            title={`Delete ${ws.name}`}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              handleDeleteWorksheet(ws.id);
+                            }}
+                          >
+                            ×
+                          </button>
+                        )}
+                      </div>
+                    ))}
                 </div>
 
                 {/* Recent Analyses */}
                 <div className="nav-section">
-                  <div className="nav-group-title">▾ RECENT ANALYSES ({outputs.length})</div>
-                  {outputs.length === 0 ? (
-                    <div style={{ padding: "5px 14px", fontSize: 11.5, color: "var(--mt-muted)" }}>
-                      No analyses run yet. Press Ctrl+K to launch any tool.
-                    </div>
-                  ) : (
-                    Array.from(new Set(outputs.map((o) => o.worksheetName))).map((wsName) => (
-                      <div key={wsName} style={{ marginBottom: 4 }}>
-                        <div className="nav-sub-ws">{wsName}</div>
-                        {outputs
-                          .filter((o) => o.worksheetName === wsName)
+                  <button
+                    type="button"
+                    className="nav-group-title"
+                    aria-expanded={!navCollapsed.analyses}
+                    onClick={() => setNavCollapsed((p) => ({ ...p, analyses: !p.analyses }))}
+                    title={navCollapsed.analyses ? "Expand Recent Analyses" : "Minimize Recent Analyses"}
+                  >
+                    <span>{navCollapsed.analyses ? "▸" : "▾"} RECENT ANALYSES</span>
+                    <span className="nav-group-count">({outputs.length})</span>
+                  </button>
+                  {!navCollapsed.analyses && (
+                    outputs.length === 0 ? (
+                      <div style={{ padding: "5px 14px", fontSize: 11.5, color: "var(--mt-muted)" }}>
+                        No analyses run yet. Press Ctrl+K to launch any tool.
+                      </div>
+                    ) : (
+                      Array.from(new Set(outputs.map((o) => o.worksheetName))).map((wsName) => (
+                        <div key={wsName} style={{ marginBottom: 4 }}>
+                          <div className="nav-sub-ws">{wsName}</div>
+                          {outputs
+                            .filter((o) => o.worksheetName === wsName)
+                            .map((o) => (
+                              <button
+                                key={o.id}
+                                title={o.title}
+                                className={`nav-node ${activeOutputId === o.id ? "active" : ""}`}
+                                onClick={() => {
+                                  if (o.worksheetId && o.worksheetId !== activeWs.id) {
+                                    setActiveWsId(o.worksheetId);
+                                  }
+                                  setActiveOutputId(o.id);
+                                  setTimeout(() => {
+                                    document
+                                      .getElementById(`output-${o.id}`)
+                                      ?.scrollIntoView({ behavior: "smooth" });
+                                  }, 50);
+                                }}
+                              >
+                                <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", flex: 1 }}>
+                                  {o.title}
+                                </span>
+                                {pinnedIds.includes(o.id) && <Pin size={10} style={{ color: "var(--mt-accent)", flexShrink: 0 }} />}
+                              </button>
+                            ))}
+                        </div>
+                      ))
+                    )
+                  )}
+                </div>
+
+                {/* Saved Report Basket */}
+                <div className="nav-section">
+                  <button
+                    type="button"
+                    className="nav-group-title"
+                    aria-expanded={!navCollapsed.basket}
+                    onClick={() => setNavCollapsed((p) => ({ ...p, basket: !p.basket }))}
+                    title={navCollapsed.basket ? "Expand Report Basket" : "Minimize Report Basket"}
+                  >
+                    <span>{navCollapsed.basket ? "▸" : "▾"} REPORT BASKET</span>
+                    <span className="nav-group-count">({pinnedIds.length})</span>
+                  </button>
+                  {!navCollapsed.basket && (
+                    pinnedIds.length === 0 ? (
+                      <div style={{ padding: "5px 14px", fontSize: 11.5, color: "var(--mt-muted)" }}>
+                        Click "Pin to Report" on cards to build a report.
+                      </div>
+                    ) : (
+                      <>
+                        {pinnedIds
+                          .map((id) => outputs.find((o) => o.id === id))
+                          .filter((o): o is OutputItem => Boolean(o))
                           .map((o) => (
                             <button
-                              key={o.id}
-                              title={o.title}
-                              className={`nav-node ${activeOutputId === o.id ? "active" : ""}`}
+                              key={`pin-${o.id}`}
+                              className="nav-node"
                               onClick={() => {
                                 if (o.worksheetId && o.worksheetId !== activeWs.id) {
                                   setActiveWsId(o.worksheetId);
                                 }
                                 setActiveOutputId(o.id);
                                 setTimeout(() => {
-                                  document
-                                    .getElementById(`output-${o.id}`)
-                                    ?.scrollIntoView({ behavior: "smooth" });
+                                  document.getElementById(`output-${o.id}`)?.scrollIntoView({ behavior: "smooth" });
                                 }, 50);
                               }}
                             >
-                              <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", flex: 1 }}>
+                              <Pin size={11} style={{ color: "var(--mt-accent)", flexShrink: 0 }} />
+                              <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
                                 {o.title}
                               </span>
-                              {pinnedIds.includes(o.id) && <Pin size={10} style={{ color: "var(--mt-accent)", flexShrink: 0 }} />}
                             </button>
                           ))}
-                      </div>
-                    ))
-                  )}
-                </div>
-
-                {/* Saved Report Basket */}
-                <div className="nav-section">
-                  <div className="nav-group-title">▾ REPORT BASKET ({pinnedIds.length})</div>
-                  {pinnedIds.length === 0 ? (
-                    <div style={{ padding: "5px 14px", fontSize: 11.5, color: "var(--mt-muted)" }}>
-                      Click "Pin to Report" on cards to build a report.
-                    </div>
-                  ) : (
-                    <>
-                      {pinnedIds
-                        .map((id) => outputs.find((o) => o.id === id))
-                        .filter((o): o is OutputItem => Boolean(o))
-                        .map((o) => (
+                        <div style={{ padding: "6px 12px" }}>
                           <button
-                            key={`pin-${o.id}`}
-                            className="nav-node"
-                            onClick={() => {
-                              if (o.worksheetId && o.worksheetId !== activeWs.id) {
-                                setActiveWsId(o.worksheetId);
-                              }
-                              setActiveOutputId(o.id);
-                              setTimeout(() => {
-                                document.getElementById(`output-${o.id}`)?.scrollIntoView({ behavior: "smooth" });
-                              }, 50);
-                            }}
+                            className="btn-primary"
+                            style={{ width: "100%", padding: "5px 8px", fontSize: 11.5 }}
+                            onClick={() => openExportStudio()}
                           >
-                            <Pin size={11} style={{ color: "var(--mt-accent)", flexShrink: 0 }} />
-                            <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-                              {o.title}
-                            </span>
+                            Open Report Studio ({pinnedIds.length})
                           </button>
-                        ))}
-                      <div style={{ padding: "6px 12px" }}>
-                        <button
-                          className="btn-primary"
-                          style={{ width: "100%", padding: "5px 8px", fontSize: 11.5 }}
-                          onClick={() => openExportStudio()}
-                        >
-                          Open Report Studio ({pinnedIds.length})
-                        </button>
-                      </div>
-                    </>
+                        </div>
+                      </>
+                    )
                   )}
                 </div>
               </div>
@@ -2238,7 +2272,6 @@ export const App: React.FC = () => {
           <div
             className="output-pane"
             style={{ flex: `0 0 ${outputPct}%` }}
-            onMouseDown={closeNavigatorForPresentation}
           >
             <div className="pane-header no-print">
               <span>
@@ -2403,7 +2436,6 @@ export const App: React.FC = () => {
           <div
             className="bottom-ws-wrap no-print"
             style={{ flex: 1, minHeight: 0, display: "flex", overflow: "hidden" }}
-            onMouseDown={closeNavigatorForPresentation}
           >
             <WorksheetGrid
               worksheets={worksheets}

@@ -595,12 +595,32 @@ textarea {
 }
 
 .nav-group-title {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  background: transparent;
+  border: none;
+  text-align: left;
   font-size: 11.5px;
   font-weight: 700;
   text-transform: uppercase;
   letter-spacing: 0.06em;
   color: var(--mt-muted);
   padding: 6px 10px 4px;
+  cursor: pointer;
+  user-select: none;
+  border-radius: 3px;
+}
+
+.nav-group-title:hover {
+  color: var(--mt-text);
+  background: var(--mt-surface-alt);
+}
+
+.nav-group-count {
+  font-variant-numeric: tabular-nums;
+  opacity: 0.85;
 }
 
 .nav-node {
@@ -1198,6 +1218,17 @@ textarea {
   top: 28px;
   z-index: 6;
   border-bottom: 1px solid var(--mt-border-strong);
+  padding: 0;
+  height: 28px;
+  cursor: cell;
+}
+
+.ws-name-row th.ws-cell-selected {
+  background: color-mix(in srgb, var(--mt-grid-name) 86%, var(--mt-accent)) !important;
+}
+
+.ws-name-row th.ws-cell-focused {
+  box-shadow: inset 0 0 0 2px var(--mt-accent) !important;
 }
 
 .ws-name-row th.ws-row-num {
@@ -1206,6 +1237,7 @@ textarea {
   z-index: 10 !important;
   background: var(--mt-grid-header) !important;
   box-shadow: inset -1px 0 0 var(--mt-border), inset 0 -1px 0 var(--mt-border-strong);
+  cursor: pointer;
 }
 
 .ws-row-num {
@@ -1251,6 +1283,13 @@ textarea {
   color: var(--mt-text-strong);
   background: var(--mt-grid-name);
   text-align: center;
+}
+
+.ws-name-display {
+  font-weight: 600;
+  color: var(--mt-text-strong);
+  text-align: center;
+  line-height: 26px;
 }
 
 .ws-tabs {

@@ -241,16 +241,17 @@ export const WorksheetGrid: React.FC<{
     return {
       minCol: Math.max(0, Math.min(anchor.c, focusCell.c)),
       maxCol: Math.min(colCount - 1, Math.max(anchor.c, focusCell.c)),
-      minRow: Math.max(0, Math.min(anchor.r, focusCell.r)),
+      minRow: Math.max(-1, Math.min(anchor.r, focusCell.r)),
       maxRow: Math.min(rowCount - 1, Math.max(anchor.r, focusCell.r)),
     };
   }, [anchor, focusCell, colCount, rowCount]);
 
   // Real-time Summary Stats Bar when >= 2 cells highlighted
   const selectionStats = useMemo(() => {
-    if (!selBounds) return null;
+    if (!selBounds || selBounds.maxRow < 0) return null;
+    const dataMinRow = Math.max(0, selBounds.minRow);
     const totalCells =
-      (selBounds.maxCol - selBounds.minCol + 1) * (selBounds.maxRow - selBounds.minRow + 1);
+      (selBounds.maxCol - selBounds.minCol + 1) * (selBounds.maxRow - dataMinRow + 1);
     if (totalCells < 2) return null;
 
     const nums: number[] = [];
@@ -258,7 +259,7 @@ export const WorksheetGrid: React.FC<{
     for (let c = selBounds.minCol; c <= selBounds.maxCol; c += 1) {
       const col = activeWs.columns[c];
       if (!col) continue;
-      for (let r = selBounds.minRow; r <= selBounds.maxRow; r += 1) {
+      for (let r = dataMinRow; r <= selBounds.maxRow; r += 1) {
         const raw = (col.values[r] ?? "").trim();
         if (raw !== "") nonEmptyCount += 1;
         if (raw !== "" && raw !== "*" && Number.isFinite(Number(raw))) {
@@ -322,7 +323,9 @@ export const WorksheetGrid: React.FC<{
     const relY = clientY - rect.top;
 
     let r: number;
-    if (relY <= 56) {
+    if (relY > 28 && relY <= 56 && anchor?.r === -1) {
+      r = -1;
+    } else if (relY <= 56) {
       r = Math.max(0, Math.floor(scroller.scrollTop / 28));
     } else {
       const tableY = relY - 56 + scroller.scrollTop;
@@ -358,16 +361,18 @@ export const WorksheetGrid: React.FC<{
   const scrollCellIntoView = (c: number, r: number) => {
     const scroller = gridScrollRef.current;
     if (!scroller || colCount <= 0 || rowCount <= 0) return;
-    const ROW_H = 28;
-    const HEADER_H = 56;
-    const cellTop = HEADER_H + r * ROW_H;
-    const cellBottom = cellTop + ROW_H;
-    const viewTop = scroller.scrollTop + HEADER_H;
-    const viewBottom = scroller.scrollTop + scroller.clientHeight;
-    if (cellTop < viewTop) {
-      scroller.scrollTop = Math.max(0, cellTop - HEADER_H);
-    } else if (cellBottom > viewBottom) {
-      scroller.scrollTop = Math.max(0, cellBottom - scroller.clientHeight);
+    if (r >= 0) {
+      const ROW_H = 28;
+      const HEADER_H = 56;
+      const cellTop = HEADER_H + r * ROW_H;
+      const cellBottom = cellTop + ROW_H;
+      const viewTop = scroller.scrollTop + HEADER_H;
+      const viewBottom = scroller.scrollTop + scroller.clientHeight;
+      if (cellTop < viewTop) {
+        scroller.scrollTop = Math.max(0, cellTop - HEADER_H);
+      } else if (cellBottom > viewBottom) {
+        scroller.scrollTop = Math.max(0, cellBottom - scroller.clientHeight);
+      }
     }
 
     if (c >= frozenCols) {
@@ -384,19 +389,20 @@ export const WorksheetGrid: React.FC<{
   };
 
   const commitFillToRow = (targetRow: number) => {
-    if (!selBounds || targetRow <= selBounds.maxRow) return;
+    if (!selBounds || selBounds.maxRow < 0 || targetRow <= selBounds.maxRow) return;
+    const minDataRow = Math.max(0, selBounds.minRow);
     const cols = activeWs.columns.map((col, idx) => {
       if (idx < selBounds.minCol || idx > selBounds.maxCol) return col;
       const seed: string[] = [];
-      for (let r = selBounds.minRow; r <= selBounds.maxRow; r += 1) {
+      for (let r = minDataRow; r <= selBounds.maxRow; r += 1) {
         seed.push(col.values[r] ?? "");
       }
-      const fillLen = targetRow - selBounds.minRow + 1;
+      const fillLen = targetRow - minDataRow + 1;
       const filled = generateFillSequence(seed, fillLen);
       const nextVals = [...col.values];
       while (nextVals.length <= targetRow) nextVals.push("");
       for (let offset = 0; offset < filled.length; offset += 1) {
-        nextVals[selBounds.minRow + offset] = filled[offset];
+        nextVals[minDataRow + offset] = filled[offset];
       }
       return { ...col, values: nextVals, type: inferColumnTypeStrict(nextVals) };
     });
@@ -511,7 +517,10 @@ export const WorksheetGrid: React.FC<{
 
   const beginEdit = (c: number, r: number, initialChar?: string) => {
     if (guardReadOnly()) return;
-    const curVal = activeWs.columns[c]?.values[r] ?? "";
+    const curVal =
+      r === -1
+        ? (activeWs.columns[c]?.name ?? "")
+        : (activeWs.columns[c]?.values[r] ?? "");
     setEditingCell({ c, r });
     setEditDraft(initialChar !== undefined ? initialChar : curVal);
   };
@@ -519,27 +528,37 @@ export const WorksheetGrid: React.FC<{
   const commitEdit = (moveDir?: "down" | "up" | "right" | "left") => {
     if (!editingCell) return;
     const { c, r } = editingCell;
-    const sanitized = sanitizePastedCell(editDraft);
-    const prevVal = activeWs.columns[c]?.values[r] ?? "";
-    if (sanitized !== prevVal) {
-      const cols = activeWs.columns.map((col, idx) => {
-        if (idx !== c) return col;
-        const nextVals = [...col.values];
-        while (nextVals.length <= r) nextVals.push("");
-        nextVals[r] = sanitized;
-        return { ...col, values: nextVals, type: inferColumnTypeStrict(nextVals) };
-      });
-      onUpdateWorksheet({ ...activeWs, columns: cols }, true);
+    if (r === -1) {
+      const nextName = editDraft.replace(/[\r\n\t]+/g, " ").trim();
+      const prevName = activeWs.columns[c]?.name ?? "";
+      if (nextName !== prevName) {
+        updateColName(c, nextName);
+      }
+    } else {
+      const sanitized = sanitizePastedCell(editDraft);
+      const prevVal = activeWs.columns[c]?.values[r] ?? "";
+      if (sanitized !== prevVal) {
+        const cols = activeWs.columns.map((col, idx) => {
+          if (idx !== c) return col;
+          const nextVals = [...col.values];
+          while (nextVals.length <= r) nextVals.push("");
+          nextVals[r] = sanitized;
+          return { ...col, values: nextVals, type: inferColumnTypeStrict(nextVals) };
+        });
+        onUpdateWorksheet({ ...activeWs, columns: cols }, true);
+      }
     }
     setEditingCell(null);
     if (moveDir) {
       const dc = moveDir === "right" ? 1 : moveDir === "left" ? -1 : 0;
       const dr = moveDir === "down" ? 1 : moveDir === "up" ? -1 : 0;
       const nc = Math.max(0, Math.min(colCount - 1, c + dc));
-      const nr = Math.max(0, Math.min(rowCount - 1, r + dr));
+      const nr = Math.max(-1, Math.min(rowCount - 1, r + dr));
       setAnchor({ c: nc, r: nr });
       setFocusCell({ c: nc, r: nr });
+      setSelectedColIdx(nc);
       scrollCellIntoView(nc, nr);
+      gridContainerRef.current?.focus();
     }
   };
 
@@ -548,11 +567,13 @@ export const WorksheetGrid: React.FC<{
     if (!selBounds) return;
     const cols = activeWs.columns.map((col, cIdx) => {
       if (cIdx < selBounds.minCol || cIdx > selBounds.maxCol) return col;
+      const nextName = selBounds.minRow === -1 ? "" : col.name;
       const nextVals = [...col.values];
-      for (let r = selBounds.minRow; r <= selBounds.maxRow; r += 1) {
+      const dataStart = Math.max(0, selBounds.minRow);
+      for (let r = dataStart; r <= selBounds.maxRow; r += 1) {
         if (r < nextVals.length) nextVals[r] = "";
       }
-      return { ...col, values: nextVals, type: inferColumnTypeStrict(nextVals) };
+      return { ...col, name: nextName, values: nextVals, type: inferColumnTypeStrict(nextVals) };
     });
     onUpdateWorksheet({ ...activeWs, columns: cols }, true);
     onStatus?.("Cleared selected cells.");
@@ -560,14 +581,33 @@ export const WorksheetGrid: React.FC<{
 
   const writeClipboardTsv = async (includeHeaders: boolean) => {
     if (!selBounds) return;
-    const tsv = formatSelectionAsTsv(
-      activeWs.columns,
-      selBounds.minCol,
-      selBounds.maxCol,
-      selBounds.minRow,
-      selBounds.maxRow,
-      includeHeaders
-    );
+    let tsv = "";
+    if (selBounds.minRow === -1) {
+      const sliceCols = activeWs.columns.slice(selBounds.minCol, selBounds.maxCol + 1);
+      const nameLine = sliceCols.map((c) => c.name).join("\t");
+      if (selBounds.maxRow < 0) {
+        tsv = nameLine;
+      } else {
+        const body = formatSelectionAsTsv(
+          activeWs.columns,
+          selBounds.minCol,
+          selBounds.maxCol,
+          0,
+          selBounds.maxRow,
+          false
+        );
+        tsv = body ? `${nameLine}\n${body}` : nameLine;
+      }
+    } else {
+      tsv = formatSelectionAsTsv(
+        activeWs.columns,
+        selBounds.minCol,
+        selBounds.maxCol,
+        selBounds.minRow,
+        selBounds.maxRow,
+        includeHeaders
+      );
+    }
     try {
       if (navigator.clipboard?.writeText) {
         await navigator.clipboard.writeText(tsv);
@@ -603,7 +643,9 @@ export const WorksheetGrid: React.FC<{
     const existingHeaders = baseWs.columns.slice(startCol).map((c) => c.name);
     const firstRowIsHeader = forceKeepRow1AsData
       ? false
-      : shouldTreatFirstRowAsHeader(pastedRows, startRow, existingHeaders);
+      : startRow === -1
+        ? true
+        : shouldTreatFirstRowAsHeader(pastedRows, startRow, existingHeaders);
 
     const strippedIndex = detectLeadingRowIndexColumn(pastedRows, firstRowIsHeader);
     if (strippedIndex) {
@@ -821,7 +863,7 @@ export const WorksheetGrid: React.FC<{
         setFocusCell({ c: nc, r: focusCell.r });
         scrollCellIntoView(nc, focusCell.r);
       } else {
-        const nr = Math.max(0, Math.min(rowCount - 1, focusCell.r + (e.shiftKey ? -1 : 1)));
+        const nr = Math.max(-1, Math.min(rowCount - 1, focusCell.r + (e.shiftKey ? -1 : 1)));
         setAnchor({ c: focusCell.c, r: nr });
         setFocusCell({ c: focusCell.c, r: nr });
         scrollCellIntoView(focusCell.c, nr);
@@ -847,7 +889,7 @@ export const WorksheetGrid: React.FC<{
           ? findCtrlJumpTarget(focusCell.c, focusCell.r, dc, dr)
           : {
               c: Math.max(0, Math.min(colCount - 1, focusCell.c + dc)),
-              r: Math.max(0, Math.min(rowCount - 1, focusCell.r + dr)),
+              r: Math.max(-1, Math.min(rowCount - 1, focusCell.r + dr)),
             };
       setFocusCell(target);
       setSelectedColIdx(target.c);
@@ -1244,10 +1286,31 @@ export const WorksheetGrid: React.FC<{
               })}
             </tr>
             <tr className="ws-name-row">
-              <th className="ws-row-num">Name</th>
+              <th
+                className="ws-row-num"
+                title="Click to select Name row"
+                onMouseDown={(e) => {
+                  if (e.button !== 0) return;
+                  e.preventDefault();
+                  gridContainerRef.current?.focus();
+                  setEditingCell(null);
+                  setAnchor({ c: 0, r: -1 });
+                  setFocusCell({ c: Math.max(0, colCount - 1), r: -1 });
+                }}
+              >
+                Name
+              </th>
               {activeWs.columns.map((col, cIdx) => {
                 const w = getColWidth(col.id);
                 const isFrozen = cIdx < frozenCols;
+                const isNameEditing = editingCell?.c === cIdx && editingCell?.r === -1;
+                const inSel =
+                  selBounds !== null &&
+                  cIdx >= selBounds.minCol &&
+                  cIdx <= selBounds.maxCol &&
+                  -1 >= selBounds.minRow &&
+                  -1 <= selBounds.maxRow;
+                const isFocus = focusCell?.c === cIdx && focusCell?.r === -1;
                 return (
                   <th
                     key={`${col.id}-name`}
@@ -1256,17 +1319,65 @@ export const WorksheetGrid: React.FC<{
                       minWidth: w,
                       ...(isFrozen ? { position: "sticky", left: frozenLeftOffsets[cIdx], zIndex: 8 } : {}),
                     }}
+                    title={readOnly ? `${col.name || col.id} (Read-Only)` : "Click to select cell; double-click or type to edit column name"}
+                    className={[
+                      inSel ? "ws-cell-selected" : "",
+                      isFocus ? "ws-cell-focused" : "",
+                      isFrozen ? "ws-frozen-col" : "",
+                    ]
+                      .filter(Boolean)
+                      .join(" ")}
+                    onMouseDown={(e) => {
+                      if (e.button !== 0 || isNameEditing) return;
+                      e.preventDefault();
+                      if (editingCell) {
+                        commitEdit();
+                      }
+                      gridContainerRef.current?.focus();
+                      setSelectedColIdx(cIdx);
+                      if (e.shiftKey && anchor) {
+                        setFocusCell({ c: cIdx, r: -1 });
+                      } else {
+                        setAnchor({ c: cIdx, r: -1 });
+                        setFocusCell({ c: cIdx, r: -1 });
+                        setIsDraggingSelect(true);
+                        lastDragClientRef.current = { x: e.clientX, y: e.clientY };
+                      }
+                    }}
+                    onMouseEnter={() => {
+                      if (isDraggingSelect) {
+                        setFocusCell({ c: cIdx, r: -1 });
+                      }
+                    }}
+                    onDoubleClick={() => beginEdit(cIdx, -1)}
                   >
-                    <input
-                      className="ws-cell-input ws-name-input"
-                      value={col.name}
-                      readOnly={readOnly}
-                      title={readOnly ? `${col.name} (Read-Only)` : col.name}
-                      placeholder=""
-                      onFocus={() => setSelectedColIdx(cIdx)}
-                      onChange={(e) => updateColName(cIdx, e.target.value)}
-                      onPaste={(e) => handlePasteEvent(e, cIdx, -1)}
-                    />
+                    {isNameEditing ? (
+                      <input
+                        ref={editInputRef}
+                        className="ws-cell-input ws-name-input"
+                        value={editDraft}
+                        onChange={(e) => setEditDraft(e.target.value)}
+                        onBlur={() => commitEdit()}
+                        onPaste={(e) => handlePasteEvent(e, cIdx, -1)}
+                        onKeyDown={(e) => {
+                          if (e.key === "Enter") {
+                            e.preventDefault();
+                            commitEdit(entryDirection === "right" ? (e.shiftKey ? "left" : "right") : (e.shiftKey ? "up" : "down"));
+                          } else if (e.key === "Tab") {
+                            e.preventDefault();
+                            commitEdit(e.shiftKey ? "left" : "right");
+                          } else if (e.key === "Escape") {
+                            e.preventDefault();
+                            setEditingCell(null);
+                            gridContainerRef.current?.focus();
+                          }
+                        }}
+                      />
+                    ) : (
+                      <div className="ws-cell-display ws-name-display">
+                        {col.name}
+                      </div>
+                    )}
                   </th>
                 );
               })}
