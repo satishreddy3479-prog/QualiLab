@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from "react";
+import React, { useMemo, useRef, useState } from "react";
 import { BookmarkPlus, Calculator, Eye, Link2, Plus, Settings2, Trash2, Unlink } from "lucide-react";
 import { OutputItem } from "../../types/minitab";
 import {
@@ -86,10 +86,18 @@ export const FormRenderer: React.FC<FormRendererProps> = ({
     return out;
   }, [dataDefinitions.singleValues, disconnectedIds, effectiveSchema.sections, form.values]);
 
+  const latestValuesRef = useRef(resolvedValues);
+  latestValuesRef.current = resolvedValues;
+  const evalSeqRef = useRef(0);
+  const inFlightRef = useRef(0);
+
   const recalcWithBackend = async (nextValues: Record<string, unknown>) => {
+    const seq = ++evalSeqRef.current;
+    inFlightRef.current += 1;
     setEvaluating(true);
     try {
       const res = await evaluateWorkspaceForm(form.templateId, nextValues);
+      if (seq !== evalSeqRef.current) return;
       onChange({
         ...form,
         values: res.values,
@@ -97,19 +105,22 @@ export const FormRenderer: React.FC<FormRendererProps> = ({
         updatedAt: new Date().toISOString(),
       });
     } catch {
+      if (seq !== evalSeqRef.current) return;
       onChange({
         ...form,
         values: nextValues,
         updatedAt: new Date().toISOString(),
       });
     } finally {
-      setEvaluating(false);
+      inFlightRef.current = Math.max(0, inFlightRef.current - 1);
+      if (inFlightRef.current === 0) setEvaluating(false);
     }
   };
 
   const patchValues = (patch: Record<string, unknown>, triggerEval = false) => {
     if (readOnly) return;
-    const next = { ...resolvedValues, ...patch };
+    const next = { ...latestValuesRef.current, ...patch };
+    latestValuesRef.current = next;
     // Propagate connected Data Definitions changes globally
     for (const sec of effectiveSchema.sections) {
       for (const f of sec.fields) {
@@ -124,6 +135,7 @@ export const FormRenderer: React.FC<FormRendererProps> = ({
     if (triggerEval) {
       void recalcWithBackend(next);
     } else {
+      evalSeqRef.current += 1;
       onChange({ ...form, values: next, updatedAt: new Date().toISOString() });
     }
   };
@@ -193,7 +205,7 @@ export const FormRenderer: React.FC<FormRendererProps> = ({
             type="button"
             className="ws-tb-btn"
             disabled={readOnly || evaluating}
-            onClick={() => void recalcWithBackend(resolvedValues)}
+            onClick={() => void recalcWithBackend(latestValuesRef.current)}
             title="Evaluate Formulas & Summary Scores"
           >
             <Calculator size={14} /> <span>{evaluating ? "Calculating..." : "Recalculate"}</span>
@@ -295,7 +307,11 @@ export const FormRenderer: React.FC<FormRendererProps> = ({
                             onClick={() => {
                               const blank: Record<string, unknown> = {};
                               cols.forEach((c) => {
-                                blank[c.key] = c.type === "numeric" ? 0 : c.options?.[0] ?? "";
+                                if (c.type === "numeric") {
+                                  blank[c.key] = ["sev", "occ", "det", "s", "o", "d"].includes(c.key.toLowerCase()) ? 1 : 0;
+                                } else {
+                                  blank[c.key] = c.options?.[0] ?? "";
+                                }
                               });
                               patchValues({ [fld.id]: [...rows, blank] }, true);
                             }}
@@ -352,7 +368,7 @@ export const FormRenderer: React.FC<FormRendererProps> = ({
                                               const nextRows = rows.map((r, i) => (i === rIdx ? { ...r, [c.key]: parsed } : r));
                                               patchValues({ [fld.id]: nextRows }, false);
                                             }}
-                                            onBlur={() => void recalcWithBackend(resolvedValues)}
+                                            onBlur={() => void recalcWithBackend(latestValuesRef.current)}
                                           />
                                         )}
                                       </td>

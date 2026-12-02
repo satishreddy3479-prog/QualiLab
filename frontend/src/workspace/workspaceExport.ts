@@ -1,5 +1,5 @@
 import { DiagramDoc, FormDoc, FormTemplateSchema, MonteCarloDoc, WorkspaceProjectState } from "./types";
-import { downloadBackendFile } from "../utils/exportReport";
+import { downloadBackendFile, downloadBlob } from "../utils/exportReport";
 
 export async function renderSvgToPngBase64(svg: SVGSVGElement): Promise<string> {
   const width = 1280;
@@ -147,13 +147,35 @@ export function buildWorkspaceReportItems(
 }
 
 export async function exportWorkspaceReport(
-  fmt: "pdf" | "docx" | "xlsx",
+  fmt: "pdf" | "docx" | "xlsx" | "png" | "json",
   project: WorkspaceProjectState,
   formsCatalog: FormTemplateSchema[],
   activeSvgEl: SVGSVGElement | null
 ) {
+  if (fmt === "png") {
+    if (!activeSvgEl) {
+      throw new Error("Select a diagram canvas before exporting PNG.");
+    }
+    const dataUrl = await renderSvgToPngBase64(activeSvgEl);
+    if (!dataUrl) throw new Error("Failed to render diagram PNG.");
+    const b64 = dataUrl.split(",")[1] || "";
+    const bin = atob(b64);
+    const arr = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
+    const blob = new Blob([arr], { type: "image/png" });
+    return downloadBlob(blob, `${project.projectName.replace(/[^a-z0-9_-]+/gi, "_") || "workspace"}-diagram.png`);
+  }
   const png = activeSvgEl ? await renderSvgToPngBase64(activeSvgEl) : null;
   const items = buildWorkspaceReportItems(project, formsCatalog, png);
+  if (fmt === "json") {
+    const payload = {
+      exported_at_utc: new Date().toISOString(),
+      project,
+      report_items: items,
+    };
+    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
+    return downloadBlob(blob, `${project.projectName.replace(/[^a-z0-9_-]+/gi, "_") || "workspace"}-report.json`);
+  }
   const ext = fmt === "pdf" ? "pdf" : fmt === "docx" ? "docx" : "xlsx";
   return downloadBackendFile(
     "/api/export/report",

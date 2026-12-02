@@ -769,6 +769,8 @@ export const WorkspaceCanvas: React.FC<WorkspaceCanvasProps> = ({
     setConnectStart(null);
     setToolMode("select");
     setSelectedConnectorId(newConn.id);
+    setSelectedIds([]);
+    openInspector();
   };
 
   const handleExportSvgFile = () => {
@@ -1031,6 +1033,7 @@ export const WorkspaceCanvas: React.FC<WorkspaceCanvasProps> = ({
                 const rows = doc.shapes
                   .filter((s) => (s.shapeData?.inputs?.length || 0) > 0 || s.isConfirmedRootCause || s.shapeType === "brain_cause")
                   .map((s) => ({
+                    _sourceShapeId: s.id,
                     process_step: s.text,
                     x_var: s.shapeData?.inputs.map((i) => i.name).join(", ") || s.text,
                     c1: 9,

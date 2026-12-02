@@ -217,18 +217,31 @@
 .ws-tree-item {
   display: flex;
   align-items: center;
-  gap: 7px;
-  padding: 6px 8px;
+  gap: 6px;
+  padding: 6px 6px 6px 8px;
   border-radius: 7px;
   font-size: 12px;
   cursor: pointer;
   margin-bottom: 2px;
 }
-.ws-tree-item span {
+.ws-tree-item .ws-tree-title {
   flex: 1;
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+.ws-tree-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  opacity: 0.35;
+  flex-shrink: 0;
+  transition: opacity 0.12s;
+}
+.ws-tree-item:hover .ws-tree-actions,
+.ws-tree-item.active .ws-tree-actions {
+  opacity: 0.95;
 }
 .ws-tree-item:hover {
   background: var(--mt-accent-soft);

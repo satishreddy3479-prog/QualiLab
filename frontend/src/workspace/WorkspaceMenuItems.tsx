@@ -115,6 +115,12 @@ export const WorkspaceMenuDropdown: React.FC<WorkspaceMenuDropdownProps> = ({
           <button className="menu-entry" onClick={() => trigger("export", "xlsx")}>
             <span className="menu-item-content"><span className="menu-icon-slot"><FileDown size={13} /></span><span>Export Workspace Workbook (Excel)...</span></span>
           </button>
+          <button className="menu-entry" onClick={() => trigger("export", "png")}>
+            <span className="menu-item-content"><span className="menu-icon-slot"><FileDown size={13} /></span><span>Export Diagram PNG (.png)</span></span>
+          </button>
+          <button className="menu-entry" onClick={() => trigger("export", "json")}>
+            <span className="menu-item-content"><span className="menu-icon-slot"><FileDown size={13} /></span><span>Export Report JSON (.json)</span></span>
+          </button>
           <div className="menu-divider" />
           <button className="menu-entry" onClick={() => { onClose(); onOpenStudyLock(); }}>
             <span className="menu-item-content">

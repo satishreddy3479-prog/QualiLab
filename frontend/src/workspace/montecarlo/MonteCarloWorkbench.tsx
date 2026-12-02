@@ -191,7 +191,7 @@ export const MonteCarloWorkbench: React.FC<MonteCarloWorkbenchProps> = ({
             <span>Seed:</span>
             <input type="number" placeholder="Auto" disabled={readOnly} value={doc.seed ?? ""} onChange={(e) => onChange({ ...doc, seed: e.target.value === "" ? null : Number(e.target.value) })} />
           </label>
-          <button type="button" className="ws-btn-accent" disabled={busy !== null} onClick={() => void runSim()}>
+          <button type="button" className="ws-btn-accent" disabled={readOnly || busy !== null} onClick={() => void runSim()}>
             <Play size={14} /> {busy === "sim" ? "Simulating..." : "Run Simulation"}
           </button>
         </div>
@@ -310,6 +310,7 @@ export const MonteCarloWorkbench: React.FC<MonteCarloWorkbenchProps> = ({
                           <input
                             type="number"
                             placeholder="Low"
+                            disabled={readOnly}
                             style={{ width: 62 }}
                             value={inp.lowBound ?? ""}
                             onChange={(e) =>
@@ -319,6 +320,7 @@ export const MonteCarloWorkbench: React.FC<MonteCarloWorkbenchProps> = ({
                           <input
                             type="number"
                             placeholder="High"
+                            disabled={readOnly}
                             style={{ width: 62 }}
                             value={inp.highBound ?? ""}
                             onChange={(e) =>

@@ -1,0 +1,232 @@
+import path from "node:path";
+import fs from "node:fs";
+import { test, expect, attachRuntimeErrorTracker, enterWorkspace, openBackstage } from "./pw";
+
+const SHOTS_DIR = path.resolve(__dirname, "screenshots");
+
+test.describe("Phase 3 — Interactive Canvas, Stencils, VSM Math & RCA Diagrams", () => {
+  test.beforeAll(() => {
+    fs.mkdirSync(SHOTS_DIR, { recursive: true });
+  });
+
+  test("All 40 Flow/VSM/RCA stencils, drag-drop, auto-open Shape Editor, resize, Undo/Redo & delete", async ({ page }) => {
+    const tracker = attachRuntimeErrorTracker(page);
+    await enterWorkspace(page);
+
+    // Switch to All tab on Process Flow and verify all 40 stencils exist
+    await page.locator(".ws-palette-tabs button", { hasText: "All" }).click();
+    await expect(page.locator(".ws-palette-list .ws-palette-chip")).toHaveCount(40);
+
+    // Drag & drop Process Step from palette onto SVG viewport
+    const beforeCount = await page.locator(".ws-shape-group").count();
+    const processChip = page.locator(".ws-palette-chip", { hasText: /^Process Step$/ });
+    const svgBox = await page.locator("svg.ws-svg-board").boundingBox();
+    expect(svgBox).toBeTruthy();
+
+    await processChip.dragTo(page.locator("svg.ws-svg-board"), {
+      targetPosition: { x: Math.round(svgBox!.width * 0.45), y: Math.round(svgBox!.height * 0.28) },
+    });
+    await expect(page.locator(".ws-shape-group")).toHaveCount(beforeCount + 1);
+
+    // Clicking / adding stencil auto-opens Shape Editor
+    await expect(page.locator(".ws-inspector")).toBeVisible();
+    await expect(page.locator(".ws-insp-hdr-title")).toContainText("Shape Editor");
+
+    // Place all key Flow & VSM stencils via palette tabs
+    const flowLabels = [
+      "Start / End",
+      "Decision",
+      "Subprocess",
+      "Document",
+      "Multi-Docs",
+      "Data / I-O",
+      "Manual Op",
+      "Manual Input",
+      "Delay / Wait",
+      "Database",
+      "Stored Data",
+      "Int. Storage",
+      "Prep / Setup",
+    ];
+    await page.locator(".ws-palette-tabs button", { hasText: /^Flow$/ }).click();
+    for (const lbl of flowLabels) {
+      const cBefore = await page.locator(".ws-shape-group").count();
+      await page.locator(".ws-palette-chip", { hasText: new RegExp(`^${lbl.replace("/", "\\/")}$`) }).click();
+      await expect(page.locator(".ws-shape-group")).toHaveCount(cBefore + 1);
+    }
+
+    const vsmLabels = ["Supplier", "Customer", "Inventory Δ", "Prod Control", "Kaizen Burst"];
+    await page.locator(".ws-palette-tabs button", { hasText: /^VSM$/ }).click();
+    for (const lbl of vsmLabels) {
+      const cBefore = await page.locator(".ws-shape-group").count();
+      await page.locator(".ws-palette-chip", { hasText: lbl }).first().click();
+      await expect(page.locator(".ws-shape-group")).toHaveCount(cBefore + 1);
+    }
+
+    // Edit active shape in Shape Editor (Design -> Label, Subtitle, Color, Font Size, Width/Height)
+    const insp = page.locator(".ws-inspector");
+    const labelInput = insp.locator("label.ws-fld", { hasText: /^Label/ }).locator("input");
+    await labelInput.fill("Edited CNC Step");
+    const subInput = insp.locator("label.ws-fld", { hasText: /Subtitle/ }).locator("input");
+    await subInput.fill("Auto Edited Note");
+    await insp.locator(".ws-swatch-row button").nth(2).click();
+    await insp.locator("label.ws-fld", { hasText: "Width" }).locator("input").fill("195");
+    await expect(page.locator(".ws-shape-group", { hasText: "Edited CNC Step" })).toBeVisible();
+
+    // Switch to Data / X-Y tab -> edit Yield & add inline X & Y
+    await insp.locator(".ws-insp-tabs button", { hasText: "Data / X-Y" }).click();
+    await insp.locator("label.ws-fld", { hasText: "Yield %" }).locator("input").fill("94.5");
+    const xInput = insp.locator(".ws-inline-add input[placeholder*='New X']");
+    await xInput.fill("Coolant Pressure");
+    await insp.locator(".ws-inline-add button", { hasText: "+ X" }).click();
+    await expect(insp.locator(".ws-xy-row input[value='Coolant Pressure']")).toBeVisible();
+
+    const yInput = insp.locator(".ws-inline-add input[placeholder*='New Y']");
+    await yInput.fill("Concentricity");
+    await insp.locator(".ws-inline-add button", { hasText: "+ Y" }).click();
+    await expect(insp.locator(".ws-xy-row input[value='Concentricity']")).toBeVisible();
+
+    await page.screenshot({ path: path.join(SHOTS_DIR, "phase3-flow-inspector.png") });
+
+    // Test Undo -> Delete
+    const countPreDel = await page.locator(".ws-shape-group").count();
+    await page.locator(".ws-canvas-toolbar button[title*='Delete Selected']").click();
+    await expect(page.locator(".ws-shape-group")).toHaveCount(countPreDel - 1);
+    await page.locator(".ws-canvas-toolbar button[title*='Undo']").click();
+    await expect(page.locator(".ws-shape-group")).toHaveCount(countPreDel);
+    await page.locator(".ws-canvas-toolbar button[title*='Redo']").click();
+    await expect(page.locator(".ws-shape-group")).toHaveCount(countPreDel - 1);
+
+    tracker.assertClean();
+  });
+
+  test("Connectors (all routings & line styles), Align/Distribute, Pan/Zoom/Scrollbars/Minimap", async ({ page }) => {
+    const tracker = attachRuntimeErrorTracker(page);
+    await enterWorkspace(page);
+
+    // Connect two shapes via Connect mode with Curved + Dashed / Pull
+    await page.locator(".ws-tb-select[title='Connector Routing Style']").selectOption("curve");
+    await page.locator(".ws-tb-select[title='Connector Line Style']").selectOption("dashed");
+    await page.locator(".ws-tb-btn", { hasText: "Connect" }).click();
+
+    const shapes = page.locator(".ws-shape-group");
+    const cBefore = await page.locator(".ws-svg-board path[marker-end]").count();
+    await shapes.nth(0).dispatchEvent("mousedown", { bubbles: true });
+    await shapes.nth(3).dispatchEvent("mousedown", { bubbles: true });
+    await expect(page.locator(".ws-svg-board path[marker-end]")).toHaveCount(cBefore + 1);
+
+    // Connector Editor should auto-open
+    await expect(page.locator(".ws-insp-hdr-title")).toContainText("Connector Editor");
+    await page.locator(".ws-inspector label.ws-fld", { hasText: /^Label/ }).locator("input").fill("Rework Flow");
+    await page.locator(".ws-inspector button", { hasText: "Reverse Flow Direction" }).click();
+
+    // Multi-select 3 shapes with Shift and test Align + Distribute
+    await shapes.nth(0).dispatchEvent("mousedown", { bubbles: true });
+    await shapes.nth(1).dispatchEvent("mousedown", { bubbles: true, shiftKey: true });
+    await shapes.nth(3).dispatchEvent("mousedown", { bubbles: true, shiftKey: true });
+    await page.locator(".ws-canvas-toolbar button[title='Align Top']").click();
+    await page.locator(".ws-canvas-toolbar button[title='Distribute Horizontally']").click();
+
+    // Zoom to 200% -> verify scrollbars + minimap + wheel pan + Pan tool + Fit View
+    await page.locator(".ws-zoom-select").selectOption("200");
+    await expect(page.locator(".ws-scrollbar-h")).toBeVisible();
+    await expect(page.locator(".ws-scrollbar-v")).toBeVisible();
+    await expect(page.locator(".ws-minimap-card")).toBeVisible();
+
+    await page.locator(".ws-svg-viewport").dispatchEvent("wheel", { deltaY: 180, deltaX: 110 });
+    await page.locator(".ws-tb-btn", { hasText: "Pan" }).click();
+    await expect(page.locator(".ws-svg-viewport")).toHaveClass(/pan-ready/);
+
+    await page.locator(".ws-nav-fit-btn").click();
+    await expect(page.locator(".ws-zoom-select")).not.toHaveValue("200");
+
+    tracker.assertClean();
+  });
+
+  test("VSM Live Math Telemetry (Takt, VA, CT, PCE %, Bottleneck alerts) & Create Future State", async ({ page }) => {
+    const tracker = attachRuntimeErrorTracker(page);
+    await enterWorkspace(page);
+
+    // Open VSM 4-Process from Insert top menu
+    await page.locator(".menu-bar .menu-trigger", { hasText: "Insert" }).click();
+    await page.locator(".menu-dropdown .menu-entry", { hasText: "Value Stream Map (4-Process)" }).click();
+    await page.waitForLoadState("networkidle");
+
+    const metricsBar = page.locator(".ws-canvas-metrics-bar");
+    // Initial: 27000 / 450 = 60.0s Takt; VA = 185.0s; CT = 209.0s; PCE = 0.07%; CNC (74s > 60s) = 1 bottleneck
+    await expect(metricsBar).toContainText("Takt Time: 60.0s");
+    await expect(metricsBar).toContainText("Total VA Time: 185.0s");
+    await expect(metricsBar).toContainText("Total Cycle Time: 209.0s");
+    await expect(metricsBar).toContainText("Process Cycle Efficiency (PCE): 0.07%");
+    await expect(metricsBar).toContainText("1 step(s) > Takt");
+
+    await page.screenshot({ path: path.join(SHOTS_DIR, "phase3-vsm.png") });
+
+    // Edit 2. CNC Forming (CT=74->50, VA=65->45) via Inspector Data tab -> Bottleneck clears!
+    await page.locator(".ws-shape-group", { hasText: "2. CNC Forming" }).dispatchEvent("mousedown", { bubbles: true });
+    await expect(page.locator(".ws-inspector")).toBeVisible();
+    await page.locator(".ws-insp-tabs button", { hasText: "Data / X-Y" }).click();
+    await page.locator(".ws-inspector label.ws-fld", { hasText: /^Cycle Time \(s\)$/ }).locator("input").fill("50");
+    await page.locator(".ws-inspector label.ws-fld", { hasText: /^VA Time \(s\)$/ }).locator("input").fill("45");
+
+    await expect(metricsBar).toContainText("Total VA Time: 165.0s");
+    await expect(metricsBar).toContainText("Total Cycle Time: 185.0s");
+    await expect(metricsBar).toContainText("Balanced");
+
+    // Double customer demand to 900/day -> Takt drops to 30.0s -> all 4 processes exceed Takt!
+    await page.locator(".ws-inspector label.ws-fld", { hasText: "Demand / Day" }).locator("input").fill("900");
+    await expect(metricsBar).toContainText("Takt Time: 30.0s");
+    await expect(metricsBar).toContainText("4 step(s) > Takt");
+
+    // Clone Future State
+    await page.locator(".ws-canvas-toolbar button", { hasText: "Create Future State" }).click();
+    await expect(page.locator(".ws-tree-item.active")).toContainText("Future State");
+
+    tracker.assertClean();
+  });
+
+  test("RCA & Brainstorming diagrams (Fishbone 6M/4S/8P/Simple, Why-Why, CTQ, Idea, Mind, Affinity)", async ({ page }) => {
+    const tracker = attachRuntimeErrorTracker(page);
+    await enterWorkspace(page);
+
+    const rcaDiagrams = [
+      "Fishbone (Cause and Effect - 6M)",
+      "4S Fishbone",
+      "8P Fishbone",
+      "Fishbone (Simple / Blank)",
+      "Why-Why Tree Diagram",
+      "CTQ Tree",
+      "Idea Map",
+      "Mind Map",
+      "Affinity Diagram",
+    ];
+
+    for (const name of rcaDiagrams) {
+      await openBackstage(page);
+      await page.locator(".ws-new-search-bar input").fill(name);
+      await page.locator(".ws-new-modal .ws-tool-tile", { hasText: name }).first().click();
+      await expect(page.locator(".ws-canvas-shell")).toBeVisible();
+
+      const beforeShapes = await page.locator(".ws-shape-group").count();
+      expect(beforeShapes).toBeGreaterThanOrEqual(3);
+
+      // Add a Category branch & Sub-Cause node on each RCA diagram
+      await page.locator(".ws-palette-tabs button", { hasText: "RCA" }).click();
+      await page.locator(".ws-palette-chip", { hasText: "Affinity / Cat" }).click();
+      await page.locator(".ws-palette-chip", { hasText: "Sub-Cause" }).click();
+      await expect(page.locator(".ws-shape-group")).toHaveCount(beforeShapes + 2);
+
+      // Open Brainstorm List sync drawer on Fishbone 6M and capture screenshot
+      if (name === "Fishbone (Cause and Effect - 6M)") {
+        await page.locator(".ws-tb-btn", { hasText: "Brainstorm List" }).click();
+        await expect(page.locator(".ws-brain-drawer")).toBeVisible();
+        await page.locator(".ws-brain-row input").last().fill("Calibration Drift");
+        await page.locator(".ws-brain-row button", { hasText: "RCA" }).last().click();
+        await page.screenshot({ path: path.join(SHOTS_DIR, "phase3-fishbone.png") });
+        await page.locator(".ws-drawer-hdr button").click();
+      }
+    }
+
+    tracker.assertClean();
+  });
+});

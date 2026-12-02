@@ -7,6 +7,7 @@ import {
   FormDoc,
   FormTemplateSchema,
   MonteCarloDoc,
+  RoadmapMeta,
   WorkspacePhase,
   WorkspaceProjectState,
 } from "../types";
@@ -449,57 +450,70 @@ export function createMonteCarloStarter(phaseId?: string, title = "Monte Carlo S
   };
 }
 
-export function createEmptyWorkspaceProject(roadmapId = "dmaic", toolsOnly = false): WorkspaceProjectState {
+export function createEmptyWorkspaceProject(
+  roadmapId = "dmaic",
+  toolsOnly = false,
+  roadmapMeta?: RoadmapMeta
+): WorkspaceProjectState {
   const phaseMap: Record<string, WorkspacePhase[]> = {
     dmaic: [
-      { id: "define", name: "Define", status: "In Progress", recommendedTools: ["project_charter", "sipoc", "diagram:process_map"] },
-      { id: "measure", name: "Measure", status: "Not Started", recommendedTools: ["data_collection_plan", "diagram:vsm_4_process", "pareto_worksheet"] },
-      { id: "analyze", name: "Analyze", status: "Not Started", recommendedTools: ["diagram:fishbone_6m", "diagram:why_why_tree", "five_whys", "ce_matrix"] },
-      { id: "improve", name: "Improve", status: "Not Started", recommendedTools: ["solution_desirability", "pfmea_aiag_vda", "monte_carlo"] },
-      { id: "control", name: "Control", status: "Not Started", recommendedTools: ["control_plan", "audit_plan", "project_closure"] },
+      { id: "define", name: "Define", status: "In Progress", recommendedTools: ["project_charter", "sipoc", "diagram:process_map", "voc_ctq_matrix", "stakeholder_analysis"] },
+      { id: "measure", name: "Measure", status: "Not Started", recommendedTools: ["data_collection_plan", "msa_gage_rr_capture", "capability_capture", "diagram:vsm_4_process", "pareto_worksheet"] },
+      { id: "analyze", name: "Analyze", status: "Not Started", recommendedTools: ["diagram:fishbone_6m", "diagram:why_why_tree", "five_whys", "ce_matrix", "hypothesis_1sample_capture", "regression_capture"] },
+      { id: "improve", name: "Improve", status: "Not Started", recommendedTools: ["solution_desirability", "pfmea_aiag_vda", "doe_capture", "monte_carlo", "solution_implementation"] },
+      { id: "control", name: "Control", status: "Not Started", recommendedTools: ["control_plan", "audit_plan", "spc_capture", "dmaic_tollgate", "project_closure"] },
     ],
     pdca: [
-      { id: "plan", name: "Plan", status: "In Progress", recommendedTools: ["pdca_tracking", "five_w1h", "diagram:fishbone_6m"] },
-      { id: "do", name: "Do", status: "Not Started", recommendedTools: ["solution_implementation", "task_action_plan"] },
-      { id: "check", name: "Check", status: "Not Started", recommendedTools: ["bar_chart_worksheet", "pareto_worksheet"] },
-      { id: "act", name: "Act", status: "Not Started", recommendedTools: ["control_plan", "audit_plan"] },
+      { id: "plan", name: "Plan", status: "In Progress", recommendedTools: ["pdca_tracking", "five_w1h", "diagram:process_map", "diagram:fishbone_6m", "five_whys"] },
+      { id: "do", name: "Do", status: "Not Started", recommendedTools: ["solution_implementation", "standard_work_comb", "task_action_plan"] },
+      { id: "check", name: "Check", status: "Not Started", recommendedTools: ["bar_chart_worksheet", "pareto_worksheet", "hypothesis_2sample_capture"] },
+      { id: "act", name: "Act", status: "Not Started", recommendedTools: ["control_plan", "audit_plan", "project_closure"] },
     ],
     a3: [
-      { id: "storyboard", name: "A3 Storyboard", status: "In Progress", recommendedTools: ["a3_form", "diagram:vsm_4_process", "diagram:fishbone_6m"] },
+      { id: "storyboard", name: "A3 Storyboard & Evidence", status: "In Progress", recommendedTools: ["a3_form", "diagram:vsm_4_process", "diagram:fishbone_6m", "pareto_worksheet", "control_plan"] },
     ],
     "8d": [
-      { id: "d0_d2", name: "D0–D2 Prepare & Describe", status: "In Progress", recommendedTools: ["is_is_not", "catwoe", "impact_analysis"] },
-      { id: "d3", name: "D3 Interim Containment", status: "Not Started", recommendedTools: ["eight_d_action_items"] },
-      { id: "d4", name: "D4 Root Cause", status: "Not Started", recommendedTools: ["diagram:fishbone_6m", "five_whys", "five_w1h"] },
-      { id: "d5_d6", name: "D5–D6 Permanent Corrective", status: "Not Started", recommendedTools: ["solution_desirability", "pfmea_aiag_vda"] },
-      { id: "d7_d8", name: "D7–D8 Prevent & Report", status: "Not Started", recommendedTools: ["control_plan", "eight_d_internal_report", "eight_d_customer_report"] },
+      { id: "d0_d2", name: "D0-D2 Prepare, Team & Describe", status: "In Progress", recommendedTools: ["impact_analysis", "catwoe", "team_roles", "is_is_not"] },
+      { id: "d3", name: "D3 Interim Containment", status: "Not Started", recommendedTools: ["eight_d_action_items", "diagram:process_map"] },
+      { id: "d4", name: "D4 Root Cause & Escape Point", status: "Not Started", recommendedTools: ["diagram:fishbone_6m", "diagram:why_why_tree", "five_whys", "five_w1h"] },
+      { id: "d5_d6", name: "D5-D6 Permanent Corrective Actions", status: "Not Started", recommendedTools: ["solution_desirability", "pfmea_aiag_vda", "solution_implementation"] },
+      { id: "d7_d8", name: "D7-D8 Prevent Recurrence & Reports", status: "Not Started", recommendedTools: ["control_plan", "poka_yoke_assessment", "eight_d_internal_report", "eight_d_customer_report"] },
     ],
     cdov: [
-      { id: "concept", name: "Concept", status: "In Progress", recommendedTools: ["project_charter", "kano_model", "qfd_phase1"] },
-      { id: "design", name: "Design", status: "Not Started", recommendedTools: ["triz_matrix", "pugh_matrix", "dfmea_aiag_vda"] },
-      { id: "optimize", name: "Optimize", status: "Not Started", recommendedTools: ["critical_parameter_mgmt", "monte_carlo"] },
-      { id: "verify", name: "Verify", status: "Not Started", recommendedTools: ["dvpr", "control_plan"] },
+      { id: "concept", name: "Concept", status: "In Progress", recommendedTools: ["project_charter", "kano_model", "qfd_phase1", "diagram:ctq_tree"] },
+      { id: "design", name: "Design", status: "Not Started", recommendedTools: ["qfd_phase2", "triz_matrix", "pugh_matrix", "dfmea_aiag_vda"] },
+      { id: "optimize", name: "Optimize", status: "Not Started", recommendedTools: ["critical_parameter_mgmt", "tolerance_stackup", "doe_capture", "monte_carlo"] },
+      { id: "verify", name: "Verify", status: "Not Started", recommendedTools: ["dvpr", "control_plan", "capability_capture", "cdov_gate_review"] },
     ],
     kaizen: [
-      { id: "pre_event", name: "Pre-Event Prep", status: "In Progress", recommendedTools: ["kaizen_charter", "diagram:vsm_4_process"] },
-      { id: "event", name: "Kaizen Event", status: "Not Started", recommendedTools: ["waste_analysis_op", "smed_qco", "five_s_audit"] },
-      { id: "sustain", name: "30-Day Sustain", status: "Not Started", recommendedTools: ["lean_metrics_comparison", "control_plan"] },
+      { id: "pre_event", name: "Pre-Event Prep", status: "In Progress", recommendedTools: ["kaizen_charter", "kaizen_risk", "diagram:vsm_4_process", "gemba_walk"] },
+      { id: "event", name: "Kaizen Event Execution", status: "Not Started", recommendedTools: ["waste_analysis_op", "work_element_time_study", "smed_qco", "five_s_audit", "line_balancing_yamazumi"] },
+      { id: "sustain", name: "30-Day Sustain", status: "Not Started", recommendedTools: ["lean_metrics_comparison", "control_plan", "audit_plan"] },
     ],
     qfd: [
-      { id: "qfd1", name: "Phase 1 — Product Planning", status: "In Progress", recommendedTools: ["qfd_phase1", "kano_model"] },
-      { id: "qfd2", name: "Phase 2 — Part Deployment", status: "Not Started", recommendedTools: ["qfd_phase2"] },
-      { id: "qfd3", name: "Phase 3 — Process Planning", status: "Not Started", recommendedTools: ["qfd_phase3"] },
+      { id: "qfd1", name: "Phase 1 — Product Planning", status: "In Progress", recommendedTools: ["voc_ctq_matrix", "kano_model", "qfd_phase1"] },
+      { id: "qfd2", name: "Phase 2 — Part Deployment", status: "Not Started", recommendedTools: ["qfd_phase2", "pugh_matrix"] },
+      { id: "qfd3", name: "Phase 3 — Process Planning", status: "Not Started", recommendedTools: ["qfd_phase3", "pfmea_aiag_vda"] },
       { id: "qfd4", name: "Phase 4 — Production Control", status: "Not Started", recommendedTools: ["qfd_phase4", "control_plan"] },
     ],
     just_do_it: [
-      { id: "execute", name: "Execute & Verify", status: "In Progress", recommendedTools: ["project_charter", "solution_implementation", "bar_chart_worksheet"] },
+      { id: "execute", name: "Execute & Verify", status: "In Progress", recommendedTools: ["project_charter", "solution_implementation", "bar_chart_worksheet", "project_closure"] },
     ],
     custom: [
       { id: "phase_1", name: "Phase 1", status: "In Progress", recommendedTools: ["blank_form", "diagram:process_map"] },
     ],
   };
 
-  const phases = toolsOnly ? [] : (phaseMap[roadmapId] || phaseMap.dmaic);
+  const phases: WorkspacePhase[] = toolsOnly
+    ? []
+    : roadmapMeta
+      ? roadmapMeta.phases.map((p, idx) => ({
+          id: p.id,
+          name: p.name,
+          status: idx === 0 ? "In Progress" : "Not Started",
+          recommendedTools: [...p.recommendedTools],
+        }))
+      : (phaseMap[roadmapId] || phaseMap.dmaic);
   const firstPhaseId = phases[0]?.id;
   const starterDiagram = createDiagramStarter(
     roadmapId === "a3" || roadmapId === "kaizen" ? "vsm_4_process" : "process_map",

@@ -1,7 +1,10 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
+  ArrowDown,
+  ArrowUp,
   BookmarkPlus,
   ChevronDown,
+  Copy,
   Database,
   FileDown,
   FileSpreadsheet,
@@ -33,12 +36,26 @@ import {
   PhaseStatus,
   WorkspaceCatalogResponse,
   WorkspaceCustomTemplate,
+  WorkspaceItem,
   WorkspaceProjectState,
 } from "./types";
-import { fetchWorkspaceCatalog } from "./workspaceApi";
+import { evaluateWorkspaceForm, fetchWorkspaceCatalog } from "./workspaceApi";
 import { WorkspaceBackstageModal } from "./WorkspaceBackstageModal";
 import { exportWorkspaceReport } from "./workspaceExport";
 import "./workspace.css";
+
+const CUSTOM_TPL_STORAGE_KEY = "sixsigma-workspace-custom-templates";
+
+function loadStoredCustomTemplates(): WorkspaceCustomTemplate[] {
+  try {
+    const raw = localStorage.getItem(CUSTOM_TPL_STORAGE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? (parsed as WorkspaceCustomTemplate[]) : [];
+  } catch {
+    return [];
+  }
+}
 
 export interface WorkspaceMenuCommand {
   id: number;
@@ -94,6 +111,13 @@ export const WorkspaceApp: React.FC<WorkspaceAppProps> = ({
   const [targetPhaseId, setTargetPhaseId] = useState<string | undefined>(project.phases[0]?.id);
   const [exportingFmt, setExportingFmt] = useState<string | null>(null);
   const activeSvgRef = useRef<SVGSVGElement | null>(null);
+
+  const mergedCustomTemplates = useMemo(() => {
+    const map = new Map<string, WorkspaceCustomTemplate>();
+    for (const t of loadStoredCustomTemplates()) map.set(t.id, t);
+    for (const t of project.customTemplates) map.set(t.id, t);
+    return Array.from(map.values());
+  }, [project.customTemplates]);
 
   useEffect(() => {
     void fetchWorkspaceCatalog()
@@ -197,7 +221,7 @@ export const WorkspaceApp: React.FC<WorkspaceAppProps> = ({
   );
 
   const handleSaveActiveAsTemplate = useCallback(() => {
-    if (!activeItem) return;
+    if (!activeItem || readOnly) return;
     const tplName = prompt("Template Name:", `${activeItem.title} Template`);
     if (!tplName?.trim()) return;
     if (activeItem.kind === "monte_carlo") {
@@ -212,15 +236,55 @@ export const WorkspaceApp: React.FC<WorkspaceAppProps> = ({
       snapshot: JSON.parse(JSON.stringify(activeItem)),
       savedAt: new Date().toISOString(),
     };
+    const nextTpls = [...mergedCustomTemplates, tpl];
+    try {
+      localStorage.setItem(CUSTOM_TPL_STORAGE_KEY, JSON.stringify(nextTpls));
+    } catch {
+      // ignore storage quota
+    }
     onChange({
       ...project,
-      customTemplates: [...project.customTemplates, tpl],
+      customTemplates: nextTpls,
     });
     onStatus(`Saved custom template "${tpl.name}".`);
-  }, [activeItem, onChange, onStatus, project]);
+  }, [activeItem, mergedCustomTemplates, onChange, onStatus, project, readOnly]);
+
+  const duplicateWorkspaceItem = useCallback(
+    (src: WorkspaceItem) => {
+      if (readOnly) return;
+      const cloned: WorkspaceItem = {
+        ...JSON.parse(JSON.stringify(src)),
+        id: uid(src.kind === "diagram" ? "diag" : src.kind === "monte_carlo" ? "mc" : "form"),
+        title: `${src.title} (Copy)`,
+        updatedAt: new Date().toISOString(),
+      };
+      onChange({
+        ...project,
+        items: [...project.items, cloned],
+        activeItemId: cloned.id,
+      });
+      onStatus(`Duplicated "${src.title}".`);
+    },
+    [onChange, onStatus, project, readOnly]
+  );
+
+  const moveWorkspaceItem = useCallback(
+    (itemId: string, dir: -1 | 1) => {
+      if (readOnly) return;
+      const idx = project.items.findIndex((i) => i.id === itemId);
+      const targetIdx = idx + dir;
+      if (idx < 0 || targetIdx < 0 || targetIdx >= project.items.length) return;
+      const next = [...project.items];
+      const [picked] = next.splice(idx, 1);
+      next.splice(targetIdx, 0, picked);
+      onChange({ ...project, items: next });
+    },
+    [onChange, project, readOnly]
+  );
 
   const handleCascadeFmeaToControlPlan = useCallback(
     (cpFormId: string) => {
+      if (readOnly) return;
       const fmeaForms = forms.filter((f) => f.templateId.includes("fmea"));
       const newCpRows: Record<string, unknown>[] = [];
       for (const fm of fmeaForms) {
@@ -270,22 +334,46 @@ export const WorkspaceApp: React.FC<WorkspaceAppProps> = ({
     const created = createFormStarter(schema, activeItem?.phaseId);
     if (targetTemplateId === "five_whys") {
       created.values.problem = `Escalated from ${sourceTitle}`;
-      created.values.chains = rows.map((r) => ({ branch: String(r.process_step || ""), why1: String(r.x_var || ""), why2: "", why3: "", why4: "", why5: "", countermeasure: "" }));
+      created.values.chains = rows.map((r) => ({
+        _sourceShapeId: r._sourceShapeId,
+        branch: String(r.process_step || ""),
+        why1: String(r.x_var || ""),
+        why2: "",
+        why3: "",
+        why4: "",
+        why5: "",
+        countermeasure: "",
+      }));
     } else if (targetTemplateId === "ce_matrix" && rows.length > 0) {
       created.values.rows = rows;
     } else if (targetTemplateId === "task_action_plan") {
       created.values.rows = rows;
     }
-    onChange({
+    const nextProject: WorkspaceProjectState = {
       ...project,
       items: [...project.items, created],
       activeItemId: created.id,
-    });
+    };
+    onChange(nextProject);
     onStatus(`Created ${schema.name} from ${sourceTitle}.`);
+    if (targetTemplateId === "ce_matrix" && rows.length > 0) {
+      void evaluateWorkspaceForm("ce_matrix", created.values)
+        .then((res) => {
+          onChange({
+            ...nextProject,
+            items: nextProject.items.map((x) =>
+              x.id === created.id && x.kind === "form"
+                ? { ...x, values: res.values, derived: res.derived, updatedAt: new Date().toISOString() }
+                : x
+            ),
+          });
+        })
+        .catch(() => {});
+    }
   };
 
   const handleExport = useCallback(
-    async (fmt: "pdf" | "docx" | "xlsx") => {
+    async (fmt: "pdf" | "docx" | "xlsx" | "png" | "json") => {
       if (!catalog) return;
       setShowExportMenu(false);
       setExportingFmt(fmt);
@@ -322,7 +410,8 @@ export const WorkspaceApp: React.FC<WorkspaceAppProps> = ({
       case "new_project": {
         const p = menuCommand.payload || "dmaic";
         const toolsOnly = p === "tools_only";
-        onChange(createEmptyWorkspaceProject(p, toolsOnly));
+        const rmMeta = catalog?.roadmaps.find((r) => r.id === p);
+        onChange(createEmptyWorkspaceProject(p, toolsOnly, rmMeta));
         onStatus(toolsOnly ? "Started Tools-Only Workspace project." : `Started ${p.toUpperCase()} project.`);
         break;
       }
@@ -340,7 +429,13 @@ export const WorkspaceApp: React.FC<WorkspaceAppProps> = ({
         addMonteCarlo();
         break;
       case "export":
-        if (menuCommand.payload === "pdf" || menuCommand.payload === "docx" || menuCommand.payload === "xlsx") {
+        if (
+          menuCommand.payload === "pdf" ||
+          menuCommand.payload === "docx" ||
+          menuCommand.payload === "xlsx" ||
+          menuCommand.payload === "png" ||
+          menuCommand.payload === "json"
+        ) {
           void handleExport(menuCommand.payload);
         }
         break;
@@ -400,7 +495,7 @@ export const WorkspaceApp: React.FC<WorkspaceAppProps> = ({
           <button type="button" className="ws-tb-btn" onClick={() => setShowDataDefs(true)}>
             <Database size={14} /> <span>Data Definitions</span>
           </button>
-          <button type="button" className="ws-tb-btn" disabled={!activeItem} onClick={handleSaveActiveAsTemplate}>
+          <button type="button" className="ws-tb-btn" disabled={readOnly || !activeItem} onClick={handleSaveActiveAsTemplate}>
             <BookmarkPlus size={14} /> <span>Save Template</span>
           </button>
           <div className="ws-export-dropdown-wrap" onClick={(e) => e.stopPropagation()}>
@@ -419,6 +514,8 @@ export const WorkspaceApp: React.FC<WorkspaceAppProps> = ({
                 <button type="button" onClick={() => void handleExport("pdf")}>Export PDF Report (.pdf)</button>
                 <button type="button" onClick={() => void handleExport("docx")}>Export Word Report (.docx)</button>
                 <button type="button" onClick={() => void handleExport("xlsx")}>Export Excel Workbook (.xlsx)</button>
+                <button type="button" onClick={() => void handleExport("png")}>Export Diagram PNG (.png)</button>
+                <button type="button" onClick={() => void handleExport("json")}>Export Report JSON (.json)</button>
               </div>
             )}
           </div>
@@ -470,25 +567,38 @@ export const WorkspaceApp: React.FC<WorkspaceAppProps> = ({
                           onClick={() => onChange({ ...project, activeItemId: it.id })}
                         >
                           {it.kind === "diagram" ? <Workflow size={13} /> : it.kind === "monte_carlo" ? <GitBranch size={13} /> : <FileSpreadsheet size={13} />}
-                          <span>{it.title}</span>
-                          {!readOnly && project.items.length > 1 && (
-                            <button
-                              type="button"
-                              className="ws-tree-del"
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                const rem = project.items.filter((x) => x.id !== it.id);
-                                onChange({ ...project, items: rem, activeItemId: rem[0]?.id || null });
-                              }}
-                            >
-                              <Trash2 size={11} />
-                            </button>
+                          <span className="ws-tree-title">{it.title}</span>
+                          {!readOnly && (
+                            <span className="ws-tree-actions" onClick={(e) => e.stopPropagation()}>
+                              <button type="button" className="ws-tree-del" title="Move Up" onClick={() => moveWorkspaceItem(it.id, -1)}>
+                                <ArrowUp size={10} />
+                              </button>
+                              <button type="button" className="ws-tree-del" title="Move Down" onClick={() => moveWorkspaceItem(it.id, 1)}>
+                                <ArrowDown size={10} />
+                              </button>
+                              <button type="button" className="ws-tree-del" title="Duplicate Tool" onClick={() => duplicateWorkspaceItem(it)}>
+                                <Copy size={10} />
+                              </button>
+                              {project.items.length > 1 && (
+                                <button
+                                  type="button"
+                                  className="ws-tree-del"
+                                  title="Delete Tool"
+                                  onClick={() => {
+                                    const rem = project.items.filter((x) => x.id !== it.id);
+                                    onChange({ ...project, items: rem, activeItemId: rem[0]?.id || null });
+                                  }}
+                                >
+                                  <Trash2 size={10} />
+                                </button>
+                              )}
+                            </span>
                           )}
                         </div>
                       ))}
                       {!readOnly && (
                         <div className="ws-rec-chips">
-                          {ph.recommendedTools.slice(0, 3).map((tok) => (
+                          {ph.recommendedTools.map((tok) => (
                             <button key={tok} type="button" onClick={() => launchRecommendedToken(tok, ph.id)}>
                               + {tok.replace("diagram:", "").replace(/_/g, " ")}
                             </button>
@@ -508,19 +618,32 @@ export const WorkspaceApp: React.FC<WorkspaceAppProps> = ({
                     onClick={() => onChange({ ...project, activeItemId: it.id })}
                   >
                     {it.kind === "diagram" ? <Workflow size={13} /> : it.kind === "monte_carlo" ? <GitBranch size={13} /> : <FileSpreadsheet size={13} />}
-                    <span>{it.title}</span>
-                    {!readOnly && project.items.length > 1 && (
-                      <button
-                        type="button"
-                        className="ws-tree-del"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          const rem = project.items.filter((x) => x.id !== it.id);
-                          onChange({ ...project, items: rem, activeItemId: rem[0]?.id || null });
-                        }}
-                      >
-                        <Trash2 size={11} />
-                      </button>
+                    <span className="ws-tree-title">{it.title}</span>
+                    {!readOnly && (
+                      <span className="ws-tree-actions" onClick={(e) => e.stopPropagation()}>
+                        <button type="button" className="ws-tree-del" title="Move Up" onClick={() => moveWorkspaceItem(it.id, -1)}>
+                          <ArrowUp size={10} />
+                        </button>
+                        <button type="button" className="ws-tree-del" title="Move Down" onClick={() => moveWorkspaceItem(it.id, 1)}>
+                          <ArrowDown size={10} />
+                        </button>
+                        <button type="button" className="ws-tree-del" title="Duplicate Tool" onClick={() => duplicateWorkspaceItem(it)}>
+                          <Copy size={10} />
+                        </button>
+                        {project.items.length > 1 && (
+                          <button
+                            type="button"
+                            className="ws-tree-del"
+                            title="Delete Tool"
+                            onClick={() => {
+                              const rem = project.items.filter((x) => x.id !== it.id);
+                              onChange({ ...project, items: rem, activeItemId: rem[0]?.id || null });
+                            }}
+                          >
+                            <Trash2 size={10} />
+                          </button>
+                        )}
+                      </span>
                     )}
                   </div>
                 ))}
@@ -541,12 +664,43 @@ export const WorkspaceApp: React.FC<WorkspaceAppProps> = ({
               onCloseInspector={() => setShowInspector(false)}
               actionSignal={canvasSignal}
               svgRef={activeSvgRef}
-              onChange={(nextDiag) =>
+              onChange={(nextDiag) => {
+                const shapeById = new Map(nextDiag.shapes.map((s) => [s.id, s]));
                 onChange({
                   ...project,
-                  items: project.items.map((x) => (x.id === nextDiag.id ? nextDiag : x)),
-                })
-              }
+                  items: project.items.map((x) => {
+                    if (x.id === nextDiag.id) return nextDiag;
+                    if (x.kind === "form" && (x.templateId === "ce_matrix" || x.templateId === "five_whys")) {
+                      const listKey = x.templateId === "five_whys" ? "chains" : "rows";
+                      const list = Array.isArray(x.values?.[listKey])
+                        ? (x.values[listKey] as Record<string, unknown>[])
+                        : null;
+                      if (!list) return x;
+                      let touched = false;
+                      const synced = list.map((row) => {
+                        const sid = typeof row._sourceShapeId === "string" ? row._sourceShapeId : "";
+                        const src = sid ? shapeById.get(sid) : undefined;
+                        if (!src) return row;
+                        const nextStep = src.text;
+                        const nextX = src.shapeData?.inputs.map((i) => i.name).join(", ") || src.text;
+                        if (x.templateId === "ce_matrix" && (row.process_step !== nextStep || row.x_var !== nextX)) {
+                          touched = true;
+                          return { ...row, process_step: nextStep, x_var: nextX };
+                        }
+                        if (x.templateId === "five_whys" && (row.branch !== nextStep || row.why1 !== nextX)) {
+                          touched = true;
+                          return { ...row, branch: nextStep, why1: nextX };
+                        }
+                        return row;
+                      });
+                      if (touched) {
+                        return { ...x, values: { ...x.values, [listKey]: synced }, updatedAt: new Date().toISOString() };
+                      }
+                    }
+                    return x;
+                  }),
+                });
+              }}
               onCloneFutureVsm={handleCloneFutureVsm}
               onPromoteToForm={handlePromoteToForm}
             />
@@ -639,7 +793,7 @@ export const WorkspaceApp: React.FC<WorkspaceAppProps> = ({
           roadmaps={catalog.roadmaps}
           diagrams={catalog.diagrams}
           forms={catalog.forms}
-          customTemplates={project.customTemplates}
+          customTemplates={mergedCustomTemplates}
           onClose={() => setShowNewModal(false)}
           onAddDiagram={addDiagram}
           onAddForm={addForm}
@@ -649,7 +803,11 @@ export const WorkspaceApp: React.FC<WorkspaceAppProps> = ({
             onChange({ ...project, items: [...project.items, copy], activeItemId: copy.id });
           }}
           onStartNewProject={(rmId, toolsOnly) => {
-            onChange(createEmptyWorkspaceProject(rmId, toolsOnly));
+            const rmMeta = catalog?.roadmaps.find((r) => r.id === rmId);
+            onChange({
+              ...createEmptyWorkspaceProject(rmId, toolsOnly, rmMeta),
+              customTemplates: mergedCustomTemplates,
+            });
             setShowNewModal(false);
             onStatus(toolsOnly ? "Created new Tools-Only Workspace project." : `Started new ${rmId.toUpperCase()} project.`);
           }}
