@@ -1,11 +1,11 @@
 {
   "app_name": "Six Sigma Desktop",
   "app_version": "0.1.0",
-  "build_id": "SIG-D11DE118-20261202",
-  "build_timestamp": "2026-12-02T14:19:52.439798+00:00",
-  "engine_sha256": "d11de1181b8647204b9f00421c32a5e811294d441f0e2652eab5bc5fe5680211",
-  "short_hash": "d11de118",
-  "engine_file_count": 54,
+  "build_id": "SIG-2A2853B1-20261202",
+  "build_timestamp": "2026-12-02T16:18:14.083788+00:00",
+  "engine_sha256": "2a2853b15f7b4499aefce5ae5c86deeed9d511bdcf2597f95ef9c2a3d22c0766",
+  "short_hash": "2a2853b1",
+  "engine_file_count": 59,
   "hash_scope": {
     "directories": [
       "stat_engine",
@@ -18,6 +18,7 @@
       "backend/export.py",
       "backend/graph_suite.py",
       "backend/importer.py",
+      "backend/workspace_routes.py",
       "stat_engine/__init__.py",
       "stat_engine/advanced_models/__init__.py",
       "stat_engine/advanced_models/models.py",
@@ -66,15 +67,19 @@
       "stat_engine/spc/attribute_and_tw.py",
       "stat_engine/spc/charts.py",
       "stat_engine/timeseries_mv_rel_power/__init__.py",
-      "stat_engine/timeseries_mv_rel_power/modules.py"
+      "stat_engine/timeseries_mv_rel_power/modules.py",
+      "stat_engine/workspace/__init__.py",
+      "stat_engine/workspace/formulas.py",
+      "stat_engine/workspace/monte_carlo.py",
+      "stat_engine/workspace/template_catalog.py"
     ]
   },
   "tolerance": 0.001,
-  "passed_checks": 276,
-  "total_checks": 276,
-  "unique_checks_passed": 276,
-  "unique_checks_total": 276,
-  "total_test_executions": 308,
+  "passed_checks": 288,
+  "total_checks": 288,
+  "unique_checks_passed": 288,
+  "unique_checks_total": 288,
+  "total_test_executions": 320,
   "reference_cases": {
     "passed": 73,
     "total": 73,
@@ -373,9 +378,9 @@
     ]
   },
   "pytest_suite": {
-    "passed": 201,
-    "total_executions": 201,
-    "unique_tests": 169,
+    "passed": 213,
+    "total_executions": 213,
+    "unique_tests": 181,
     "overlap_nist_strd": 31,
     "overlap_reference_wrapper": 1,
     "failed": 0,
@@ -385,21 +390,21 @@
     "passed": 2,
     "total": 2,
     "tsc_noemit_passed": true,
-    "dist_file_count": 18,
-    "web_dist_file_count": 18,
+    "dist_file_count": 20,
+    "web_dist_file_count": 20,
     "mismatched_files": [],
     "stale_extra_files": []
   },
   "integrity_checks": {
     "passed": 1,
     "total": 1,
-    "hashed_file_count": 54,
+    "hashed_file_count": 59,
     "hash_algorithm": "SHA-256"
   },
   "standards": [
     "NIST StRD: 31/31 datasets passed (Linear regression, One-way ANOVA, Univariate; LRE thresholds by difficulty)",
     "73/73 hand-calculated reference cases (tolerance 0.001)",
-    "169 unique pytest tests (201 total pytest executions)",
+    "181 unique pytest tests (213 total pytest executions)",
     "Control-chart constants checked against ASTM E2587 tables",
     "Methods follow AIAG MSA 4th Ed. and Montgomery (Introduction to SQC)"
   ],

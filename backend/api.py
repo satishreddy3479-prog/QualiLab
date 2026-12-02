@@ -3339,6 +3339,10 @@ def api_graph_correlogram(req: CorrelogramRequest) -> dict[str, Any]:
     return compute_correlogram(req.columns, cluster_order=req.cluster_order)
 
 
+from backend.workspace_routes import workspace_router
+
+app.include_router(workspace_router)
+
 # Serve built React bundle when running standalone, hosted, or PyInstaller-packaged
 _BASE_DIR = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent.parent))
 _DIST_DIR = next(

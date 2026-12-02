@@ -4271,3 +4271,29 @@ textarea {
   min-height: 0;
   overflow: auto;
 }
+
+.ws-mode-switch {
+  display: inline-flex;
+  background: var(--mt-surface-alt);
+  border: 1px solid var(--mt-border-strong);
+  border-radius: 999px;
+  padding: 2px;
+  gap: 2px;
+  margin-right: 4px;
+}
+
+.ws-mode-switch button {
+  padding: 3px 11px;
+  border-radius: 999px;
+  border: none;
+  background: transparent;
+  color: var(--mt-muted);
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.ws-mode-switch button.active {
+  background: var(--mt-accent);
+  color: #ffffff;
+}

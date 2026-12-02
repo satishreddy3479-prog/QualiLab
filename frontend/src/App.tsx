@@ -51,6 +51,9 @@ const WorksheetToolDialog = lazy(() =>
 const CalcToolDialog = lazy(() =>
   import("./components/CalcToolDialog").then((m) => ({ default: m.CalcToolDialog }))
 );
+const WorkspaceApp = lazy(() => import("./workspace/WorkspaceApp"));
+import { AppWorkspaceMode, WorkspaceProjectState } from "./workspace/types";
+import { createEmptyWorkspaceProject } from "./workspace/templates/diagramStarters";
 import {
   AnalysisToolId,
   CalcToolId,
@@ -304,6 +307,10 @@ export const App: React.FC = () => {
   const [activeWsId, setActiveWsId] = useState<string>("");
   const [outputs, setOutputs] = useState<OutputItem[]>([]);
   const [activeOutputId, setActiveOutputId] = useState<string | null>(null);
+  const [appMode, setAppMode] = useState<AppWorkspaceMode>("stat");
+  const [workspaceProject, setWorkspaceProject] = useState<WorkspaceProjectState>(() =>
+    createEmptyWorkspaceProject("dmaic", false)
+  );
   const [openMenu, setOpenMenu] = useState<MenuKey>(null);
   const [menuAnchorRect, setMenuAnchorRect] = useState<FlyoutAnchorRect | null>(null);
   const [calcSubmenu, setCalcSubmenu] = useState<{
@@ -822,6 +829,7 @@ export const App: React.FC = () => {
         studyLock,
         themeMode,
         accentPreset,
+        workspace: workspaceProject,
       };
       const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
       const res = await downloadBlob(blob, "sixsigma-project.qlab");
@@ -884,6 +892,11 @@ export const App: React.FC = () => {
         parsed.accentPreset === "coral"
       ) {
         setAccentPreset(parsed.accentPreset);
+      }
+      if (parsed.workspace && typeof parsed.workspace === "object" && Array.isArray(parsed.workspace.items)) {
+        setWorkspaceProject(parsed.workspace as WorkspaceProjectState);
+      } else {
+        setWorkspaceProject(createEmptyWorkspaceProject("dmaic", false));
       }
       setIsDirty(false);
       setStatusMsg(
@@ -1391,6 +1404,7 @@ export const App: React.FC = () => {
                     setOutputs([]);
                     setPinnedIds([]);
                     setStudyLock({ locked: false, analystName: "", partNumber: "", lockedAtUtc: "" });
+                    setWorkspaceProject(createEmptyWorkspaceProject("dmaic", false));
                     setIsDirty(false);
                     setOpenMenu(null);
                     setStatusMsg("Created new blank project.");
@@ -2155,6 +2169,26 @@ export const App: React.FC = () => {
         ))}
 
         <div className="menu-bar-right">
+          <div className="ws-mode-switch" role="tablist" aria-label="Studio Mode Switch">
+            <button
+              type="button"
+              role="tab"
+              aria-selected={appMode === "stat"}
+              className={appMode === "stat" ? "active" : ""}
+              onClick={() => setAppMode("stat")}
+            >
+              Stat Studio
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={appMode === "workspace"}
+              className={appMode === "workspace" ? "active" : ""}
+              onClick={() => setAppMode("workspace")}
+            >
+              Workspace
+            </button>
+          </div>
           <button
             type="button"
             className={`tool-btn compact chrome-pill-btn ${showNavigator ? "active-subtle" : ""}`}
@@ -2286,7 +2320,28 @@ export const App: React.FC = () => {
         </div>
       </div>
 
-      {/* 3-Pane Workspace */}
+      {/* 3-Pane Workspace or Minitab Workspace Suite */}
+      {appMode === "workspace" ? (
+        <div className="workspace">
+          <Suspense fallback={<div style={{ padding: 28, fontSize: 13 }}>Loading SixSigma Workspace Studio...</div>}>
+            <WorkspaceApp
+              project={workspaceProject}
+              onChange={(nextProj) => {
+                setWorkspaceProject(nextProj);
+                setIsDirty(true);
+              }}
+              worksheets={worksheets}
+              statOutputs={outputs}
+              studyLock={studyLock}
+              onStatus={setStatusMsg}
+              onLaunchStatStudioTool={(toolId) => {
+                setAppMode("stat");
+                openTool(toolId as AnalysisToolId);
+              }}
+            />
+          </Suspense>
+        </div>
+      ) : (
       <div className="workspace">
         {showNavigator && (
           <>
@@ -2645,6 +2700,7 @@ export const App: React.FC = () => {
           </div>
         </div>
       </div>
+      )}
 
       <div className="status-bar no-print">
         <span style={{ display: "inline-flex", alignItems: "center", gap: 8 }}>
