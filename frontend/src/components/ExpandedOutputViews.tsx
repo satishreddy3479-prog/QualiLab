@@ -18,6 +18,7 @@ import {
   WeibullSurvivalSvg,
 } from "./SvgCharts";
 import { ResidualPlotsPanel } from "./ResidualPlotsPanel";
+import { SecondaryPlotsPanel } from "./SecondaryPlotsPanel";
 
 function fmt(v: unknown, digits = 4): string {
   if (v === null || v === undefined) return "*";
@@ -79,19 +80,22 @@ export const ExpandedOutputView: React.FC<{ item: OutputItem }> = ({ item }) => 
   switch (item.toolId) {
     case "one-sample-z":
       return (
-        <table className="mt-table">
-          <thead>
-            <tr><th>Variable</th><th className="num">N</th><th className="num">N*</th><th className="num">Mean</th><th className="num">SE Mean</th><th className="num">95% CI</th><th className="num">Z-Value</th><th className="num">P-Value</th></tr>
-          </thead>
-          <tbody>
-            <tr>
-              <td>{p.variable}</td><td className="num">{p.n}</td><td className="num">{p.n_missing}</td>
-              <td className="num">{fmt(p.mean)}</td><td className="num">{fmt(p.se_mean)}</td>
-              <td className="num">({fmt(p.ci_low)}, {fmt(p.ci_high)})</td>
-              <td className="num">{fmt(p.z_value, 2)}</td><PCell p={p.p_value} />
-            </tr>
-          </tbody>
-        </table>
+        <>
+          <table className="mt-table">
+            <thead>
+              <tr><th>Variable</th><th className="num">N</th><th className="num">N*</th><th className="num">Mean</th><th className="num">SE Mean</th><th className="num">95% CI</th><th className="num">Z-Value</th><th className="num">P-Value</th></tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td>{p.variable}</td><td className="num">{p.n}</td><td className="num">{p.n_missing}</td>
+                <td className="num">{fmt(p.mean)}</td><td className="num">{fmt(p.se_mean)}</td>
+                <td className="num">({fmt(p.ci_low)}, {fmt(p.ci_high)})</td>
+                <td className="num">{fmt(p.z_value, 2)}</td><PCell p={p.p_value} />
+              </tr>
+            </tbody>
+          </table>
+          <SecondaryPlotsPanel plotData={p.plot_data} uiOptions={ui} titleLabel={String(p.variable ?? "Sample")} />
+        </>
       );
 
     case "poisson-rate-1sample": {
@@ -203,6 +207,7 @@ export const ExpandedOutputView: React.FC<{ item: OutputItem }> = ({ item }) => 
               </tr>
             </tbody>
           </table>
+          <SecondaryPlotsPanel plotData={p.plot_data} uiOptions={ui} titleLabel={String(p.variable ?? "Sample")} />
         </>
       );
     }
@@ -882,6 +887,7 @@ export const ExpandedOutputView: React.FC<{ item: OutputItem }> = ({ item }) => 
             </tbody>
           </table>
           <HypothesisFooter p={p} />
+          <SecondaryPlotsPanel plotData={p.plot_data} uiOptions={ui} titleLabel={String(p.variable ?? "Sample")} />
         </>
       );
 

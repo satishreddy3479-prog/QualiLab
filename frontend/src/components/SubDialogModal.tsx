@@ -742,6 +742,7 @@ export const SubDialogModal: React.FC<Props> = ({
       toolId === "one-sample-z" ||
       toolId === "one-sample-t" ||
       toolId === "paired-t" ||
+      toolId === "variance-1sample" ||
       toolId === "wilcoxon" ||
       toolId === "sign-test"
     ) {

@@ -347,6 +347,7 @@ class OneSampleTRequest(BaseModel):
     summary_n: int | None = None
     summary_mean: float | None = None
     summary_stdev: float | None = None
+    include_plots: bool = False
 
 
 class TwoSampleTRequest(BaseModel):
@@ -366,6 +367,7 @@ class TwoSampleTRequest(BaseModel):
     summary_n2: int | None = None
     summary_mean2: float | None = None
     summary_stdev2: float | None = None
+    include_plots: bool = False
 
 
 class PairedTRequest(BaseModel):
@@ -376,6 +378,7 @@ class PairedTRequest(BaseModel):
     hypothesized_diff: float = 0.0
     alternative: Literal["two-sided", "less", "greater"] = "two-sided"
     confidence: float = Field(default=0.95, ge=0.5, lt=1.0)
+    include_plots: bool = False
 
 
 class OneWayAnovaRequest(BaseModel):
@@ -390,6 +393,7 @@ class OneWayAnovaRequest(BaseModel):
     comparisons: list[str] | None = None
     control_level: str | None = None
     ci_type: Literal["two-sided", "lower", "upper"] = "two-sided"
+    include_plots: bool = False
 
 
 class RegressionRequest(BaseModel):
@@ -548,6 +552,7 @@ class MannWhitneyRequest(BaseModel):
     alternative: Literal["two-sided", "less", "greater"] = "two-sided"
     confidence: float = Field(default=0.95, ge=0.5, lt=1.0)
     stacked: bool = False
+    include_plots: bool = False
 
 
 class KruskalWallisRequest(BaseModel):
@@ -566,6 +571,7 @@ class WilcoxonRequest(BaseModel):
     hypothesized_median: float = 0.0
     alternative: Literal["two-sided", "less", "greater"] = "two-sided"
     confidence: float = Field(default=0.95, ge=0.5, lt=1.0)
+    include_plots: bool = False
 
 
 class ChiSquareRequest(BaseModel):
@@ -973,6 +979,7 @@ def api_one_sample_t(req: OneSampleTRequest) -> dict[str, Any]:
         req.hypothesized_mean,
         req.alternative,
         req.confidence,
+        include_plots=req.include_plots,
     )
 
 
@@ -1012,6 +1019,7 @@ def api_two_sample_t(req: TwoSampleTRequest) -> dict[str, Any]:
         req.alternative,
         req.confidence,
         stacked=req.stacked,
+        include_plots=req.include_plots,
     )
 
 
@@ -1025,6 +1033,7 @@ def api_paired_t(req: PairedTRequest) -> dict[str, Any]:
         req.hypothesized_diff,
         req.alternative,
         req.confidence,
+        include_plots=req.include_plots,
     )
 
 
@@ -1045,6 +1054,7 @@ def api_one_way_anova(req: OneWayAnovaRequest) -> dict[str, Any]:
         req.comparisons,
         req.control_level,
         req.ci_type,
+        include_plots=req.include_plots,
     )
 
 
@@ -1271,6 +1281,7 @@ def api_mann_whitney(req: MannWhitneyRequest) -> dict[str, Any]:
         req.alternative,
         req.confidence,
         stacked=req.stacked,
+        include_plots=req.include_plots,
     )
 
 
@@ -1285,7 +1296,12 @@ def api_kruskal_wallis(req: KruskalWallisRequest) -> dict[str, Any]:
 @app.post("/api/stat/wilcoxon")
 def api_wilcoxon(req: WilcoxonRequest) -> dict[str, Any]:
     return wilcoxon_signed_rank(
-        req.values, req.variable_name, req.hypothesized_median, req.alternative, req.confidence
+        req.values,
+        req.variable_name,
+        req.hypothesized_median,
+        req.alternative,
+        req.confidence,
+        include_plots=req.include_plots,
     )
 
 
@@ -1791,6 +1807,7 @@ class OneSampleZRequest(BaseModel):
     hypothesized_mean: float = 0.0
     alternative: Literal["two-sided", "less", "greater"] = "two-sided"
     confidence: float = 0.95
+    include_plots: bool = False
 
 
 @app.post("/api/stats/one-sample-z")
@@ -1802,6 +1819,7 @@ def api_one_sample_z(req: OneSampleZRequest) -> dict[str, Any]:
         hypothesized_mean=req.hypothesized_mean,
         alternative=req.alternative,
         confidence=req.confidence,
+        include_plots=req.include_plots,
     )
 
 
@@ -1855,6 +1873,7 @@ class Variance1Request(BaseModel):
     hypothesized_stdev: float
     alternative: Literal["two-sided", "less", "greater"] = "two-sided"
     confidence: float = 0.95
+    include_plots: bool = False
 
 
 @app.post("/api/stats/variance-1sample")
@@ -1865,6 +1884,7 @@ def api_variance_1sample(req: Variance1Request) -> dict[str, Any]:
         hypothesized_stdev=req.hypothesized_stdev,
         alternative=req.alternative,
         confidence=req.confidence,
+        include_plots=req.include_plots,
     )
 
 
@@ -2210,6 +2230,7 @@ class SignTestRequest(BaseModel):
     hypothesized_median: float = 0.0
     alternative: Literal["two-sided", "less", "greater"] = "two-sided"
     confidence: float = 0.95
+    include_plots: bool = False
 
 
 @app.post("/api/nonparam/sign-test")
@@ -2220,6 +2241,7 @@ def api_sign_test(req: SignTestRequest) -> dict[str, Any]:
         hypothesized_median=req.hypothesized_median,
         alternative=req.alternative,
         confidence=req.confidence,
+        include_plots=req.include_plots,
     )
 
 

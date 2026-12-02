@@ -33,6 +33,7 @@ import {
   NormalProbPlotSvg,
   ParetoSvg,
 } from "./SvgCharts";
+import { SecondaryPlotsPanel } from "./SecondaryPlotsPanel";
 import { ExpandedOutputView } from "./ExpandedOutputViews";
 import { ResidualPlotsPanel } from "./ResidualPlotsPanel";
 import { GraphBuilderChart, GraphBuilderSpec } from "./GraphBuilderChart";
@@ -796,6 +797,7 @@ export const OutputCard = React.memo<{
                 <tr><td>{fmt(p.t_value, 3)}</td><td>{p.df}</td><PCell p={p.p_value} /></tr>
               </tbody>
             </table>
+            <SecondaryPlotsPanel plotData={p.plot_data} uiOptions={p._uiOptions} titleLabel={String(p.variable ?? "Sample")} />
           </>
         );
       }
@@ -833,6 +835,11 @@ export const OutputCard = React.memo<{
                 </tr>
               </tbody>
             </table>
+            <SecondaryPlotsPanel
+              plotData={p.plot_data}
+              uiOptions={p._uiOptions}
+              titleLabel={(p.samples as any[])?.map((s) => s.label).join(" vs ") || "Samples"}
+            />
           </>
         );
       }
@@ -953,6 +960,12 @@ export const OutputCard = React.memo<{
                 />
               </div>
             )}
+            <SecondaryPlotsPanel
+              plotData={p.plot_data}
+              uiOptions={p._uiOptions}
+              titleLabel={`${p.response} by ${p.factor}`}
+              yLabel={String(p.response ?? "Value")}
+            />
             {p.diagnostics && (
               <ResidualPlotsPanel
                 title={`Residual Plots for ${p.response}`}
@@ -1693,6 +1706,11 @@ export const OutputCard = React.memo<{
                 <tr><td>{fmt(p.hodges_lehmann_diff)}</td><td>({fmt(p.ci_low)}, {fmt(p.ci_high)})</td><td>{fmt(p.w_statistic, 1)}</td><PCell p={p.p_value} /></tr>
               </tbody>
             </table>
+            <SecondaryPlotsPanel
+              plotData={p.plot_data}
+              uiOptions={p._uiOptions}
+              titleLabel={(p.samples as any[])?.map((s) => s.label).join(" vs ") || "Samples"}
+            />
           </>
         );
       }
@@ -1756,12 +1774,15 @@ export const OutputCard = React.memo<{
 
       case "wilcoxon": {
         return (
-          <table className="mt-table">
-            <thead><tr><th>Variable</th><th>N</th><th>N for Test</th><th>Wilcoxon Stat</th><th>P-Value</th><th>Estimated Median</th><th>{Math.round(p.confidence * 100)}% CI</th></tr></thead>
-            <tbody>
-              <tr><td>{p.variable}</td><td>{p.n}</td><td>{p.n_for_test}</td><td>{fmt(p.w_statistic, 1)}</td><PCell p={p.p_value} /><td>{fmt(p.estimated_median)}</td><td>({fmt(p.ci_low)}, {fmt(p.ci_high)})</td></tr>
-            </tbody>
-          </table>
+          <>
+            <table className="mt-table">
+              <thead><tr><th>Variable</th><th>N</th><th>N for Test</th><th>Wilcoxon Stat</th><th>P-Value</th><th>Estimated Median</th><th>{Math.round(p.confidence * 100)}% CI</th></tr></thead>
+              <tbody>
+                <tr><td>{p.variable}</td><td>{p.n}</td><td>{p.n_for_test}</td><td>{fmt(p.w_statistic, 1)}</td><PCell p={p.p_value} /><td>{fmt(p.estimated_median)}</td><td>({fmt(p.ci_low)}, {fmt(p.ci_high)})</td></tr>
+              </tbody>
+            </table>
+            <SecondaryPlotsPanel plotData={p.plot_data} uiOptions={p._uiOptions} titleLabel={String(p.variable ?? "Sample")} />
+          </>
         );
       }
 

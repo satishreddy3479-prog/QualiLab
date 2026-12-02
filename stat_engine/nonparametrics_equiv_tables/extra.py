@@ -9,6 +9,7 @@ from typing import Any, Literal, Sequence
 import numpy as np
 from scipy import stats
 
+from stat_engine.core.histogram import build_single_sample_plot_data
 from stat_engine.core.validation import (
     ValidationError,
     is_missing,
@@ -40,6 +41,7 @@ def sign_test_1sample(
     hypothesized_median: float = 0.0,
     alternative: Alternative = "two-sided",
     confidence: float = 0.95,
+    include_plots: bool = False,
 ) -> dict[str, Any]:
     """Minitab 1-Sample Sign Test against hypothesized median."""
     if not (0.5 <= confidence < 1.0):
@@ -82,7 +84,7 @@ def sign_test_1sample(
     sample_median = float(np.median(arr))
     alt_symbol = {"two-sided": "!=", "less": "<", "greater": ">"}[alternative]
 
-    return {
+    res_dict: dict[str, Any] = {
         "test": "1-Sample Sign Test",
         "variable": variable_name,
         "n": n_total,
@@ -107,6 +109,11 @@ def sign_test_1sample(
             f"{n_above} above, {n_below} below, {n_equal} equal (p = {p_val:.4f})."
         ),
     }
+    if include_plots:
+        res_dict["plot_data"] = build_single_sample_plot_data(
+            arr, variable_name, reference_value=hypothesized_median
+        )
+    return res_dict
 
 
 def moods_median_test(

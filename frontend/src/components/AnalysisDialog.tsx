@@ -428,6 +428,7 @@ export const AnalysisDialog: React.FC<DialogProps> = ({
             hypothesized_mean: Number(hypMean),
             alternative,
             confidence: confFrac,
+            include_plots: Boolean(ss.graphHistogram || ss.graphIndividual || ss.graphBoxplot),
           });
           emitResult(`1-Sample t: ${colLabel(primaryCol)}`, toolId, data);
         }
@@ -466,6 +467,7 @@ export const AnalysisDialog: React.FC<DialogProps> = ({
             alternative,
             confidence: confFrac,
             stacked: twoSampleMode === "stacked",
+            include_plots: Boolean(ss.graphIndividual || ss.graphBoxplot),
           });
           emitResult(`2-Sample t: ${colLabel(primaryCol)}, ${colLabel(secondaryCol)}`, toolId, data);
         }
@@ -481,6 +483,7 @@ export const AnalysisDialog: React.FC<DialogProps> = ({
           hypothesized_diff: Number(hypMean),
           alternative,
           confidence: confFrac,
+          include_plots: Boolean(ss.graphHistogram || ss.graphIndividual || ss.graphBoxplot),
         });
         emitResult(`Paired t: ${colLabel(primaryCol)} - ${colLabel(secondaryCol)}`, toolId, data);
       } else if (toolId === "one-way-anova") {
@@ -496,6 +499,7 @@ export const AnalysisDialog: React.FC<DialogProps> = ({
             comparisons: Array.isArray(ss.comparisons) && ss.comparisons.length > 0 ? ss.comparisons : ["tukey"],
             control_level: ss.controlLevel?.trim() ? ss.controlLevel.trim() : null,
             ci_type: ss.ciType ?? "two-sided",
+            include_plots: Boolean(ss.graphBoxplot || ss.graphIndividual),
           });
           emitResult(`One-Way ANOVA: ${multiCols.map(colLabel).join(", ")}`, toolId, data);
         } else {
@@ -512,6 +516,7 @@ export const AnalysisDialog: React.FC<DialogProps> = ({
             comparisons: Array.isArray(ss.comparisons) && ss.comparisons.length > 0 ? ss.comparisons : ["tukey"],
             control_level: ss.controlLevel?.trim() ? ss.controlLevel.trim() : null,
             ci_type: ss.ciType ?? "two-sided",
+            include_plots: Boolean(ss.graphBoxplot || ss.graphIndividual),
           });
           emitResult(`One-Way ANOVA: ${colLabel(primaryCol)} vs ${colLabel(secondaryCol)}`, toolId, data);
         }
@@ -716,6 +721,7 @@ export const AnalysisDialog: React.FC<DialogProps> = ({
           alternative,
           confidence: confFrac,
           stacked: mwMode === "stacked",
+          include_plots: Boolean(ss.graphIndividual || ss.graphBoxplot),
         });
         emitResult(`Mann-Whitney: ${colLabel(primaryCol)} vs ${colLabel(secondaryCol)}`, toolId, data);
       } else if (toolId === "kruskal-wallis") {
@@ -749,6 +755,7 @@ export const AnalysisDialog: React.FC<DialogProps> = ({
           hypothesized_median: Number(hypMean),
           alternative,
           confidence: confFrac,
+          include_plots: Boolean(ss.graphHistogram || ss.graphIndividual || ss.graphBoxplot),
         });
         emitResult(`1-Sample Wilcoxon: ${colLabel(primaryCol)}`, toolId, data);
       } else if (toolId === "chi-square") {

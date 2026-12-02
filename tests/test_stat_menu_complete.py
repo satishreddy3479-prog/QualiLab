@@ -929,6 +929,96 @@ def test_phase8_finish_and_graph_parity():
     assert r_bad_bc.status_code == 422
 
 
+def test_p1_secondary_plots():
+    """Phase 1 (P1): Optional secondary graph payloads for 9 hypothesis & ANOVA tools."""
+    import numpy as np
+
+    vals = [10.1, 10.4, 9.8, 10.6, 10.0, 10.3, 10.2, 9.9, 10.5, 16.5]
+
+    # 1. Single-sample tools: default backward compat vs include_plots=True
+    single_cases = [
+        ("/api/stats/one-sample-z", {"variable_name": "ZVal", "values": vals, "known_sigma": 0.4, "hypothesized_mean": 10.0}, "z_value"),
+        ("/api/stat/one-sample-t", {"variable_name": "TVal", "values": vals, "hypothesized_mean": 10.0}, "t_value"),
+        ("/api/stats/variance-1sample", {"variable_name": "VarVal", "values": vals, "hypothesized_stdev": 0.5}, "chi2_stat"),
+        ("/api/nonparam/sign-test", {"variable_name": "SignVal", "values": vals, "hypothesized_median": 10.0}, "p_value"),
+        ("/api/stat/wilcoxon", {"variable_name": "WilVal", "values": vals, "hypothesized_median": 10.0}, "w_statistic"),
+    ]
+    exp_q1, exp_q3 = np.quantile(vals, [0.25, 0.75], method="weibull")
+    for url, payload, stat_key in single_cases:
+        r_off = client.post(url, json=payload)
+        r_on = client.post(url, json={**payload, "include_plots": True})
+        assert r_off.status_code == 200 and r_on.status_code == 200
+        d_off, d_on = r_off.json(), r_on.json()
+        assert "plot_data" not in d_off
+        assert math.isclose(d_off[stat_key], d_on[stat_key], rel_tol=1e-12)
+        pd = d_on["plot_data"]
+        assert pd["values"] == vals
+        assert sum(pd["histogram"]["counts"]) == len(vals)
+        assert len(pd["histogram"]["bin_edges"]) == len(pd["histogram"]["counts"]) + 1
+        assert math.isclose(pd["boxplot"]["q1"], float(exp_q1), rel_tol=1e-9)
+        assert math.isclose(pd["boxplot"]["q3"], float(exp_q3), rel_tol=1e-9)
+        assert 16.5 in pd["boxplot"]["outliers"]
+
+    # 2. Paired t: plot_data must represent exact valid paired differences (excluding missing pairs)
+    before = [12.0, 15.0, "*", 14.0, 18.0, 16.0]
+    after = [10.0, 13.0, 11.0, 12.5, "*", 13.0]
+    expected_diffs = [2.0, 2.0, 1.5, 3.0]
+    r_pt_off = client.post("/api/stat/paired-t", json={"sample1": before, "sample2": after, "label1": "Pre", "label2": "Post"})
+    r_pt_on = client.post("/api/stat/paired-t", json={"sample1": before, "sample2": after, "label1": "Pre", "label2": "Post", "include_plots": True})
+    assert r_pt_off.status_code == 200 and r_pt_on.status_code == 200
+    assert "plot_data" not in r_pt_off.json()
+    pt_on = r_pt_on.json()
+    assert math.isclose(r_pt_off.json()["t_value"], pt_on["t_value"], rel_tol=1e-12)
+    assert pt_on["plot_data"]["values"] == expected_diffs
+    assert math.isclose(pt_on["plot_data"]["mean"], pt_on["descriptive"]["mean"], rel_tol=1e-12)
+    assert pt_on["plot_data"]["label"] == "Pre - Post"
+
+    # 3. Summarized 1-Sample t and 2-Sample t must NOT fabricate raw plot_data
+    r_1t_sum = client.post(
+        "/api/stat/one-sample-t",
+        json={"variable_name": "Sum1", "summarized": True, "summary_n": 15, "summary_mean": 10.2, "summary_stdev": 1.1, "include_plots": True},
+    )
+    r_2t_sum = client.post(
+        "/api/stat/two-sample-t",
+        json={"summarized": True, "summary_n1": 12, "summary_mean1": 10.0, "summary_stdev1": 1.2, "summary_n2": 14, "summary_mean2": 11.5, "summary_stdev2": 1.3, "include_plots": True},
+    )
+    assert r_1t_sum.status_code == 200 and r_2t_sum.status_code == 200
+    assert "plot_data" not in r_1t_sum.json() and "plot_data" not in r_2t_sum.json()
+
+    # 4. 2-Sample t & Mann-Whitney: raw unstacked vs stacked plot alignment
+    g_a = [10.0, 11.0, 12.0, 11.5, 10.5]
+    g_b = [14.0, 15.0, 16.0, 14.5, 15.5]
+    for url in ("/api/stat/two-sample-t", "/api/stat/mann-whitney"):
+        r_sep = client.post(url, json={"sample1": g_a, "sample2": g_b, "label1": "LineA", "label2": "LineB", "include_plots": True})
+        r_stk = client.post(
+            url,
+            json={"sample1": g_a + g_b, "sample2": ["LineA"] * len(g_a) + ["LineB"] * len(g_b), "stacked": True, "include_plots": True},
+        )
+        r_off = client.post(url, json={"sample1": g_a, "sample2": g_b})
+        assert r_sep.status_code == 200 and r_stk.status_code == 200 and r_off.status_code == 200
+        assert "plot_data" not in r_off.json()
+        for res in (r_sep.json(), r_stk.json()):
+            grps = res["plot_data"]["groups"]
+            assert [g["label"] for g in grps] == ["LineA", "LineB"]
+            assert grps[0]["values"] == g_a and grps[1]["values"] == g_b
+            assert math.isclose(grps[0]["boxplot"]["median"], 11.0, rel_tol=1e-9)
+            assert math.isclose(grps[1]["boxplot"]["median"], 15.0, rel_tol=1e-9)
+
+    # 5. One-Way ANOVA: stacked vs unstacked group plots
+    g_c = [20.0, 21.0, 19.5, 20.5, 22.0]
+    r_aov_off = client.post("/api/stat/one-way-anova", json={"sample_columns": [g_a, g_b, g_c], "sample_names": ["G1", "G2", "G3"]})
+    r_aov_on = client.post("/api/stat/one-way-anova", json={"sample_columns": [g_a, g_b, g_c], "sample_names": ["G1", "G2", "G3"], "include_plots": True})
+    assert r_aov_off.status_code == 200 and r_aov_on.status_code == 200
+    assert "plot_data" not in r_aov_off.json()
+    aov_on = r_aov_on.json()
+    assert math.isclose(r_aov_off.json()["anova_table"][0]["f_value"], aov_on["anova_table"][0]["f_value"], rel_tol=1e-12)
+    aov_grps = aov_on["plot_data"]["groups"]
+    assert [g["label"] for g in aov_grps] == ["G1", "G2", "G3"]
+    assert aov_grps[2]["values"] == g_c
+    assert math.isclose(aov_grps[2]["mean"], float(np.mean(g_c)), rel_tol=1e-12)
+
+
+
 
 
 

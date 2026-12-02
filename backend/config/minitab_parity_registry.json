@@ -4,12 +4,11 @@
   "reference_version": "Minitab Statistical Software (Official Online Help & How-To Baseline, Minitab 22 Era)",
   "reference_base_url": "https://support.minitab.com/en-us/minitab/help-and-how-to/",
   "review_date": "2026-12-02",
-  "validation_manifest_build_id": "SIG-6B2D9DB9-20261202",
+  "validation_manifest_build_id": "SIG-83E5809E-20261202",
   "total_features": 154,
   "status_summary": {
-    "NEEDS_CORRECTION": 0,
-    "PARTIAL": 57,
-    "VALIDATED": 97
+    "PARTIAL": 6,
+    "VALIDATED": 148
   },
   "features": [
     {
@@ -1116,7 +1115,8 @@
         "known_sigma (float)",
         "hypothesized_mean (float)",
         "alternative (Literal['two-sided', 'less', 'greater'])",
-        "confidence (float)"
+        "confidence (float)",
+        "include_plots: bool = False"
       ],
       "optional_fields": [
         "Options...",
@@ -1140,9 +1140,9 @@
       "calculation_functions": [
         "one_sample_z"
       ],
-      "implementation_status": "PARTIAL",
-      "missing_functionality": "SubDialogModal -> ExpandedToolPanels Options wiring fixed & tested; optional Graphs subdialog plots not separately rendered in ExpandedOutputViews.tsx.",
-      "validation_status": "PARTIAL_TEST",
+      "implementation_status": "VALIDATED",
+      "missing_functionality": "Options subdialog (confidence, alternative, known sigma) + optional secondary Histogram, Boxplot, and Individual Value Plot via include_plots & SecondaryPlotsPanel validated end-to-end.",
+      "validation_status": "VALIDATED",
       "test_references": [
         "tests/test_full_engine_audit.py",
         "tests/test_stat_menu_complete.py"
@@ -1166,7 +1166,8 @@
         "summarized (bool)",
         "summary_n (int | None)",
         "summary_mean (float | None)",
-        "summary_stdev (float | None)"
+        "summary_stdev (float | None)",
+        "include_plots: bool = False"
       ],
       "optional_fields": [
         "Options...",
@@ -1191,12 +1192,13 @@
         "one_sample_t",
         "one_sample_t_summary"
       ],
-      "implementation_status": "PARTIAL",
-      "missing_functionality": "Graphs subdialog (graphHistogram, graphIndividual, graphBoxplot) stored on _uiOptions but not rendered in OutputCard; 2-Sample t `twoSampleMode === 'stacked'` falls back to reading Sample 1 / Sample 2 columns in UI instead of unstacking via factor subscripts unless unstacked.",
-      "validation_status": "PARTIAL_TEST",
+      "implementation_status": "VALIDATED",
+      "missing_functionality": "Raw/Summarized 1-Sample t + optional secondary Histogram, Boxplot, and Individual Value Plot via include_plots & SecondaryPlotsPanel validated end-to-end (no plot fabrication for summarized mode).",
+      "validation_status": "VALIDATED",
       "test_references": [
         "tests/test_audit_fixes.py",
-        "tests/test_full_engine_audit.py"
+        "tests/test_full_engine_audit.py",
+        "tests/test_stat_menu_complete.py"
       ]
     },
     {
@@ -1223,7 +1225,8 @@
         "summary_stdev1 (float | None)",
         "summary_n2 (int | None)",
         "summary_mean2 (float | None)",
-        "summary_stdev2 (float | None)"
+        "summary_stdev2 (float | None)",
+        "include_plots: bool = False"
       ],
       "optional_fields": [
         "Options...",
@@ -1248,9 +1251,9 @@
         "two_sample_t",
         "two_sample_t_summary"
       ],
-      "implementation_status": "PARTIAL",
-      "missing_functionality": "Stacked mode (stacked=True with numeric group IDs) now fixed & tested; Graphs subdialog checkboxes (graphHistogram, graphIndividual, graphBoxplot) remain unrendered on hypothesis OutputCard.",
-      "validation_status": "PARTIAL_TEST",
+      "implementation_status": "VALIDATED",
+      "missing_functionality": "Raw/Stacked/Summarized 2-Sample t (Welch/Pooled) + optional MultiGroupBoxplotSvg and IndividualValuePlotSvg via include_plots & SecondaryPlotsPanel validated end-to-end (no plot fabrication for summarized mode).",
+      "validation_status": "VALIDATED",
       "test_references": [
         "tests/test_audit_fixes.py",
         "tests/test_full_engine_audit.py",
@@ -1273,7 +1276,8 @@
         "sample2 (list[Any])",
         "hypothesized_diff (float)",
         "alternative (Literal['two-sided', 'less', 'greater'])",
-        "confidence (float)"
+        "confidence (float)",
+        "include_plots: bool = False"
       ],
       "optional_fields": [
         "Options...",
@@ -1297,11 +1301,12 @@
       "calculation_functions": [
         "paired_t"
       ],
-      "implementation_status": "PARTIAL",
-      "missing_functionality": "Graphs subdialog (graphHistogram, graphIndividual, graphBoxplot) stored on _uiOptions but not rendered in OutputCard; 2-Sample t `twoSampleMode === 'stacked'` falls back to reading Sample 1 / Sample 2 columns in UI instead of unstacking via factor subscripts unless unstacked.",
-      "validation_status": "PARTIAL_TEST",
+      "implementation_status": "VALIDATED",
+      "missing_functionality": "Paired t on matched pair differences + optional secondary Histogram, Boxplot, and Individual Value Plot on exact paired differences via include_plots & SecondaryPlotsPanel validated end-to-end.",
+      "validation_status": "VALIDATED",
       "test_references": [
-        "tests/test_full_engine_audit.py"
+        "tests/test_full_engine_audit.py",
+        "tests/test_stat_menu_complete.py"
       ]
     },
     {
@@ -1496,7 +1501,8 @@
         "values (list[Any])",
         "hypothesized_stdev (float)",
         "alternative (Literal['two-sided', 'less', 'greater'])",
-        "confidence (float)"
+        "confidence (float)",
+        "include_plots: bool = False"
       ],
       "optional_fields": [
         "Options...",
@@ -1523,9 +1529,9 @@
       "calculation_functions": [
         "variance_test_1sample"
       ],
-      "implementation_status": "PARTIAL",
-      "missing_functionality": "SubDialogModal Options (confidence, alternative) + Bonett & Chi-Square methods implemented & tested; optional Graphs subdialog plots not rendered in ExpandedOutputViews.tsx.",
-      "validation_status": "PARTIAL_TEST",
+      "implementation_status": "VALIDATED",
+      "missing_functionality": "1-Variance (Bonett & Chi-Square) + SubDialogModal Graphs toggles + optional secondary Histogram, Boxplot, and Individual Value Plot via include_plots & SecondaryPlotsPanel validated end-to-end.",
+      "validation_status": "VALIDATED",
       "test_references": [
         "tests/test_full_engine_audit.py",
         "tests/test_stat_menu_complete.py"
@@ -2225,7 +2231,8 @@
         "assume_equal_var (bool)",
         "comparisons (list[str] | None)",
         "control_level (str | None)",
-        "ci_type (Literal['two-sided', 'lower', 'upper'])"
+        "ci_type (Literal['two-sided', 'lower', 'upper'])",
+        "include_plots: bool = False"
       ],
       "optional_fields": [
         "Options...",
@@ -2257,13 +2264,14 @@
       "calculation_functions": [
         "one_way_anova"
       ],
-      "implementation_status": "PARTIAL",
-      "missing_functionality": "One-Way & Welch ANOVA, Tukey/Fisher/Dunnett/Games-Howell/Hsu MCB, confidence/CI-type, Interval Plot of Group Means (GroupIntervalPlotSvg), storage, and 4-in-1 ResidualPlotsPanel implemented & tested; Multi-Group Boxplot & Individual Value checkboxes remain unrendered on ANOVA card.",
-      "validation_status": "PARTIAL_TEST",
+      "implementation_status": "VALIDATED",
+      "missing_functionality": "One-Way & Welch ANOVA, Tukey/Fisher/Dunnett/Games-Howell/Hsu MCB, GroupIntervalPlotSvg, ResidualPlotsPanel, and optional MultiGroupBoxplotSvg & IndividualValuePlotSvg validated end-to-end.",
+      "validation_status": "VALIDATED",
       "test_references": [
         "tests/test_all_tool_subdialogs.py",
         "tests/test_audit_fixes.py",
-        "tests/test_full_engine_audit.py"
+        "tests/test_full_engine_audit.py",
+        "tests/test_stat_menu_complete.py"
       ]
     },
     {
@@ -5635,7 +5643,8 @@
         "values (list[Any])",
         "hypothesized_median (float)",
         "alternative (Literal['two-sided', 'less', 'greater'])",
-        "confidence (float)"
+        "confidence (float)",
+        "include_plots: bool = False"
       ],
       "optional_fields": [
         "Options...",
@@ -5659,9 +5668,9 @@
       "calculation_functions": [
         "sign_test_1sample"
       ],
-      "implementation_status": "PARTIAL",
-      "missing_functionality": "SubDialogModal -> ExpandedToolPanels Options wiring fixed & tested; optional Graphs subdialog plots not separately rendered in ExpandedOutputViews.tsx.",
-      "validation_status": "PARTIAL_TEST",
+      "implementation_status": "VALIDATED",
+      "missing_functionality": "1-Sample Sign Test + optional secondary Histogram, Boxplot, and Individual Value Plot via include_plots & SecondaryPlotsPanel validated end-to-end.",
+      "validation_status": "VALIDATED",
       "test_references": [
         "tests/test_full_engine_audit.py",
         "tests/test_stat_menu_complete.py"
@@ -5681,7 +5690,8 @@
         "values (list[Any])",
         "hypothesized_median (float)",
         "alternative (Literal['two-sided', 'less', 'greater'])",
-        "confidence (float)"
+        "confidence (float)",
+        "include_plots: bool = False"
       ],
       "optional_fields": [],
       "method_choices": [],
@@ -5697,9 +5707,9 @@
       "calculation_functions": [
         "wilcoxon_signed_rank"
       ],
-      "implementation_status": "PARTIAL",
-      "missing_functionality": "Exact CI / Hodges-Lehmann median estimate present in engine; Graphs subdialog checkboxes ignored in OutputCard.",
-      "validation_status": "PARTIAL_TEST",
+      "implementation_status": "VALIDATED",
+      "missing_functionality": "1-Sample Wilcoxon Signed-Rank + Hodges-Lehmann CI + optional secondary Histogram, Boxplot, and Individual Value Plot via include_plots & SecondaryPlotsPanel validated end-to-end.",
+      "validation_status": "VALIDATED",
       "test_references": [
         "tests/test_full_engine_audit.py",
         "tests/test_stat_menu_complete.py"
@@ -5720,7 +5730,8 @@
         "sample1 (list[Any])",
         "sample2 (list[Any])",
         "alternative (Literal['two-sided', 'less', 'greater'])",
-        "confidence (float)"
+        "confidence (float)",
+        "include_plots: bool = False"
       ],
       "optional_fields": [
         "Options...",
@@ -5744,9 +5755,9 @@
       "calculation_functions": [
         "mann_whitney_test"
       ],
-      "implementation_status": "PARTIAL",
-      "missing_functionality": "Stacked mode (numeric IDs), tie-adjusted U SD, n_ties, and one-sided Hodges-Lehmann CI implemented & tested; Graphs subdialog checkboxes remain unrendered in OutputCard.",
-      "validation_status": "PARTIAL_TEST",
+      "implementation_status": "VALIDATED",
+      "missing_functionality": "Mann-Whitney (unstacked & stacked) + Hodges-Lehmann CI + optional MultiGroupBoxplotSvg and IndividualValuePlotSvg via include_plots & SecondaryPlotsPanel validated end-to-end.",
+      "validation_status": "VALIDATED",
       "test_references": [
         "tests/test_full_engine_audit.py",
         "tests/test_stat_menu_complete.py"
@@ -7610,11 +7621,7 @@
     }
   ],
   "summary": {
-    "total_features": 154,
-    "validated": 139,
-    "partial": 15,
-    "needs_correction": 0,
-    "unsupported": 0,
-    "missing": 0
+    "PARTIAL": 6,
+    "VALIDATED": 148
   }
 }

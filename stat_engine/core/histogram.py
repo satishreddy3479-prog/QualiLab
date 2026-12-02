@@ -3,9 +3,10 @@
 from __future__ import annotations
 
 import math
-from typing import Literal
+from typing import Any, Literal, Sequence
 
 import numpy as np
+from scipy import stats
 
 
 def compute_pretty_histogram(
@@ -68,3 +69,92 @@ def compute_pretty_histogram(
         bin_edges = bin_edges[:-1]
 
     return counts, bin_edges, float(bin_edges[1] - bin_edges[0])
+
+
+def build_boxplot_stats(arr: np.ndarray) -> dict[str, Any]:
+    """Compute Minitab Type-6 quartile and 1.5*IQR Tukey boxplot payload."""
+    clean = np.asarray(arr, dtype=np.float64)
+    q1 = float(np.quantile(clean, 0.25, method="weibull"))
+    median = float(np.median(clean))
+    q3 = float(np.quantile(clean, 0.75, method="weibull"))
+    iqr = q3 - q1
+    lower_fence = q1 - 1.5 * iqr
+    upper_fence = q3 + 1.5 * iqr
+    inliers = clean[(clean >= lower_fence) & (clean <= upper_fence)]
+    outliers = clean[(clean < lower_fence) | (clean > upper_fence)]
+    whisker_low = float(np.min(inliers)) if inliers.size > 0 else float(np.min(clean))
+    whisker_high = float(np.max(inliers)) if inliers.size > 0 else float(np.max(clean))
+    return {
+        "q1": q1,
+        "median": median,
+        "q3": q3,
+        "whisker_low": whisker_low,
+        "whisker_high": whisker_high,
+        "outliers": outliers.tolist(),
+        "mean": float(np.mean(clean)),
+    }
+
+
+def build_histogram_stats(
+    arr: np.ndarray,
+    *,
+    mean: float | None = None,
+    stdev: float | None = None,
+) -> dict[str, Any]:
+    """Compute Minitab-style histogram bins and scaled normal density overlay."""
+    clean = np.asarray(arr, dtype=np.float64)
+    counts, bin_edges, bin_width = compute_pretty_histogram(clean)
+    bin_centers = 0.5 * (bin_edges[:-1] + bin_edges[1:])
+    n = int(clean.size)
+    m = float(np.mean(clean)) if mean is None else float(mean)
+    sd = (float(np.std(clean, ddof=1)) if n >= 2 else 0.0) if stdev is None else float(stdev)
+    if sd > 0.0:
+        curve_min = min(float(bin_edges[0]), m - 4.0 * sd)
+        curve_max = max(float(bin_edges[-1]), m + 4.0 * sd)
+        x_grid = np.linspace(curve_min, curve_max, 160)
+        y_counts = stats.norm.pdf(x_grid, loc=m, scale=sd) * n * bin_width
+        x_curve, y_curve = x_grid.tolist(), y_counts.tolist()
+    else:
+        x_curve, y_curve = [], []
+    return {
+        "counts": counts.tolist(),
+        "bin_edges": bin_edges.tolist(),
+        "bin_centers": bin_centers.tolist(),
+        "normal_curve_x": x_curve,
+        "normal_curve_y": y_curve,
+    }
+
+
+def build_single_sample_plot_data(
+    arr: np.ndarray,
+    label: str,
+    reference_value: float | None = None,
+) -> dict[str, Any]:
+    """Build lightweight plot payload (values, histogram, boxplot) for 1-sample analyses."""
+    clean = np.asarray(arr, dtype=np.float64)
+    return {
+        "label": str(label),
+        "values": clean.tolist(),
+        "mean": float(np.mean(clean)),
+        "median": float(np.median(clean)),
+        "reference_value": float(reference_value) if reference_value is not None else None,
+        "histogram": build_histogram_stats(clean),
+        "boxplot": build_boxplot_stats(clean),
+    }
+
+
+def build_grouped_plot_data(groups: Sequence[tuple[str, np.ndarray]]) -> dict[str, Any]:
+    """Build lightweight grouped plot payload for multi-sample / ANOVA comparisons."""
+    out_groups: list[dict[str, Any]] = []
+    for lbl, g_arr in groups:
+        clean = np.asarray(g_arr, dtype=np.float64)
+        out_groups.append(
+            {
+                "label": str(lbl),
+                "values": clean.tolist(),
+                "mean": float(np.mean(clean)),
+                "median": float(np.median(clean)),
+                "boxplot": build_boxplot_stats(clean),
+            }
+        )
+    return {"groups": out_groups}

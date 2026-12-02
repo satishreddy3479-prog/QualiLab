@@ -1,25 +1,23 @@
 # QualiLab Statistical Validation & Parity Test Evidence
 
 - **Execution Date:** `2026-12-02`
-- **Validation Manifest Build ID:** `SIG-36C03C0C-20261202`
-- **Engine SHA-256:** `36c03c0c2dc47033dc3627547236417b5dc4aee9695c86d4b13fe54f50d5e423`
+- **Validation Manifest Build ID:** `SIG-83E5809E-20261202`
+- **Engine SHA-256:** `83e5809e708d178ac4d86103557233c685223cbf1008a60cb0fe00ae98d66c60`
 
-## Observed Live Verification Results (After Phase 8 Implementation)
+## Observed Live Verification Results (After Controlled Phase 1 — P1 Secondary Graphs)
 
 | Suite / Command | Observed Result | Scope & Exact Counts |
 |---|---|---|
-| `.venv/Scripts/python.exe generate_validation_manifest.py` | **PASSED** (`291/291`) | `31/31` NIST StRD datasets + `73/73` reference cases + `187/187` pytest checks (`187 passed, 11 warnings in 28.65s`) |
-| `.venv/Scripts/python.exe -m pytest tests/test_stat_menu_complete.py -q` | **PASSED** (`12 passed, 1 warning in 7.41s`) | Full menu & dialog parity suite across Phases 3–8 including `test_phase8_finish_and_graph_parity` |
-| `cd frontend && npm run build` (`tsc && vite build`) | **PASSED** (`exit code 0`, `built in 6.63s`) | Full TypeScript typecheck + production bundle synced to `web_dist/` |
+| `.venv/Scripts/python.exe generate_validation_manifest.py` | **PASSED** (`292/292`) | `31/31` NIST StRD datasets + `73/73` hand-calculated reference cases + `188/188` pytest checks (`188 passed, 11 warnings in 31.13s`) |
+| `cd frontend && npm run build` (`tsc && vite build`) | **PASSED** (`exit code 0`, `built in 6.51s`) | Full TypeScript typecheck + production bundle synced cleanly to `web_dist/` |
 
-## Phase 8 Summary & Final Minitab Parity Standing
+## Controlled Phase 1 (P1 Secondary Graphs) Summary & Parity Standing
 
-1. **Completed in Phase 8 (`GRAPH-10`, `STAT-01`, `STAT-02`, `STAT-12`, `STAT-16`, `STAT-25`, `STAT-30`, `STAT-39`–`STAT-41`, `STAT-93`):**
-   - **Probability Plot Suite (`GRAPH-10` — `backend/graph_suite.py`, `backend/api.py`, `frontend/src/utils/api.ts`, `chartStatsHelper.ts`, `graphMenu.ts`, `GraphBuilderDialog.tsx`):** Expanded `compute_multi_probability_plot` from 4 distributions to 10 Minitab distributions (`normal`, `weibull`, `weibull_3p` with estimated threshold `< min(x)`, `lognormal`, `exponential`, `gamma`, `logistic`, `loglogistic`, `smallest_extreme_value`, `largest_extreme_value`) with Benard median ranks and Beta order-statistic confidence bands.
-   - **Graphical Summary BY-Variable Support (`STAT-02` — `stat_engine/descriptive/stats.py`, `backend/api.py`, `AnalysisDialog.tsx`, `OutputCard.tsx`):** Added `group_values`/`group_name` support on `compute_graphical_summary` via `_single_graphical_summary`, preserving single-column payloads while rendering multi-group 4-in-1 Graphical Summary panels cleanly when a BY column is supplied.
-   - **Box-Cox Power Transformation on SPC Variable Charts (`STAT-39`–`STAT-41` — `stat_engine/spc/charts.py`, `backend/api.py`, `toolSubdialogs.ts`, `SubDialogModal.tsx`, `AnalysisDialog.tsx`, `OutputCard.tsx`):** Added `_maybe_boxcox_spc_values` reusing `_apply_boxcox_capability` (`optimal`, `lambda_0`, `lambda_0.5`, `custom`) on `compute_imr_chart` and `compute_subgroup_chart` (`Xbar-R`, `Xbar-S`), enabled the `"transform"` subdialog tab (hiding Johnson for SPC charts), and displayed the applied Box-Cox λ badge in `OutputCard.tsx`.
-   - **Descriptive, ANOVA & Nonparametric/Quality Interval & Frequency Plots (`SvgCharts.tsx`, `OutputCard.tsx`, `ExpandedOutputViews.tsx`, `toolSubdialogs.ts`, `SubDialogModal.tsx`):** Added `<IndividualValuePlotSvg>` (wired for `descriptive` `graphIndividual`) and `<GroupIntervalPlotSvg>` (wired for `one-way-anova` Interval Plot of Means, `equal-variances` Bonferroni StDev CIs, `moods-median` Median CIs vs Overall Median, and `variance-2sample` StDev Ratio CIs vs 1.0), plus `<ChiSquareGofBarSvg>` Observed vs Expected chart for `poisson-gof`.
-   - **Final Parity Registry Standing:** **`139 VALIDATED`**, **`15 PARTIAL`**, **`0 NEEDS_CORRECTION`** across all **154** tracked features (`90.3%` fully validated).
+1. **Completed in P1 (`STAT-03`, `STAT-04`, `STAT-05`, `STAT-06`, `STAT-11`, `STAT-25`, `STAT-89`, `STAT-90`, `STAT-91`):**
+   - **Shared Deterministic Plot Data Builders (`stat_engine/core/histogram.py`, `stat_engine/descriptive/stats.py`):** Added `build_boxplot_stats`, `build_histogram_stats`, `build_single_sample_plot_data`, and `build_grouped_plot_data` using Minitab Type-6 `(n+1)p` quartiles (`method="weibull"`), 1.5*IQR fences/whiskers/outliers, pretty midpoint-aligned histogram bins, and scaled normal density curves.
+   - **Opt-In API & Calculation Support (`backend/api.py`, `stat_engine/hypothesis/tests.py`, `stat_engine/basic_extra/tests.py`, `stat_engine/nonparametrics_equiv_tables/extra.py`, `stat_engine/hypothesis/nonparametric.py`):** Added `include_plots: bool = False` (backward-compatible default) across all 9 tools. Verified `paired_t` plots reflect exact valid paired differences (`diffs = a1 - a2`), `two_sample_t(stacked=True)` and `mann_whitney_test(stacked=True)` preserve exact group labels/observations, and summarized `one_sample_t_summary` / `two_sample_t_summary` never fabricate raw sample plots.
+   - **UI Subdialog Wiring & Reusable Plot Rendering (`frontend/src/components/SecondaryPlotsPanel.tsx`, `SvgCharts.tsx`, `SubDialogModal.tsx`, `AnalysisDialog.tsx`, `ExpandedToolPanels.tsx`, `OutputCard.tsx`, `ExpandedOutputViews.tsx`):** Added `MultiGroupBoxplotSvg` on a shared vertical scale alongside `IndividualValuePlotSvg`, `HistogramChartSvg`, and `BoxplotSvg`; wired `variance-1sample` toggles (`graphHistogram`, `graphIndividual`, `graphBoxplot`) in `SubDialogModal.tsx`; sent `include_plots` only when requested and rendered plots conditionally via `<SecondaryPlotsPanel>`.
+   - **Updated Parity Registry Standing:** **`148 VALIDATED`**, **`6 PARTIAL`**, **`0 NEEDS_CORRECTION`** across all **154** tracked features (`96.1%` fully validated).
 
-2. **Explicitly Documented Remaining 15 `PARTIAL` Optional Scope Items (Zero Misleading Claims):**
-   - `CALC-01` (Calculator lag/date/text function picker subset), `CALC-12` (client RNG base vs global server RNG stream), `DATA-06` (interval range recode rules UI), `STAT-03`/`STAT-04`/`STAT-05`/`STAT-06`/`STAT-11`/`STAT-89`/`STAT-90`/`STAT-91` (optional secondary Histogram/Boxplot/Individual plots on single-sample/two-sample hypothesis cards), `STAT-18` (interactive UI Predict dialog vs `/api/regression/predict`), `STAT-25` (optional ANOVA card Boxplot/Individual toggles alongside Interval Plot + 4-in-1 Residuals), `STAT-27` (GLM random factors & internal Tukey), and `STAT-29` (MANOVA custom linear contrasts).
+2. **Remaining 6 `PARTIAL` Items (Scheduled for Subsequent Approved Phases):**
+   - `CALC-01` (Calculator lag/date/text expression catalog picker), `CALC-12` (client RNG base vs global server RNG stream), `DATA-06` (interval range recode rules UI), `STAT-18` (interactive UI Regression Predict dialog vs `/api/regression/predict`), `STAT-27` (GLM random factors & internal Tukey), and `STAT-29` (MANOVA custom linear contrast matrices), plus 4 Probability Plot (`GRAPH-10`) shifted-threshold variants (`3P Lognormal`, `3P Gamma`, `2P Exponential`, `3P Loglogistic`).

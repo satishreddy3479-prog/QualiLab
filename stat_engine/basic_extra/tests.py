@@ -8,6 +8,7 @@ from typing import Any, Literal, Sequence
 import numpy as np
 from scipy import stats
 
+from stat_engine.core.histogram import build_single_sample_plot_data
 from stat_engine.core.validation import (
     ValidationError,
     is_missing,
@@ -25,6 +26,7 @@ def one_sample_z(
     hypothesized_mean: float = 0.0,
     alternative: Alternative = "two-sided",
     confidence: float = 0.95,
+    include_plots: bool = False,
 ) -> dict[str, Any]:
     """Minitab 1-Sample Z test with known population standard deviation."""
     if known_sigma <= 0.0:
@@ -50,7 +52,7 @@ def one_sample_z(
         z_crit = float(stats.norm.ppf(confidence))
         ci_low, ci_high = None, mean + z_crit * se_mean
 
-    return {
+    res: dict[str, Any] = {
         "test": "1-Sample Z",
         "variable": variable_name,
         "n": n,
@@ -66,6 +68,11 @@ def one_sample_z(
         "z_value": float(z_val),
         "p_value": p_val,
     }
+    if include_plots:
+        res["plot_data"] = build_single_sample_plot_data(
+            arr, variable_name, reference_value=hypothesized_mean
+        )
+    return res
 
 
 def poisson_rate_1sample(
@@ -228,6 +235,7 @@ def variance_test_1sample(
     hypothesized_stdev: float,
     alternative: Alternative = "two-sided",
     confidence: float = 0.95,
+    include_plots: bool = False,
 ) -> dict[str, Any]:
     """Minitab 1-Variance Chi-Square (Normal) and Bonett (Any Continuous) tests & CIs."""
     if hypothesized_stdev <= 0.0:
@@ -278,7 +286,7 @@ def variance_test_1sample(
         bonett_ci_high = s * math.exp(0.5 * z_crit_b * se_b_ci)
         p_bonett = float(2.0 * stats.norm.sf(abs(z_bonett)))
 
-    return {
+    res: dict[str, Any] = {
         "test": "1-Variance (Bonett & Chi-Square)",
         "variable": variable_name,
         "n": n,
@@ -298,6 +306,9 @@ def variance_test_1sample(
         "bonett_ci_low": float(bonett_ci_low) if bonett_ci_low is not None else None,
         "bonett_ci_high": float(bonett_ci_high) if bonett_ci_high is not None else None,
     }
+    if include_plots:
+        res["plot_data"] = build_single_sample_plot_data(arr, variable_name)
+    return res
 
 
 def _bonett_se_log_var(arr: np.ndarray, z_adj: float) -> float:

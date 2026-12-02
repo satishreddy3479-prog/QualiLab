@@ -141,6 +141,7 @@ export async function runExpandedTool(
         hypothesized_mean: hMean,
         alternative: alt,
         confidence: conf,
+        include_plots: Boolean(opts.graphHistogram || opts.graphIndividual || opts.graphBoxplot),
       });
       onResult(`1-Sample Z: ${colLabel(primaryCol)}`, toolId, data);
       return;
@@ -213,6 +214,7 @@ export async function runExpandedTool(
         hypothesized_stdev: hypSd,
         alternative: alt,
         confidence: conf,
+        include_plots: Boolean(opts.graphHistogram || opts.graphIndividual || opts.graphBoxplot),
       });
       onResult(`1 Variance: ${colLabel(primaryCol)}`, toolId, data);
       return;
@@ -506,6 +508,7 @@ export async function runExpandedTool(
         hypothesized_median: hMed,
         alternative: alt,
         confidence: conf,
+        include_plots: Boolean(opts.graphHistogram || opts.graphIndividual || opts.graphBoxplot),
       });
       onResult(`1-Sample Sign Test: ${colLabel(primaryCol)}`, toolId, data);
       return;

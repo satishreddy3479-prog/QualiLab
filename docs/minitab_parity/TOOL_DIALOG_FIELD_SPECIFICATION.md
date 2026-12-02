@@ -1,7 +1,7 @@
 # Tool Dialog & Subdialog Field Specification
 
 - **Audit Date:** `2026-12-02`
-- **Registry Baseline:** `154` mapped features (`139 VALIDATED`, `15 PARTIAL`, `0 NEEDS_CORRECTION`)
+- **Registry Baseline:** `154` mapped features (`148 VALIDATED`, `6 PARTIAL`, `0 NEEDS_CORRECTION`)
 
 ## Architectural Trace Across Dialog Host Components
 
@@ -12,7 +12,7 @@
 3. **Core & Expanded Stat Dialog Host (`frontend/src/components/AnalysisDialog.tsx` + `SubDialogModal.tsx` + `ExpandedToolPanels.tsx` + `toolSubdialogs.ts`)**:
    - `TOOL_SUBDIALOG_MAP` defines subdialog buttons, defaults, and `storageOptions` across `12` `SubDialogKey` tabs (`statistics`, `options`, `estimate`, `transform`, `comparisons`, `terms`, `stepwise`, `graphs`, `tests`, `stages`, `storage`, `chart_options`).
    - `AnalysisDialog.tsx` computes `effectiveSubState` (`merged = { ...subState, ...extra }`), forwards it to `ExpandedToolPanels` (`subState: effectiveSubState`), syncs string fields bidirectionally via `applySubState` / `syncKeys`, and runs `extractStorageColumns` (`frontend/src/utils/worksheetStorage.ts`) to store fitted values, residuals, control limits, S/N ratios, means, coordinates, and scores into the active worksheet.
-   - Remaining unimplemented UI sub-options (15 `PARTIAL` items): Calculator lag/date/text function browser (`CALC-01`), global server RNG stream (`CALC-12`), interval recode rules (`DATA-06`), secondary Histogram/Boxplot/Individual plot toggles on 1-sample/2-sample hypothesis & nonparametric cards (`STAT-03`..`STAT-06`, `STAT-11`, `STAT-25`, `STAT-89`..`STAT-91`), interactive Regression Predict modal (`STAT-18`), GLM random factors/internal Tukey (`STAT-27`), and MANOVA custom contrasts (`STAT-29`).
+   - Remaining unimplemented UI sub-options (6 `PARTIAL` items): Calculator lag/date/text function browser (`CALC-01`), global server RNG stream (`CALC-12`), interval recode rules (`DATA-06`), interactive Regression Predict modal (`STAT-18`), GLM random factors/internal Tukey (`STAT-27`), and MANOVA custom contrasts (`STAT-29`). (`STAT-03`..`STAT-06`, `STAT-11`, `STAT-25`, `STAT-89`..`STAT-91` secondary Histogram/Boxplot/Individual plots completed in P1.)
 
 ## Subdialog & Feature Matrix (Live Code Verification)
 
@@ -43,15 +43,15 @@
 | `DATA-06` | Data > Recode > To Numeric / Text... | `App.tsx` | Inline WorksheetToolDialog | New columns or new worksheet tab | `PARTIAL` |
 | `STAT-01` | Stat > Basic Statistics > Display Descriptive Statistics... | `App.tsx` | Inline controls | None | `VALIDATED` |
 | `STAT-02` | Stat > Basic Statistics > Graphical Summary... | `App.tsx` | Options... | None | `VALIDATED` |
-| `STAT-03` | Stat > Basic Statistics > 1-Sample Z... | `App.tsx` | Options..., Graphs... | None | `PARTIAL` |
-| `STAT-04` | Stat > Basic Statistics > 1-Sample t... | `App.tsx` | Options..., Graphs... | None | `PARTIAL` |
-| `STAT-05` | Stat > Basic Statistics > 2-Sample t... | `App.tsx` | Options..., Graphs... | None | `PARTIAL` |
-| `STAT-06` | Stat > Basic Statistics > Paired t... | `App.tsx` | Options..., Graphs... | None | `PARTIAL` |
+| `STAT-03` | Stat > Basic Statistics > 1-Sample Z... | `App.tsx` | Options..., Graphs... | None | `VALIDATED` |
+| `STAT-04` | Stat > Basic Statistics > 1-Sample t... | `App.tsx` | Options..., Graphs... | None | `VALIDATED` |
+| `STAT-05` | Stat > Basic Statistics > 2-Sample t... | `App.tsx` | Options..., Graphs... | None | `VALIDATED` |
+| `STAT-06` | Stat > Basic Statistics > Paired t... | `App.tsx` | Options..., Graphs... | None | `VALIDATED` |
 | `STAT-07` | Stat > Basic Statistics > 1-Proportion... | `App.tsx` | Options... | None | `VALIDATED` |
 | `STAT-08` | Stat > Basic Statistics > 2-Proportions... | `App.tsx` | Options... | None | `VALIDATED` |
 | `STAT-09` | Stat > Basic Statistics > 1-Sample Poisson Rate... | `App.tsx` | Options... | None | `VALIDATED` |
 | `STAT-10` | Stat > Basic Statistics > 2-Sample Poisson Rate... | `App.tsx` | Options... | None | `VALIDATED` |
-| `STAT-11` | Stat > Basic Statistics > 1 Variance... | `App.tsx` | Options..., Graphs... | None | `PARTIAL` |
+| `STAT-11` | Stat > Basic Statistics > 1 Variance... | `App.tsx` | Options..., Graphs... | None | `VALIDATED` |
 | `STAT-12` | Stat > Basic Statistics > 2 Variances... | `App.tsx` | Options..., Graphs... | None | `VALIDATED` |
 | `STAT-13` | Stat > Basic Statistics > Correlation... | `App.tsx` | Options... | None | `VALIDATED` |
 | `STAT-14` | Stat > Basic Statistics > Normality Test (Probability Plot)... | `App.tsx` | Options..., Graphs... | None | `VALIDATED` |
@@ -65,7 +65,7 @@
 | `STAT-22` | Stat > Regression > Ordinal Logistic Regression... | `App.tsx` | Options..., Storage..., Estimated probabilities | cum_prob | `VALIDATED` |
 | `STAT-23` | Stat > Regression > Nominal Logistic Regression... | `App.tsx` | Options..., Storage..., Predicted category | pred_class | `VALIDATED` |
 | `STAT-24` | Stat > Regression > Poisson Regression... | `App.tsx` | Options..., Graphs..., Storage..., Fits (Predicted rate), Deviance residuals | fits, residuals | `VALIDATED` |
-| `STAT-25` | Stat > ANOVA > One-Way ANOVA (Tukey)... | `App.tsx` | Options..., Comparisons..., Graphs..., Storage... | fits, residuals, std_residuals | `PARTIAL` |
+| `STAT-25` | Stat > ANOVA > One-Way ANOVA (Tukey)... | `App.tsx` | Options..., Comparisons..., Graphs..., Storage... | fits, residuals, std_residuals | `VALIDATED` |
 | `STAT-26` | Stat > ANOVA > Two-Way ANOVA (Balanced)... | `App.tsx` | Options..., Graphs..., Storage... | fits, residuals, std_residuals | `VALIDATED` |
 | `STAT-27` | Stat > ANOVA > General Linear Model (GLM Type III)... | `App.tsx` | Terms..., Options..., Graphs..., Storage... | fits, residuals, std_residuals | `PARTIAL` |
 | `STAT-28` | Stat > ANOVA > Fully Nested ANOVA... | `App.tsx` | Options..., Graphs..., Storage... | fits, residuals, std_residuals | `VALIDATED` |
@@ -129,9 +129,9 @@
 | `STAT-86` | Stat > Tables > Tally Individual Variables... | `App.tsx` | Inline controls | None | `VALIDATED` |
 | `STAT-87` | Stat > Tables > Chi-Square Test for Association... | `App.tsx` | Options..., Storage..., Pearson Chi-Square & P-Value | chi2_stats | `VALIDATED` |
 | `STAT-88` | Stat > Tables > Chi-Square Goodness-of-Fit (One Variable)... | `App.tsx` | Options..., Graphs..., Storage..., Expected counts, Contribution to Chi-Sq | expected, contrib | `VALIDATED` |
-| `STAT-89` | Stat > Nonparametrics > 1-Sample Sign... | `App.tsx` | Options..., Graphs... | None | `PARTIAL` |
-| `STAT-90` | Stat > Nonparametrics > 1-Sample Wilcoxon... | `App.tsx` | Inline controls | None | `PARTIAL` |
-| `STAT-91` | Stat > Nonparametrics > Mann-Whitney... | `App.tsx` | Options..., Graphs... | None | `PARTIAL` |
+| `STAT-89` | Stat > Nonparametrics > 1-Sample Sign... | `App.tsx` | Options..., Graphs... | None | `VALIDATED` |
+| `STAT-90` | Stat > Nonparametrics > 1-Sample Wilcoxon... | `App.tsx` | Inline controls | None | `VALIDATED` |
+| `STAT-91` | Stat > Nonparametrics > Mann-Whitney... | `App.tsx` | Options..., Graphs... | None | `VALIDATED` |
 | `STAT-92` | Stat > Nonparametrics > Kruskal-Wallis... | `App.tsx` | Options... | None | `VALIDATED` |
 | `STAT-93` | Stat > Nonparametrics > Mood's Median Test... | `App.tsx` | Options..., Graphs... | None | `VALIDATED` |
 | `STAT-94` | Stat > Nonparametrics > Friedman... | `App.tsx` | Inline controls | None | `VALIDATED` |

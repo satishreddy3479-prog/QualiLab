@@ -8,6 +8,7 @@ from typing import Any, Literal, Sequence
 import numpy as np
 from scipy import stats
 
+from stat_engine.core.histogram import build_grouped_plot_data, build_single_sample_plot_data
 from stat_engine.core.validation import (
     ValidationError,
     is_missing,
@@ -27,6 +28,7 @@ def mann_whitney_test(
     alternative: Alternative = "two-sided",
     confidence: float = 0.95,
     stacked: bool = False,
+    include_plots: bool = False,
 ) -> dict[str, Any]:
     """Minitab Mann-Whitney U test with Hodges-Lehmann shift & CI."""
     if not (0.5 <= confidence < 1.0):
@@ -83,7 +85,7 @@ def mann_whitney_test(
         ci_low = None
         ci_high = float(diffs[min(total_pairs - 1, total_pairs - k)])
 
-    return {
+    res_mw: dict[str, Any] = {
         "test": "Mann-Whitney",
         "alternative": alternative,
         "confidence": confidence,
@@ -99,6 +101,9 @@ def mann_whitney_test(
         "u_statistic": float(u_res.statistic),
         "p_value": p_mw,
     }
+    if include_plots:
+        res_mw["plot_data"] = build_grouped_plot_data([(label1, a1), (label2, a2)])
+    return res_mw
 
 
 def kruskal_wallis_test(
@@ -203,6 +208,7 @@ def wilcoxon_signed_rank(
     hypothesized_median: float = 0.0,
     alternative: Alternative = "two-sided",
     confidence: float = 0.95,
+    include_plots: bool = False,
 ) -> dict[str, Any]:
     """1-Sample Wilcoxon Signed-Rank test with Hodges-Lehmann Walsh median & CI."""
     if not (0.5 <= confidence < 1.0):
@@ -240,7 +246,7 @@ def wilcoxon_signed_rank(
         ci_low = None
         ci_high = float(walsh[min(m_walsh - 1, m_walsh - k)])
 
-    return {
+    out_w: dict[str, Any] = {
         "test": "1-Sample Wilcoxon",
         "variable": variable_name,
         "alternative": alternative,
@@ -255,6 +261,11 @@ def wilcoxon_signed_rank(
         "w_statistic": float(res.statistic),
         "p_value": float(res.pvalue),
     }
+    if include_plots:
+        out_w["plot_data"] = build_single_sample_plot_data(
+            arr, variable_name, reference_value=hypothesized_median
+        )
+    return out_w
 
 
 def chi_square_association(

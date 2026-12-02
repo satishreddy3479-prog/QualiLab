@@ -8,6 +8,7 @@ from typing import Any, Literal, Sequence
 import numpy as np
 from scipy import stats
 
+from stat_engine.core.histogram import build_grouped_plot_data, build_single_sample_plot_data
 from stat_engine.core.validation import (
     ValidationError,
     parse_grouped_series,
@@ -32,6 +33,7 @@ def one_sample_t(
     hypothesized_mean: float = 0.0,
     alternative: Alternative = "two-sided",
     confidence: float = 0.95,
+    include_plots: bool = False,
 ) -> dict[str, Any]:
     """Minitab 1-Sample t test and confidence interval."""
     _validate_alt_conf(alternative, confidence)
@@ -61,7 +63,7 @@ def one_sample_t(
         ci_low = None
         ci_high = mean + t_crit * se_mean
 
-    return {
+    res_t: dict[str, Any] = {
         "test": "1-Sample t",
         "variable": variable_name,
         "hypothesized_mean": hypothesized_mean,
@@ -80,6 +82,11 @@ def one_sample_t(
         "df": df,
         "p_value": p_val,
     }
+    if include_plots:
+        res_t["plot_data"] = build_single_sample_plot_data(
+            arr, variable_name, reference_value=hypothesized_mean
+        )
+    return res_t
 
 
 def one_sample_t_summary(
@@ -146,6 +153,7 @@ def two_sample_t(
     alternative: Alternative = "two-sided",
     confidence: float = 0.95,
     stacked: bool = False,
+    include_plots: bool = False,
 ) -> dict[str, Any]:
     """Minitab 2-Sample t test (Welch default, or Pooled equal-variance)."""
     _validate_alt_conf(alternative, confidence)
@@ -202,7 +210,7 @@ def two_sample_t(
         t_crit = float(stats.t.ppf(confidence, df))
         ci_low, ci_high = None, diff + t_crit * se_diff
 
-    return {
+    res_2t: dict[str, Any] = {
         "test": "2-Sample t",
         "equal_variance_assumed": assume_equal_var,
         "pooled_stdev": s_pooled,
@@ -221,6 +229,9 @@ def two_sample_t(
         "df": float(df),
         "p_value": p_val,
     }
+    if include_plots:
+        res_2t["plot_data"] = build_grouped_plot_data([(label1, a1), (label2, a2)])
+    return res_2t
 
 
 def two_sample_t_summary(
@@ -300,6 +311,7 @@ def paired_t(
     hypothesized_diff: float = 0.0,
     alternative: Alternative = "two-sided",
     confidence: float = 0.95,
+    include_plots: bool = False,
 ) -> dict[str, Any]:
     """Minitab Paired t test."""
     _validate_alt_conf(alternative, confidence)
@@ -315,6 +327,7 @@ def paired_t(
         hypothesized_mean=hypothesized_diff,
         alternative=alternative,
         confidence=confidence,
+        include_plots=include_plots,
     )
     res["test"] = "Paired t"
     res["n_missing_pairs"] = missing_pairs
@@ -335,6 +348,7 @@ def one_way_anova(
     comparisons: Sequence[str] | None = None,
     control_level: str | None = None,
     ci_type: Literal["two-sided", "lower", "upper"] = "two-sided",
+    include_plots: bool = False,
 ) -> dict[str, Any]:
     """Minitab One-Way ANOVA (Equal-Var or Welch) with Tukey/Fisher/Dunnett/Games-Howell/Hsu & diagnostics."""
     if not (0.5 <= confidence < 1.0):
@@ -569,7 +583,7 @@ def one_way_anova(
         diag_res.append(res_v)
         diag_sres.append(sres_v)
 
-    return {
+    out_anova: dict[str, Any] = {
         "test": "One-Way ANOVA" if assume_equal_var else "One-Way ANOVA (Welch)",
         "response": response_name,
         "factor": factor_name,
@@ -597,3 +611,6 @@ def one_way_anova(
             "std_residuals": diag_sres,
         },
     }
+    if include_plots:
+        out_anova["plot_data"] = build_grouped_plot_data(list(zip(labels, arrays)))
+    return out_anova

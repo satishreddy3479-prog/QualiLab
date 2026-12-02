@@ -1203,6 +1203,160 @@ export const BoxplotSvg: React.FC<{
   );
 };
 
+export interface GroupBoxplotDatum {
+  label: string;
+  q1: number;
+  median: number;
+  q3: number;
+  whisker_low: number;
+  whisker_high: number;
+  outliers?: number[];
+  mean?: number;
+}
+
+export const MultiGroupBoxplotSvg: React.FC<{
+  title?: string;
+  yLabel?: string;
+  groups: GroupBoxplotDatum[];
+  height?: number;
+}> = ({ title = "Boxplot", yLabel = "Value", groups, height = 300 }) => {
+  const valid = useMemo(
+    () => (groups ?? []).filter((g) => Number.isFinite(g.median) && Number.isFinite(g.q1) && Number.isFinite(g.q3)),
+    [groups]
+  );
+  if (valid.length === 0) return null;
+
+  const buildOption = useCallback(
+    (pal: ChartThemePalette, containerWidth: number): EChartsOption => {
+      const labels = valid.map((g) => g.label);
+      const axisCfg = computeSmartCategoryAxis(labels, containerWidth);
+      const allY: number[] = [];
+      const boxData: number[][] = [];
+      const meanPts: [number, number][] = [];
+      const outlierPts: [number, number][] = [];
+
+      valid.forEach((g, gi) => {
+        const outs = (g.outliers ?? []).filter((v) => Number.isFinite(v));
+        allY.push(g.whisker_low, g.whisker_high, ...outs);
+        if (g.mean !== undefined && Number.isFinite(g.mean)) {
+          allY.push(g.mean);
+          meanPts.push([gi, g.mean]);
+        }
+        outs.forEach((o) => outlierPts.push([gi, o]));
+        boxData.push([gi, g.whisker_low, g.q1, g.median, g.q3, g.whisker_high]);
+      });
+
+      const series: any[] = [
+        {
+          name: "Boxplot",
+          type: "custom",
+          encode: { x: 0, y: [1, 2, 3, 4, 5] },
+          renderItem: (_params: any, api: any) => {
+            const gi = api.value(0);
+            const pWL = api.coord([gi, api.value(1)]);
+            const pQ1 = api.coord([gi, api.value(2)]);
+            const pMed = api.coord([gi, api.value(3)]);
+            const pQ3 = api.coord([gi, api.value(4)]);
+            const pWH = api.coord([gi, api.value(5)]);
+            const catW = api.size([1, 0])[0];
+            const bw = Math.min(44, Math.max(14, catW * 0.44));
+            const cx = pMed[0];
+            const yTop = Math.min(pQ3[1], pQ1[1]);
+            const boxH = Math.max(2, Math.abs(pQ1[1] - pQ3[1]));
+            return {
+              type: "group",
+              children: [
+                { type: "line", shape: { x1: cx, y1: pWH[1], x2: cx, y2: pQ3[1] }, style: { stroke: pal.curve, lineWidth: 1.5 } },
+                { type: "line", shape: { x1: cx, y1: pQ1[1], x2: cx, y2: pWL[1] }, style: { stroke: pal.curve, lineWidth: 1.5 } },
+                { type: "line", shape: { x1: cx - 7, y1: pWH[1], x2: cx + 7, y2: pWH[1] }, style: { stroke: pal.curve, lineWidth: 1.5 } },
+                { type: "line", shape: { x1: cx - 7, y1: pWL[1], x2: cx + 7, y2: pWL[1] }, style: { stroke: pal.curve, lineWidth: 1.5 } },
+                {
+                  type: "rect",
+                  shape: { x: cx - bw / 2, y: yTop, width: bw, height: boxH, r: 3 },
+                  style: { fill: pal.bar, stroke: pal.barBorder, lineWidth: 1.5 },
+                },
+                { type: "line", shape: { x1: cx - bw / 2, y1: pMed[1], x2: cx + bw / 2, y2: pMed[1] }, style: { stroke: pal.curve, lineWidth: 2.2 } },
+              ],
+            };
+          },
+          data: boxData,
+          tooltip: {
+            formatter: (par: any) => {
+              const idx = Math.round(Number(par?.data?.[0] ?? 0));
+              const g = valid[idx];
+              if (!g) return "";
+              return formatTooltipCard(`${title} — ${g.label}`, [
+                { label: "Whisker High", value: formatTooltipVal(g.whisker_high, 4) },
+                { label: "Q3 (75%)", value: formatTooltipVal(g.q3, 4) },
+                { label: "Median", value: formatTooltipVal(g.median, 4), bold: true },
+                { label: "Q1 (25%)", value: formatTooltipVal(g.q1, 4) },
+                { label: "Whisker Low", value: formatTooltipVal(g.whisker_low, 4) },
+                { label: "IQR", value: formatTooltipVal(g.q3 - g.q1, 4) },
+                ...(g.mean !== undefined ? [{ label: "Mean", value: formatTooltipVal(g.mean, 4) }] : []),
+              ]);
+            },
+          },
+        },
+      ];
+
+      if (meanPts.length > 0) {
+        series.push({
+          name: "Group Mean",
+          type: "line",
+          data: meanPts,
+          symbol: "diamond",
+          symbolSize: 9,
+          lineStyle: { color: pal.amber, width: 1.5, type: "dashed" },
+          itemStyle: { color: pal.amber },
+        });
+      }
+      if (outlierPts.length > 0) {
+        series.push({
+          name: "Outliers",
+          type: "scatter",
+          symbolSize: 7,
+          data: outlierPts,
+          itemStyle: { color: pal.danger },
+        });
+      }
+
+      return {
+        title: { text: title, left: 10, top: 6, textStyle: { fontSize: 12.5, fontWeight: 600, color: pal.text } },
+        grid: { left: 16, right: 16, top: 40, bottom: axisCfg.bottomMargin, containLabel: true },
+        legend: { top: 6, right: 12, textStyle: { color: pal.muted, fontSize: 10 } },
+        tooltip: { trigger: "item" },
+        xAxis: {
+          type: "category",
+          data: labels,
+          axisLabel: { color: pal.muted, fontSize: 10.5, rotate: axisCfg.rotate, interval: axisCfg.interval },
+          splitLine: { show: false },
+        },
+        yAxis: {
+          type: "value",
+          name: yLabel,
+          nameTextStyle: { color: pal.muted, fontSize: 10 },
+          scale: true,
+          ...computeTightBounds(allY, 0.12),
+          splitLine: { lineStyle: { color: pal.grid } },
+          axisLabel: { color: pal.muted, fontSize: 10.5 },
+        },
+        series,
+      };
+    },
+    [valid, title, yLabel]
+  );
+
+  const summary = useMemo<SummaryStatsSpec>(
+    () => ({
+      heading: "Grouped Boxplot",
+      rows: valid.map((g) => ({ label: g.label, value: `Med ${fmtNum(g.median, 3)}` })),
+    }),
+    [valid]
+  );
+
+  return <EChartBox buildOption={buildOption} height={height} filename="grouped-boxplot" summaryStats={summary} />;
+};
+
 /* ============================================================================
  * 6. PARETO CHART (DUAL-AXIS BARS + CUMULATIVE %)
  * ==========================================================================*/

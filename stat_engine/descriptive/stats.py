@@ -14,7 +14,7 @@ from typing import Any, Literal, Sequence
 import numpy as np
 from scipy import stats
 
-from stat_engine.core.histogram import compute_pretty_histogram
+from stat_engine.core.histogram import build_boxplot_stats, build_histogram_stats, compute_pretty_histogram
 from stat_engine.core.validation import (
     ValidationError,
     is_missing,
@@ -218,41 +218,8 @@ def compute_descriptive_by_group(
 
 def _build_hist_boxplot(arr: np.ndarray, desc: DescriptiveStatsResult) -> tuple[dict[str, Any], dict[str, Any]]:
     """Build Minitab-style histogram + normal curve + Tukey 1.5*IQR boxplot payloads."""
-    counts, bin_edges, bin_width = compute_pretty_histogram(arr)
-    bin_centers = 0.5 * (bin_edges[:-1] + bin_edges[1:])
-    n = int(arr.size)
-    if desc.stdev > 0.0:
-        curve_min = min(float(bin_edges[0]), desc.mean - 4.0 * desc.stdev)
-        curve_max = max(float(bin_edges[-1]), desc.mean + 4.0 * desc.stdev)
-        x_grid = np.linspace(curve_min, curve_max, 160)
-        y_counts = stats.norm.pdf(x_grid, loc=desc.mean, scale=desc.stdev) * n * bin_width
-        x_curve, y_curve = x_grid.tolist(), y_counts.tolist()
-    else:
-        x_curve, y_curve = [], []
-
-    lower_fence = desc.q1 - 1.5 * desc.iqr
-    upper_fence = desc.q3 + 1.5 * desc.iqr
-    inliers = arr[(arr >= lower_fence) & (arr <= upper_fence)]
-    outliers = arr[(arr < lower_fence) | (arr > upper_fence)]
-    whisker_low = float(np.min(inliers)) if inliers.size > 0 else desc.minimum
-    whisker_high = float(np.max(inliers)) if inliers.size > 0 else desc.maximum
-
-    hist_payload = {
-        "counts": counts.tolist(),
-        "bin_edges": bin_edges.tolist(),
-        "bin_centers": bin_centers.tolist(),
-        "normal_curve_x": x_curve,
-        "normal_curve_y": y_curve,
-    }
-    box_payload = {
-        "q1": desc.q1,
-        "median": desc.median,
-        "q3": desc.q3,
-        "whisker_low": whisker_low,
-        "whisker_high": whisker_high,
-        "outliers": outliers.tolist(),
-        "mean": desc.mean,
-    }
+    hist_payload = build_histogram_stats(arr, mean=desc.mean, stdev=desc.stdev)
+    box_payload = build_boxplot_stats(arr)
     return hist_payload, box_payload
 
 
