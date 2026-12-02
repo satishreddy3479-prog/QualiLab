@@ -184,15 +184,18 @@ export const AnalysisDialog: React.FC<DialogProps> = ({
     }
     // Sync expanded panel string keys seamlessly
     const syncKeys = [
-      "confidence", "alternative", "alpha", "corrMethod", "degree", "ordLink",
-      "refLevel", "errVarRatio", "standardize", "plsComponents", "glmInter",
+      "confidence", "alternative", "alpha", "corrMethod", "missingMode", "rateMethod", "grubbsAlt",
+      "degree", "binLink", "eventLevel", "ordLink",
+      "refLevel", "errVarRatio", "standardize", "plsComponents", "glmInter", "twoWayInter",
       "rareKind", "laneyKind", "subgroupSize", "popPercent", "tolSide",
-      "aqlPct", "rqlPct", "kPercent", "taguchiGoal", "cutoff", "trendModel",
+      "lotSize", "sampleSize", "acceptC",
+      "aqlPct", "rqlPct", "kPercent", "referenceValue", "tolerance", "taguchiGoal", "cutoff", "trendModel",
       "horizon", "maWindow", "maCentered", "tsWeight", "tsTrendWeight",
       "wintersType", "decompModel", "maxLag", "adfReg", "arimaConst",
       "t2Alpha", "nFactors", "faMethod", "faRot", "daMethod", "vcDist",
       "vcLink", "nClusters", "coxTies", "lifeDist", "altRel", "mixModel",
-      "mixGoal", "mixTarget", "studyVarMult",
+      "mixGoal", "mixTarget", "studyVarMult", "tsSeasWeight", "gofRaw", "expectedProps",
+      "equivEqualVar", "lowerBound", "upperBound", "estParam", "pwrTest",
     ];
     setExtra((prev) => {
       const updated = { ...prev };
@@ -266,6 +269,7 @@ export const AnalysisDialog: React.FC<DialogProps> = ({
     colLabel,
     getSlice,
     extra,
+    subState: effectiveSubState,
     setExtraVal,
   };
 
@@ -305,6 +309,8 @@ export const AnalysisDialog: React.FC<DialogProps> = ({
 
       const twoSampleMode = extra.twoSampleMode ?? "separate-cols";
       const anovaMode = extra.anovaMode ?? "stacked";
+      const kwMode = extra.kwMode ?? "stacked";
+      const mwMode = extra.mwMode ?? "separate-cols";
       const chiMode = extra.chiMode ?? "raw";
       const oneSampleMode = extra.oneSampleMode ?? "column";
       const propMode = extra.propMode ?? "summarized";
@@ -317,6 +323,7 @@ export const AnalysisDialog: React.FC<DialogProps> = ({
         (toolId === "two-sample-t" && twoSampleMode === "summarized") ||
         (toolId === "descriptive" && multiCols.length > 0) ||
         (toolId === "one-way-anova" && anovaMode === "separate") ||
+        (toolId === "kruskal-wallis" && kwMode === "separate") ||
         (toolId === "equal-variances" && extra.evMode === "separate") ||
         (toolId === "chi-square" && chiMode === "table") ||
         ((toolId === "xbar-r-chart" ||
@@ -347,6 +354,7 @@ export const AnalysisDialog: React.FC<DialogProps> = ({
           labels: descColIds.map(colLabel),
           group_name: secondaryCol ? colLabel(secondaryCol) : null,
           groups,
+          include_plots: Boolean(ss.graphHistogram || ss.graphHistNormal || ss.graphIndividual || ss.graphBoxplot),
         });
         emitResult(`Descriptive Statistics: ${descColIds.map(colLabel).join(", ")}`, toolId, data);
       } else if (
@@ -354,10 +362,14 @@ export const AnalysisDialog: React.FC<DialogProps> = ({
         toolId === "histogram" ||
         toolId === "boxplot"
       ) {
+        const vals = getSlice(primaryCol);
+        const gsGroups = toolId === "graphical-summary" && secondaryCol ? getSlice(secondaryCol, vals.length) : null;
         const data = await postStat<Record<string, unknown>>("/api/stat/graphical-summary", {
           variable_name: colLabel(primaryCol),
-          values: getSlice(primaryCol),
+          values: vals,
           confidence: confFrac,
+          group_values: gsGroups,
+          group_name: toolId === "graphical-summary" && secondaryCol ? colLabel(secondaryCol) : null,
         });
         emitResult(`Process Capability Report for ${colLabel(primaryCol)}`, toolId, data);
       } else if (toolId === "probability-plot") {
@@ -453,6 +465,7 @@ export const AnalysisDialog: React.FC<DialogProps> = ({
             assume_equal_var: assumeEqualVar,
             alternative,
             confidence: confFrac,
+            stacked: twoSampleMode === "stacked",
           });
           emitResult(`2-Sample t: ${colLabel(primaryCol)}, ${colLabel(secondaryCol)}`, toolId, data);
         }
@@ -503,15 +516,20 @@ export const AnalysisDialog: React.FC<DialogProps> = ({
           emitResult(`One-Way ANOVA: ${colLabel(primaryCol)} vs ${colLabel(secondaryCol)}`, toolId, data);
         }
       } else if (toolId === "regression") {
-        if (multiCols.length === 0) throw new Error("Select at least one Continuous Predictor.");
+        if (multiCols.length + multiCols2.length === 0) {
+          throw new Error("Select at least one Continuous or Categorical Predictor.");
+        }
         const resp = getSlice(primaryCol);
         const preds = multiCols.map((id) => getSlice(id, resp.length));
+        const catPreds = multiCols2.map((id) => getSlice(id, resp.length));
         const wCol = ss.weightsCol ? getSlice(ss.weightsCol, resp.length) : null;
         const data = await postStat<Record<string, unknown>>("/api/stat/regression", {
           response_name: colLabel(primaryCol),
           predictor_names: multiCols.map(colLabel),
           response: resp,
           predictors: preds,
+          categorical_names: multiCols2.map(colLabel),
+          categorical_predictors: catPreds,
           include_interactions: Boolean(ss.includeInteractions),
           include_squares: Boolean(ss.includeSquares),
           enforce_hierarchy: ss.enforceHierarchy !== false,
@@ -541,6 +559,9 @@ export const AnalysisDialog: React.FC<DialogProps> = ({
           omit_points: parseOmitPoints(ss.omitPoints),
           nelson_k: ss.nelsonK ?? null,
           stage_col: stCol,
+          transform: ss.transform === "boxcox" ? "boxcox" : "none",
+          boxcox_mode: ss.boxcoxMode ?? "optimal",
+          boxcox_lambda: optNum(ss.boxcoxLambda),
         });
         emitResult(`I-MR Chart of ${colLabel(primaryCol)}`, toolId, data);
       } else if (toolId === "xbar-r-chart" || toolId === "xbar-s-chart") {
@@ -570,6 +591,9 @@ export const AnalysisDialog: React.FC<DialogProps> = ({
           omit_points: parseOmitPoints(ss.omitPoints),
           nelson_k: ss.nelsonK ?? null,
           stage_col: stCol,
+          transform: ss.transform === "boxcox" ? "boxcox" : "none",
+          boxcox_mode: ss.boxcoxMode ?? "optimal",
+          boxcox_lambda: optNum(ss.boxcoxLambda),
         });
         emitResult(`${toolId === "xbar-r-chart" ? "Xbar-R" : "Xbar-S"} Chart of ${chartLabel}`, toolId, data);
       } else if (toolId === "capability-normal" || toolId === "capability-sixpack") {
@@ -683,7 +707,7 @@ export const AnalysisDialog: React.FC<DialogProps> = ({
         });
         emitResult(`2-Proportions: ${ev1}/${tr1} vs ${ev2}/${tr2}`, toolId, data);
       } else if (toolId === "mann-whitney") {
-        if (!secondaryCol) throw new Error("Select Second Sample column.");
+        if (!secondaryCol) throw new Error(mwMode === "stacked" ? "Select Group / Subscripts column." : "Select Second Sample column.");
         const data = await postStat<Record<string, unknown>>("/api/stat/mann-whitney", {
           label1: colLabel(primaryCol),
           label2: colLabel(secondaryCol),
@@ -691,18 +715,33 @@ export const AnalysisDialog: React.FC<DialogProps> = ({
           sample2: getSlice(secondaryCol),
           alternative,
           confidence: confFrac,
+          stacked: mwMode === "stacked",
         });
         emitResult(`Mann-Whitney: ${colLabel(primaryCol)} vs ${colLabel(secondaryCol)}`, toolId, data);
       } else if (toolId === "kruskal-wallis") {
-        if (!secondaryCol) throw new Error("Select Factor column.");
-        const resp = getSlice(primaryCol);
-        const data = await postStat<Record<string, unknown>>("/api/stat/kruskal-wallis", {
-          response_name: colLabel(primaryCol),
-          factor_name: colLabel(secondaryCol),
-          response: resp,
-          factor: getSlice(secondaryCol, resp.length),
-        });
-        emitResult(`Kruskal-Wallis: ${colLabel(primaryCol)} by ${colLabel(secondaryCol)}`, toolId, data);
+        const kwAlpha = Number(ss.alpha ?? "0.05") || 0.05;
+        if (kwMode === "separate") {
+          if (multiCols.length < 2) throw new Error("Select 2 or more separate sample columns.");
+          const data = await postStat<Record<string, unknown>>("/api/stat/kruskal-wallis", {
+            response_name: "Response",
+            factor_name: "Factor",
+            sample_columns: multiCols.map((id) => getSlice(id)),
+            sample_names: multiCols.map(colLabel),
+            alpha: kwAlpha,
+          });
+          emitResult(`Kruskal-Wallis: ${multiCols.map(colLabel).join(", ")}`, toolId, data);
+        } else {
+          if (!secondaryCol) throw new Error("Select Factor column.");
+          const resp = getSlice(primaryCol);
+          const data = await postStat<Record<string, unknown>>("/api/stat/kruskal-wallis", {
+            response_name: colLabel(primaryCol),
+            factor_name: colLabel(secondaryCol),
+            response: resp,
+            factor: getSlice(secondaryCol, resp.length),
+            alpha: kwAlpha,
+          });
+          emitResult(`Kruskal-Wallis: ${colLabel(primaryCol)} by ${colLabel(secondaryCol)}`, toolId, data);
+        }
       } else if (toolId === "wilcoxon") {
         const data = await postStat<Record<string, unknown>>("/api/stat/wilcoxon", {
           variable_name: colLabel(primaryCol),
@@ -935,6 +974,38 @@ export const AnalysisDialog: React.FC<DialogProps> = ({
                 </select>
               </div>
             )}
+            {toolId === "mann-whitney" && (
+              <div className="field-row">
+                <label>Data Input Format:</label>
+                <select
+                  className="mt-select"
+                  value={extra.mwMode ?? "separate-cols"}
+                  onChange={(e) => {
+                    setExtraVal("mwMode", e.target.value);
+                    setFocusedField("primary");
+                  }}
+                >
+                  <option value="separate-cols">First Sample &amp; Second Sample in separate columns</option>
+                  <option value="stacked">Both samples in one column (with Group / Subscripts col)</option>
+                </select>
+              </div>
+            )}
+            {toolId === "kruskal-wallis" && (
+              <div className="field-row">
+                <label>Data Input Format:</label>
+                <select
+                  className="mt-select"
+                  value={extra.kwMode ?? "stacked"}
+                  onChange={(e) => {
+                    setExtraVal("kwMode", e.target.value);
+                    setFocusedField(e.target.value === "separate" ? "multi" : "primary");
+                  }}
+                >
+                  <option value="stacked">Response data are in one column (Response + Factor)</option>
+                  <option value="separate">Response data are in separate columns (one per group)</option>
+                </select>
+              </div>
+            )}
             {toolId === "chi-square" && (
               <div className="field-row">
                 <label>Data Input Format:</label>
@@ -1004,12 +1075,13 @@ export const AnalysisDialog: React.FC<DialogProps> = ({
                   )}
                 </div>
               </div>
-            ) : (toolId === "one-way-anova" && extra.anovaMode === "separate") ||
+            ) : ((toolId === "one-way-anova" && extra.anovaMode === "separate") ||
+              (toolId === "kruskal-wallis" && extra.kwMode === "separate") ||
               (toolId === "chi-square" && extra.chiMode === "table") ||
-              ((toolId === "xbar-r-chart" || toolId === "xbar-s-chart" || toolId === "capability-normal" || toolId === "capability-sixpack") && extra.subgroupMode === "across-rows") ? (
+              ((toolId === "xbar-r-chart" || toolId === "xbar-s-chart" || toolId === "capability-normal" || toolId === "capability-sixpack") && extra.subgroupMode === "across-rows")) ? (
               <div className="field-row">
                 <label>
-                  {toolId === "one-way-anova"
+                  {toolId === "one-way-anova" || toolId === "kruskal-wallis"
                     ? "Responses (in separate columns, 2+):"
                     : toolId === "chi-square"
                       ? "Columns containing the table (2+):"
@@ -1040,8 +1112,12 @@ export const AnalysisDialog: React.FC<DialogProps> = ({
                     ? extra.twoSampleMode === "stacked"
                       ? "Samples (stacked column):"
                       : "Sample 1:"
-                    : toolId === "paired-t" || toolId === "mann-whitney"
-                      ? "Sample 1:"
+                      : toolId === "mann-whitney"
+                        ? extra.mwMode === "stacked"
+                          ? "Samples (stacked column):"
+                          : "Sample 1:"
+                        : toolId === "paired-t"
+                          ? "Sample 1:"
                       : toolId === "one-proportion"
                         ? "Data column:"
                         : toolId === "two-proportion"
@@ -1092,13 +1168,14 @@ export const AnalysisDialog: React.FC<DialogProps> = ({
             )}
 
             {((toolId === "descriptive" ||
+              toolId === "graphical-summary" ||
               toolId === "pareto-chart" ||
               (toolId === "two-sample-t" && extra.twoSampleMode !== "summarized") ||
               (toolId === "two-proportion" && extra.propMode === "raw") ||
               toolId === "paired-t" ||
               toolId === "mann-whitney" ||
-              toolId === "kruskal-wallis" ||
-              (toolId === "chi-square" && extra.chiMode !== "table") ||
+              (toolId === "kruskal-wallis" && extra.kwMode !== "separate") ||
+               (toolId === "chi-square" && extra.chiMode !== "table") ||
               (toolId === "one-way-anova" && extra.anovaMode !== "separate") ||
               ((toolId === "xbar-r-chart" ||
                 toolId === "xbar-s-chart" ||
@@ -1111,14 +1188,16 @@ export const AnalysisDialog: React.FC<DialogProps> = ({
               toolId === "gage-rr")) && (
               <div className="field-row">
                 <label>
-                  {toolId === "descriptive"
+                  {toolId === "descriptive" || toolId === "graphical-summary"
                     ? "By variables (optional):"
                     : toolId === "pareto-chart"
                       ? "Frequencies in (optional):"
                       : toolId === "two-sample-t" && extra.twoSampleMode === "stacked"
                         ? "Sample IDs column:"
-                        : toolId === "two-sample-t" || toolId === "paired-t" || toolId === "mann-whitney" || toolId === "two-proportion"
-                          ? "Sample 2:"
+                        : toolId === "mann-whitney" && extra.mwMode === "stacked"
+                          ? "Group / Subscripts column:"
+                          : toolId === "two-sample-t" || toolId === "paired-t" || toolId === "mann-whitney" || toolId === "two-proportion"
+                            ? "Sample 2:"
                           : toolId === "one-way-anova" || toolId === "kruskal-wallis"
                             ? "Factor:"
                             : toolId === "chi-square"
@@ -1237,12 +1316,33 @@ export const AnalysisDialog: React.FC<DialogProps> = ({
                     className="mt-input"
                     readOnly
                     value={multiCols.map(colLabel).join(", ")}
-                    placeholder="Click here, then select 2+ columns"
+                    placeholder={toolId === "doe-analyze" ? "Click here, then select 2+ columns" : "Click here, then select predictor columns"}
                     onFocus={() => setFocusedField("multi")}
                     onClick={() => setFocusedField("multi")}
                   />
                   {multiCols.length > 0 && (
                     <button className="btn-secondary" onClick={() => setMultiCols([])}>
+                      Clear
+                    </button>
+                  )}
+                </div>
+              </div>
+            )}
+
+            {toolId === "regression" && (
+              <div className="field-row">
+                <label>Categorical predictors (optional factors):</label>
+                <div className="field-assign-wrap">
+                  <input
+                    className="mt-input"
+                    readOnly
+                    value={multiCols2.map(colLabel).join(", ")}
+                    placeholder="Optional factor columns (e.g. Shift, Machine)"
+                    onFocus={() => setFocusedField("multi2")}
+                    onClick={() => setFocusedField("multi2")}
+                  />
+                  {multiCols2.length > 0 && (
+                    <button className="btn-secondary" onClick={() => setMultiCols2([])}>
                       Clear
                     </button>
                   )}

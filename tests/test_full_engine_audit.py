@@ -290,6 +290,12 @@ def test_every_post_endpoint_covered_and_finite():
             "predictors": [[3.0, 4.5, 5.2, 6.0, 4.8, 7.0, 8.5, 6.2, 1.5, 3.5, 4.2, 5.0]],
         },
         "/api/regression/orthogonal": {"x_values": [1, 2, 3, 4, 5], "y_values": [2.1, 3.9, 6.2, 8.0, 10.1]},
+        "/api/regression/predict": {
+            "response": [2.1, 3.9, 6.2, 8.0, 10.1],
+            "predictor_names": ["X"],
+            "predictors": [[1, 2, 3, 4, 5]],
+            "new_continuous": [[2.5, 4.5]],
+        },
         "/api/regression/pls": {
             "response": [3, 5, 7, 9, 11, 13],
             "predictor_names": ["X1", "X2"],

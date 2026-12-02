@@ -361,9 +361,12 @@ def evaluate_probability_distribution(
     params: Mapping[str, Any] | None = None,
     values: Sequence[Any] | None = None,
     input_constant: float | None = None,
+    precision: int | None = None,
 ) -> dict[str, Any]:
     """Compute exact PDF/PMF, CDF P(X <= x), or Inverse CDF quantile values."""
     dist, is_discrete, desc, _thresh, _min_s, _max_s = build_probability_distribution(distribution, params or {})
+    store_digits = max(1, min(12, int(precision))) if precision is not None else 10
+    display_digits = max(1, min(12, int(precision))) if precision is not None else 7
 
     raw_inputs: list[Any]
     if values is not None and len(values) > 0:
@@ -392,10 +395,30 @@ def evaluate_probability_distribution(
         if not np.isfinite(x):
             raise ValidationError(f"Input row {idx + 1} must be finite.")
 
+        extra_row: dict[str, Any] = {}
         if func_mode == "invcdf":
             if x < 0.0 or x > 1.0:
                 raise ValidationError(f"Cumulative probability at row {idx + 1} ({x}) must be in [0, 1].")
             y = float(dist.ppf(x))
+            if is_discrete and np.isfinite(y):
+                p_up = float(dist.cdf(y))
+                extra_row["actual_cdf"] = p_up
+                extra_row["upper_x"] = y
+                extra_row["upper_cdf"] = p_up
+                if abs(p_up - x) > 1e-12:
+                    y_lo: float | None = None
+                    if isinstance(dist, _CustomDiscreteDist):
+                        k_pos = int(np.searchsorted(dist.xk, y, side="left"))
+                        if k_pos > 0:
+                            y_lo = float(dist.xk[k_pos - 1])
+                    else:
+                        cand_lo = y - 1.0
+                        if _min_s is None or cand_lo >= float(_min_s):
+                            y_lo = cand_lo
+                    if y_lo is not None:
+                        p_lo = float(dist.cdf(y_lo))
+                        extra_row["lower_x"] = y_lo
+                        extra_row["lower_cdf"] = p_lo
         elif func_mode == "cdf":
             y = float(dist.cdf(x))
         elif func_mode == "pdf":
@@ -411,8 +434,8 @@ def evaluate_probability_distribution(
             raise ValidationError(f"Unsupported probability function mode '{func_mode}'.")
 
         val_out = float(y) if np.isfinite(y) else None
-        rows.append({"x": float(x), "result": val_out})
-        stored_values.append("*" if val_out is None else str(round(val_out, 10)))
+        rows.append({"x": float(x), "result": val_out, **extra_row})
+        stored_values.append("*" if val_out is None else str(round(val_out, store_digits)))
 
     mode_label = (
         ("Probability P(X = x)" if is_discrete else "Probability Density f(x)")
@@ -429,6 +452,7 @@ def evaluate_probability_distribution(
         "func_mode": func_mode,
         "mode_label": mode_label,
         "is_discrete": is_discrete,
+        "precision": display_digits,
         "rows": rows,
         "values": stored_values,
     }

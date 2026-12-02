@@ -65,8 +65,11 @@ def gage_linearity_bias(
     references: Sequence[Any],
     measurements: Sequence[Any],
     tolerance: float | None = None,
+    confidence: float = 0.95,
 ) -> dict[str, Any]:
-    """AIAG MSA 4th Ed. Gage Linearity and Bias Study."""
+    """AIAG MSA 4th Ed. Gage Linearity and Bias Study with Confidence Intervals and Regression Curve."""
+    if not (0.5 <= confidence < 1.0):
+        raise ValidationError("Confidence must be in [0.5, 1.0).")
     if len(references) != len(measurements):
         raise ValidationError("Reference and Measurement columns must have equal length.")
     if tolerance is not None and tolerance <= 0:
@@ -101,16 +104,32 @@ def gage_linearity_bias(
     se_slope = float(reg.stderr) if math.isfinite(float(reg.stderr)) else 0.0
     r_val = float(reg.rvalue) if math.isfinite(float(reg.rvalue)) else 0.0
 
-    # Overall bias & t-test
-    avg_bias = float(np.mean(biases))
     n = int(biases.size)
+    t_crit_reg = float(stats.t.ppf(1.0 - (1.0 - confidence) / 2.0, n - 2))
+    slope_ci = [slope - t_crit_reg * se_slope, slope + t_crit_reg * se_slope]
+
+    # Overall bias & t-test + CI
+    avg_bias = float(np.mean(biases))
     sd_bias = float(np.std(biases, ddof=1))
     if sd_bias > 0.0:
-        t_avg_bias = avg_bias / (sd_bias / math.sqrt(n))
+        se_avg_bias = sd_bias / math.sqrt(n)
+        t_avg_bias = avg_bias / se_avg_bias
         p_avg_bias = float(2.0 * stats.t.sf(abs(t_avg_bias), n - 1))
+        t_crit_b = float(stats.t.ppf(1.0 - (1.0 - confidence) / 2.0, n - 1))
+        avg_bias_ci = [avg_bias - t_crit_b * se_avg_bias, avg_bias + t_crit_b * se_avg_bias]
     else:
         t_avg_bias = 0.0
         p_avg_bias = 1.0 if abs(avg_bias) <= 1e-12 else 0.0
+        avg_bias_ci = [avg_bias, avg_bias]
+
+    # Fitted regression curve & CI band for Linearity Plot (Bias vs Reference)
+    x_bar = float(np.mean(x))
+    sxx = float(np.sum((x - x_bar) ** 2))
+    res_bias = biases - (intercept + slope * x)
+    s_reg = math.sqrt(float(np.sum(res_bias**2)) / max(1, n - 2))
+    x_grid = np.linspace(float(np.min(x)), float(np.max(x)), 50)
+    fit_grid = intercept + slope * x_grid
+    half_ci = t_crit_reg * s_reg * np.sqrt((1.0 / n) + ((x_grid - x_bar) ** 2) / max(sxx, 1e-15))
 
     # Group summary per reference level
     by_ref = []
@@ -128,20 +147,39 @@ def gage_linearity_bias(
 
     return {
         "study": "Gage Linearity and Bias Study",
+        "confidence": confidence,
         "n": n,
         "n_missing": n_missing,
         "slope": slope,
         "se_slope": se_slope,
+        "slope_ci": slope_ci,
         "intercept": intercept,
         "p_linearity": p_slope,
         "r_sq": float(r_val**2) * 100.0,
         "linearity": linearity,
         "pct_linearity": pct_linearity,
         "avg_bias": avg_bias,
+        "avg_bias_ci": avg_bias_ci,
         "p_avg_bias": p_avg_bias,
         "pct_bias": pct_bias,
         "by_reference": by_ref,
+        "points": {"x": x.tolist(), "y": biases.tolist()},
+        "curve": {
+            "x": x_grid.tolist(),
+            "fit": fit_grid.tolist(),
+            "ci_low": (fit_grid - half_ci).tolist(),
+            "ci_high": (fit_grid + half_ci).tolist(),
+        },
     }
+
+
+def _clopper_pearson_pct_ci(matched: int, total: int, confidence: float) -> tuple[float, float]:
+    if total <= 0:
+        return 0.0, 100.0
+    alpha = 1.0 - confidence
+    lo = 0.0 if matched <= 0 else float(stats.beta.ppf(alpha / 2.0, matched, total - matched + 1)) * 100.0
+    hi = 100.0 if matched >= total else float(stats.beta.ppf(1.0 - alpha / 2.0, matched + 1, total - matched)) * 100.0
+    return lo, hi
 
 
 def _fleiss_kappa(ratings_matrix: np.ndarray) -> float:
@@ -164,8 +202,11 @@ def attribute_agreement_analysis(
     samples: Sequence[Any],
     appraisers: Sequence[Any],
     standards: Sequence[Any] | None = None,
+    confidence: float = 0.95,
 ) -> dict[str, Any]:
-    """Attribute Agreement Analysis: Within, Between, vs Standard %, and Fleiss' Kappa."""
+    """Attribute Agreement Analysis: Within, Between, vs Standard %, CIs, and Fleiss' Kappa."""
+    if not (0.5 <= confidence < 1.0):
+        raise ValidationError("Confidence must be in [0.5, 1.0).")
     if not (len(assessments) == len(samples) == len(appraisers)):
         raise ValidationError("Assessment, Sample, and Appraiser columns must have equal length.")
     if standards is not None and len(standards) != len(assessments):
@@ -219,15 +260,21 @@ def attribute_agreement_analysis(
                 vs_std_matched += 1
             for v in vals:
                 mat[s_i, cat_idx[v]] += 1.0
+        w_lo, w_hi = _clopper_pearson_pct_ci(within_matched, inspected, confidence)
+        s_lo, s_hi = _clopper_pearson_pct_ci(vs_std_matched, inspected, confidence) if std_map else (None, None)
         within_rows.append(
             {
                 "appraiser": app,
                 "inspected": inspected,
                 "within_matched": within_matched,
                 "within_pct": 100.0 * within_matched / inspected,
+                "within_ci_low": w_lo,
+                "within_ci_high": w_hi,
                 "within_kappa": _fleiss_kappa(mat),
                 "vs_std_matched": vs_std_matched if std_map else None,
                 "vs_std_pct": (100.0 * vs_std_matched / inspected) if std_map else None,
+                "vs_std_ci_low": s_lo,
+                "vs_std_ci_high": s_hi,
             }
         )
 
@@ -247,8 +294,12 @@ def attribute_agreement_analysis(
             if s in std_map and all_vals[0] == std_map[s]:
                 between_vs_std += 1
 
+    b_lo, b_hi = _clopper_pearson_pct_ci(between_matched, len(sample_order), confidence)
+    as_lo, as_hi = _clopper_pearson_pct_ci(between_vs_std, len(sample_order), confidence) if std_map else (None, None)
+
     return {
         "study": "Attribute Agreement Analysis",
+        "confidence": confidence,
         "n_samples": len(sample_order),
         "n_appraisers": len(app_order),
         "categories": cats,
@@ -257,6 +308,8 @@ def attribute_agreement_analysis(
             "inspected": len(sample_order),
             "matched": between_matched,
             "pct": 100.0 * between_matched / len(sample_order),
+            "ci_low": b_lo,
+            "ci_high": b_hi,
             "fleiss_kappa": _fleiss_kappa(all_mat),
         },
         "all_vs_standard": (
@@ -264,6 +317,8 @@ def attribute_agreement_analysis(
                 "inspected": len(sample_order),
                 "matched": between_vs_std,
                 "pct": 100.0 * between_vs_std / len(sample_order),
+                "ci_low": as_lo,
+                "ci_high": as_hi,
             }
             if std_map
             else None
@@ -367,6 +422,11 @@ def gage_rr_nested_anova(
             _row("Part-To-Part", var_part),
             _row("Total Variation", var_tot),
         ],
+        "gage_rr": {
+            "pct_study_var": 100.0 * (study_var_multiplier * math.sqrt(var_grr)) / sv_tot,
+            "pct_contribution": 100.0 * var_grr / var_tot,
+            "pct_tolerance": (100.0 * (study_var_multiplier * math.sqrt(var_grr)) / tolerance) if tolerance else None,
+        },
         "ndc": ndc,
         "tolerance": tolerance,
         "study_var_multiplier": study_var_multiplier,

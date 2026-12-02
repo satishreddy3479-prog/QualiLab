@@ -113,7 +113,9 @@ export const GraphBuilderDialog: React.FC<GraphBuilderDialogProps> = ({
   const [polyOrder, setPolyOrder] = useState<1 | 2 | 3>(1);
   const [showCi, setShowCi] = useState<boolean>(true);
   const [fitDist, setFitDist] = useState<"none" | "normal" | "lognormal" | "weibull">("normal");
-  const [probPlotDist, setProbPlotDist] = useState<"normal" | "weibull" | "lognormal" | "exponential">("normal");
+  const [probPlotDist, setProbPlotDist] = useState<
+    "normal" | "weibull" | "weibull_3p" | "lognormal" | "exponential" | "gamma" | "logistic" | "loglogistic" | "smallest_extreme_value" | "largest_extreme_value"
+  >("normal");
   const [showDensity, setShowDensity] = useState<boolean>(true);
   const [barMode, setBarMode] = useState<"simple" | "clustered" | "stacked" | "stacked100">("clustered");
   const [summaryFn, setSummaryFn] = useState<"count" | "mean" | "median" | "sum">("mean");
@@ -154,6 +156,10 @@ export const GraphBuilderDialog: React.FC<GraphBuilderDialogProps> = ({
   const [probVal, setProbVal] = useState<string>("0.05");
   const [x1Val, setX1Val] = useState<string>("1.96");
   const [x2Val, setX2Val] = useState<string>("-1.96");
+  const [probCurveMode, setProbCurveMode] = useState<"pdf" | "cdf">("pdf");
+  const [probXRangeMode, setProbXRangeMode] = useState<"auto" | "manual">("auto");
+  const [probXMin, setProbXMin] = useState<string>("");
+  const [probXMax, setProbXMax] = useState<string>("");
 
   // Backend payloads
   const [stemLeafData, setStemLeafData] = useState<StemAndLeafResponse | null>(null);
@@ -315,6 +321,18 @@ export const GraphBuilderDialog: React.FC<GraphBuilderDialogProps> = ({
             if (!secondParams) return;
           }
 
+          const xMinNum = probXRangeMode === "manual" && probXMin.trim() ? Number(probXMin) : null;
+          const xMaxNum = probXRangeMode === "manual" && probXMax.trim() ? Number(probXMax) : null;
+          if (probXRangeMode === "manual") {
+            if ((xMinNum !== null && !Number.isFinite(xMinNum)) || (xMaxNum !== null && !Number.isFinite(xMaxNum))) {
+              return;
+            }
+            if (xMinNum !== null && xMaxNum !== null && xMaxNum <= xMinNum) {
+              if (!cancelled) setApiError("Manual X Max must be strictly greater than X Min.");
+              return;
+            }
+          }
+
           const res = await fetchProbDistPlot({
             distribution: distKind,
             params: params1,
@@ -327,6 +345,9 @@ export const GraphBuilderDialog: React.FC<GraphBuilderDialogProps> = ({
             compare_params: compareParams,
             second_distribution: viewMode === "two_distributions" ? distKind2 : null,
             second_params: secondParams,
+            curve_mode: probCurveMode,
+            x_min: xMinNum,
+            x_max: xMaxNum,
           });
           if (!cancelled) setProbDistData(res);
           return;
@@ -391,6 +412,10 @@ export const GraphBuilderDialog: React.FC<GraphBuilderDialogProps> = ({
     probVal,
     x1Val,
     x2Val,
+    probCurveMode,
+    probXRangeMode,
+    probXMin,
+    probXMax,
     effectiveX,
     effectiveY,
     effectiveZ,
@@ -695,7 +720,7 @@ export const GraphBuilderDialog: React.FC<GraphBuilderDialogProps> = ({
         <div className={`modal-header ${isPopoutWindow ? "" : "draggable-dialog-header"}`} onMouseDown={onHeaderMouseDown}>
           <div>
             <h3>Graph Suite &amp; Interactive Builder</h3>
-            <p className="muted-sub">27 publication-grade statistical charts • multi-Y &amp; 1–4 level grouping • live preview</p>
+            <p className="muted-sub">{FLAT_CHART_TYPES.length} publication-grade statistical charts • multi-Y &amp; 1–4 level grouping • live preview</p>
           </div>
           <div style={{ display: "inline-flex", alignItems: "center", gap: 8 }}>
             {!isPopoutWindow && onPopoutWindow && (
@@ -942,6 +967,54 @@ export const GraphBuilderDialog: React.FC<GraphBuilderDialogProps> = ({
                       </div>
                     )}
                   </>
+                )}
+
+                <div className="gb-section-label">3. Graph Function &amp; X-Axis Scale</div>
+                <div className="gb-row-2">
+                  <div className="form-group">
+                    <label>Function Displayed</label>
+                    <select
+                      className="form-control"
+                      value={probCurveMode}
+                      onChange={(e) => setProbCurveMode(e.target.value as "pdf" | "cdf")}
+                    >
+                      <option value="pdf">Density / Probability (PDF / PMF)</option>
+                      <option value="cdf">Cumulative Probability (CDF)</option>
+                    </select>
+                  </div>
+                  <div className="form-group">
+                    <label>X-Axis Range</label>
+                    <select
+                      className="form-control"
+                      value={probXRangeMode}
+                      onChange={(e) => setProbXRangeMode(e.target.value as "auto" | "manual")}
+                    >
+                      <option value="auto">Automatic</option>
+                      <option value="manual">Specify Min / Max</option>
+                    </select>
+                  </div>
+                </div>
+                {probXRangeMode === "manual" && (
+                  <div className="gb-row-2">
+                    <div className="form-group">
+                      <label>X Minimum</label>
+                      <input
+                        className="form-control"
+                        value={probXMin}
+                        onChange={(e) => setProbXMin(e.target.value)}
+                        placeholder="Auto"
+                      />
+                    </div>
+                    <div className="form-group">
+                      <label>X Maximum</label>
+                      <input
+                        className="form-control"
+                        value={probXMax}
+                        onChange={(e) => setProbXMax(e.target.value)}
+                        placeholder="Auto"
+                      />
+                    </div>
+                  </div>
                 )}
               </>
             ) : (
@@ -1199,8 +1272,14 @@ export const GraphBuilderDialog: React.FC<GraphBuilderDialogProps> = ({
                 <select className="form-control" value={probPlotDist} onChange={(e) => setProbPlotDist(e.target.value as any)}>
                   <option value="normal">Normal</option>
                   <option value="weibull">Weibull</option>
+                  <option value="weibull_3p">3-Parameter Weibull (Threshold)</option>
                   <option value="lognormal">Lognormal</option>
                   <option value="exponential">Exponential</option>
+                  <option value="gamma">Gamma</option>
+                  <option value="logistic">Logistic</option>
+                  <option value="loglogistic">Loglogistic</option>
+                  <option value="smallest_extreme_value">Smallest Extreme Value (SEV)</option>
+                  <option value="largest_extreme_value">Largest Extreme Value (LEV)</option>
                 </select>
               </div>
             )}

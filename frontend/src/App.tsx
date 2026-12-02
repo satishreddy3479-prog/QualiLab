@@ -2553,7 +2553,7 @@ export const App: React.FC = () => {
                       <span className="launchpad-icon badge-sky"><BarChart2 size={18} /></span>
                       <div className="launchpad-text">
                         <strong>Build Interactive Chart</strong>
-                        <span>24 publication graphs with 300/600 DPI HD export</span>
+                        <span>{GRAPH_MENU_GROUPS.reduce((s, g) => s + g.items.length, 0)} publication graphs with 300/600 DPI HD export</span>
                       </div>
                       <ArrowRight size={14} className="launchpad-arrow" />
                     </button>

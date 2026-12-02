@@ -26,12 +26,15 @@ import {
   DoeMainEffectsSvg,
   DoeParetoEffectsSvg,
   GageRRSixPanelSvg,
+  GroupIntervalPlotSvg,
   HistogramChartSvg,
+  IndividualValuePlotSvg,
   MultiParetoFacetSvg,
   NormalProbPlotSvg,
   ParetoSvg,
 } from "./SvgCharts";
 import { ExpandedOutputView } from "./ExpandedOutputViews";
+import { ResidualPlotsPanel } from "./ResidualPlotsPanel";
 import { GraphBuilderChart, GraphBuilderSpec } from "./GraphBuilderChart";
 import { ChartAuthProvider, extractAuditMetadata, useValidationStatus } from "../utils/chartVerification";
 
@@ -135,6 +138,15 @@ export const OutputCard = React.memo<{
             : ["n", "n_missing", "mean", "se_mean", "stdev", "minimum", "q1", "median", "q3", "maximum"]
         );
         const activeCols = statDefs.filter((d) => chosenSet.has(d.key));
+        const plots = (p.plots ?? []) as Array<{
+          variable: string;
+          group: string | null;
+          histogram: { bin_edges: number[]; counts: number[]; normal_curve_x: number[]; normal_curve_y: number[] };
+          boxplot: { q1: number; median: number; q3: number; whisker_low: number; whisker_high: number; outliers: number[]; mean: number };
+        }>;
+        const showHist = Boolean(ui.graphHistogram || ui.graphHistNormal);
+        const showInd = Boolean(ui.graphIndividual);
+        const showBox = Boolean(ui.graphBoxplot);
         return (
           <>
             <div className="mt-section-title">Descriptive Statistics</div>
@@ -164,68 +176,125 @@ export const OutputCard = React.memo<{
                 ))}
               </tbody>
             </table>
+            {(showHist || showBox || showInd) && plots.length > 0 && (
+              <div className="sixpack-grid" style={{ marginTop: 12 }}>
+                {showInd && (
+                  <div className="panel-box" style={{ gridColumn: "1 / -1" }}>
+                    <IndividualValuePlotSvg
+                      title={`Individual Value Plot`}
+                      groups={plots.map((pl) => ({
+                        label: pl.group ? `${pl.variable} (${pl.group})` : pl.variable,
+                        values: Array.isArray((pl as any).values) ? (pl as any).values : [],
+                        mean: pl.boxplot?.mean,
+                      }))}
+                    />
+                  </div>
+                )}
+                {(showHist || showBox) && plots.map((pl, idx) => {
+                  const plotLabel = pl.group ? `${pl.variable} (${pl.group})` : pl.variable;
+                  return (
+                    <div key={idx} className="panel-box">
+                      {showHist && pl.histogram && (
+                        <HistogramChartSvg
+                          title={`Histogram of ${plotLabel}`}
+                          binEdges={pl.histogram.bin_edges}
+                          counts={pl.histogram.counts}
+                          curveX={ui.graphHistNormal ? pl.histogram.normal_curve_x : undefined}
+                          curveY={ui.graphHistNormal ? pl.histogram.normal_curve_y : undefined}
+                        />
+                      )}
+                      {showBox && pl.boxplot && (
+                        <BoxplotSvg
+                          title={`Boxplot of ${plotLabel}`}
+                          q1={pl.boxplot.q1}
+                          median={pl.boxplot.median}
+                          q3={pl.boxplot.q3}
+                          whiskerLow={pl.boxplot.whisker_low}
+                          whiskerHigh={pl.boxplot.whisker_high}
+                          outliers={pl.boxplot.outliers}
+                          mean={pl.boxplot.mean}
+                        />
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            )}
           </>
         );
       }
 
       case "graphical-summary": {
-        const d = p.descriptive;
-        const ad = p.anderson_darling;
-        const ci = p.ci;
-        const h = p.histogram;
-        const bp = p.boxplot;
-        return (
-          <div>
-            <div className="sixpack-grid" data-export-plate="true">
-              <div className="panel-box">
-                <HistogramChartSvg
-                  title={`Summary Report for ${p.variable}`}
-                  subtitle={`N = ${d.n}  •  Anderson-Darling P = ${fmt(ad.p_value, 3)}`}
-                  summaryStats={{
-                    heading: "Descriptive Stats",
-                    rows: [
-                      { label: "N / N*", value: `${d.n} / ${d.n_missing}` },
-                      { label: "Mean", value: fmt(d.mean) },
-                      { label: "StDev", value: fmt(d.stdev) },
-                      { label: "Median", value: fmt(d.median) },
-                      { label: "AD A²", value: fmt(ad.a2_adjusted, 3) },
-                      { label: "P-Value", value: fmt(ad.p_value, 3), tone: ad.p_value >= 0.05 ? "good" : "warn" },
-                    ],
-                  }}
-                  binEdges={h.bin_edges}
-                  counts={h.counts}
-                  curveX={h.normal_curve_x}
-                  curveY={h.normal_curve_y}
-                />
-                <BoxplotSvg
-                  title="Boxplot"
-                  q1={bp.q1}
-                  median={bp.median}
-                  q3={bp.q3}
-                  whiskerLow={bp.whisker_low}
-                  whiskerHigh={bp.whisker_high}
-                  outliers={bp.outliers}
-                  mean={bp.mean}
-                />
-              </div>
-              <div className="panel-box">
-                <div className="mt-section-title">Anderson-Darling Normality Test</div>
-                <table className="mt-table" style={{ minWidth: "100%" }}>
-                  <tbody>
-                    <tr><td>A-Squared</td><td>{fmt(ad.a2_adjusted, 3)}</td></tr>
-                    <tr><td>P-Value</td><PCell p={ad.p_value} /></tr>
-                    <tr><td>Mean / StDev</td><td>{fmt(d.mean)} / {fmt(d.stdev)}</td></tr>
-                    <tr><td>Skewness / Kurtosis</td><td>{fmt(d.skewness, 3)} / {fmt(d.kurtosis, 3)}</td></tr>
-                    <tr><td>N / N*</td><td>{d.n} / {d.n_missing}</td></tr>
-                    <tr><td>{Math.round(p.confidence * 100)}% CI for Mean</td><td>({fmt(ci.mean[0])}, {fmt(ci.mean[1])})</td></tr>
-                    <tr><td>{Math.round(p.confidence * 100)}% CI for Median</td><td>({fmt(ci.median[0])}, {fmt(ci.median[1])})</td></tr>
-                    <tr><td>{Math.round(p.confidence * 100)}% CI for StDev</td><td>({fmt(ci.stdev[0])}, {fmt(ci.stdev[1])})</td></tr>
-                  </tbody>
-                </table>
+        const renderGsPanel = (gp: Record<string, any>, idx?: number) => {
+          const d = gp.descriptive;
+          const ad = gp.anderson_darling;
+          const ci = gp.ci;
+          const h = gp.histogram;
+          const bp = gp.boxplot;
+          return (
+            <div key={idx ?? 0} style={{ marginBottom: idx != null ? 18 : 0 }}>
+              <div className="sixpack-grid" data-export-plate="true">
+                <div className="panel-box">
+                  <HistogramChartSvg
+                    title={`Summary Report for ${gp.variable}`}
+                    subtitle={`N = ${d.n}  •  Anderson-Darling P = ${fmt(ad.p_value, 3)}`}
+                    summaryStats={{
+                      heading: "Descriptive Stats",
+                      rows: [
+                        { label: "N / N*", value: `${d.n} / ${d.n_missing}` },
+                        { label: "Mean", value: fmt(d.mean) },
+                        { label: "StDev", value: fmt(d.stdev) },
+                        { label: "Median", value: fmt(d.median) },
+                        { label: "AD A²", value: fmt(ad.a2_adjusted, 3) },
+                        { label: "P-Value", value: fmt(ad.p_value, 3), tone: ad.p_value >= 0.05 ? "good" : "warn" },
+                      ],
+                    }}
+                    binEdges={h.bin_edges}
+                    counts={h.counts}
+                    curveX={h.normal_curve_x}
+                    curveY={h.normal_curve_y}
+                  />
+                  <BoxplotSvg
+                    title="Boxplot"
+                    q1={bp.q1}
+                    median={bp.median}
+                    q3={bp.q3}
+                    whiskerLow={bp.whisker_low}
+                    whiskerHigh={bp.whisker_high}
+                    outliers={bp.outliers}
+                    mean={bp.mean}
+                  />
+                </div>
+                <div className="panel-box">
+                  <div className="mt-section-title">Anderson-Darling Normality Test</div>
+                  <table className="mt-table" style={{ minWidth: "100%" }}>
+                    <tbody>
+                      <tr><td>A-Squared</td><td>{fmt(ad.a2_adjusted, 3)}</td></tr>
+                      <tr><td>P-Value</td><PCell p={ad.p_value} /></tr>
+                      <tr><td>Mean / StDev</td><td>{fmt(d.mean)} / {fmt(d.stdev)}</td></tr>
+                      <tr><td>Skewness / Kurtosis</td><td>{fmt(d.skewness, 3)} / {fmt(d.kurtosis, 3)}</td></tr>
+                      <tr><td>N / N*</td><td>{d.n} / {d.n_missing}</td></tr>
+                      <tr><td>{Math.round(gp.confidence * 100)}% CI for Mean</td><td>({fmt(ci.mean[0])}, {fmt(ci.mean[1])})</td></tr>
+                      <tr><td>{Math.round(gp.confidence * 100)}% CI for Median</td><td>({fmt(ci.median[0])}, {fmt(ci.median[1])})</td></tr>
+                      <tr><td>{Math.round(gp.confidence * 100)}% CI for StDev</td><td>({fmt(ci.stdev[0])}, {fmt(ci.stdev[1])})</td></tr>
+                    </tbody>
+                  </table>
+                </div>
               </div>
             </div>
-          </div>
-        );
+          );
+        };
+        if (p.is_multi && Array.isArray(p.panels)) {
+          return (
+            <div>
+              <div className="subdialog-result-note">
+                <strong>Graphical Summary by {p.by_name}:</strong> {p.panels.length} groups ({p.variable})
+              </div>
+              {p.panels.map((gp: Record<string, any>, idx: number) => renderGsPanel(gp, idx))}
+            </div>
+          );
+        }
+        return renderGsPanel(p);
       }
 
       case "histogram": {
@@ -870,13 +939,44 @@ export const OutputCard = React.memo<{
                 </table>
               </React.Fragment>
             ))}
+            {p._uiOptions?.graphInterval !== false && Array.isArray(p.means) && p.means.length > 0 && (
+              <div style={{ marginTop: 10 }}>
+                <GroupIntervalPlotSvg
+                  title={`Interval Plot of ${p.response} vs ${p.factor}`}
+                  yLabel={String(p.response ?? "Mean")}
+                  items={(p.means as any[]).map((m) => ({
+                    label: String(m.level),
+                    estimate: Number(m.mean),
+                    ciLow: Number(m.ci_low),
+                    ciHigh: Number(m.ci_high),
+                  }))}
+                />
+              </div>
+            )}
+            {p.diagnostics && (
+              <ResidualPlotsPanel
+                title={`Residual Plots for ${p.response}`}
+                fitted={p.diagnostics.fitted}
+                residuals={p.diagnostics.residuals}
+                stdResiduals={p.diagnostics.std_residuals}
+                mode={(p._uiOptions?.residualPlotMode as string) ?? "four_in_one"}
+              />
+            )}
           </>
         );
       }
 
       case "regression": {
+        const ui = (p._uiOptions ?? {}) as Record<string, any>;
+        const showRes = ui.showResidualPlots !== false;
+        const confPct = Math.round((p.confidence ?? 0.95) * 100);
         return (
           <>
+            {p.equation && (
+              <div className="subdialog-result-note">
+                <strong>Regression Equation:</strong> {p.equation}
+              </div>
+            )}
             {p.boxcox_info && (
               <div className="subdialog-result-note">
                 Box-Cox Transformation Applied ({p.boxcox_info.mode}): λ = {fmt(p.boxcox_info.lambda, 4)}
@@ -902,12 +1002,14 @@ export const OutputCard = React.memo<{
             <div className="mt-section-title">Coefficients</div>
             <table className="mt-table">
               <thead>
-                <tr><th>Term</th><th>Coef</th><th>SE Coef</th><th>T-Value</th><th>P-Value</th><th>VIF</th></tr>
+                <tr><th>Term</th><th>Coef</th><th>SE Coef</th><th>{confPct}% CI</th><th>T-Value</th><th>P-Value</th><th>VIF</th></tr>
               </thead>
               <tbody>
                 {p.coefficients.map((c: any) => (
                   <tr key={c.term}>
-                    <td>{c.term}</td><td>{fmt(c.coef)}</td><td>{fmt(c.se_coef)}</td><td>{fmt(c.t_value, 2)}</td><PCell p={c.p_value} /><td>{fmt(c.vif, 2)}</td>
+                    <td>{c.term}</td><td>{fmt(c.coef)}</td><td>{fmt(c.se_coef)}</td>
+                    <td>{c.ci_low != null ? `(${fmt(c.ci_low)}, ${fmt(c.ci_high)})` : "*"}</td>
+                    <td>{fmt(c.t_value, 2)}</td><PCell p={c.p_value} /><td>{fmt(c.vif, 2)}</td>
                   </tr>
                 ))}
               </tbody>
@@ -940,6 +1042,16 @@ export const OutputCard = React.memo<{
                 </table>
               </>
             )}
+            {showRes && p.diagnostics && (
+              <ResidualPlotsPanel
+                title={`Residual Plots for ${p.response}`}
+                fitted={p.diagnostics.fitted}
+                residuals={p.diagnostics.residuals}
+                stdResiduals={p.diagnostics.std_residuals}
+                mode={(ui.residualPlotMode as string) ?? "four_in_one"}
+                residualType={(ui.residualType as string) ?? "regular"}
+              />
+            )}
           </>
         );
       }
@@ -947,6 +1059,11 @@ export const OutputCard = React.memo<{
       case "imr-chart": {
         return (
           <div className="unified-report-plate" data-export-plate="true">
+            {p.boxcox_info && (
+              <div className="subdialog-result-note">
+                Box-Cox Transformation Applied ({p.boxcox_info.mode}): λ = {fmt(p.boxcox_info.lambda, 4)}
+              </div>
+            )}
             <div className="panel-box">
               <ControlChartSvg
                 title={`I Chart of ${p.variable}`}
@@ -1031,6 +1148,11 @@ export const OutputCard = React.memo<{
         const pts = subgroupPoints(p.labels);
         return (
           <div className="unified-report-plate" data-export-plate="true">
+            {p.boxcox_info && (
+              <div className="subdialog-result-note">
+                Box-Cox Transformation Applied ({p.boxcox_info.mode}): λ = {fmt(p.boxcox_info.lambda, 4)}
+              </div>
+            )}
             <div className="panel-box">
               <ControlChartSvg
                 title={`${p.chart_type} Chart of ${p.variable} (Xbar)`}
@@ -1576,6 +1698,13 @@ export const OutputCard = React.memo<{
       }
 
       case "kruskal-wallis": {
+        const pairwise = (p.pairwise ?? []) as Array<{
+          comparison: string;
+          diff_mean_rank: number;
+          z_value: number;
+          p_raw: number;
+          p_adjusted: number;
+        }>;
         return (
           <>
             <table className="mt-table">
@@ -1587,11 +1716,40 @@ export const OutputCard = React.memo<{
               </tbody>
             </table>
             <table className="mt-table">
-              <thead><tr><th>DF</th><th>H (Unadjusted)</th><th>H (Adjusted for Ties)</th><th>P-Value</th></tr></thead>
+              <thead><tr><th>DF</th><th>H (Unadjusted)</th><th>H (Adjusted for Ties)</th>{p.n_ties != null && <th>Ties</th>}<th>P-Value</th></tr></thead>
               <tbody>
-                <tr><td>{p.df}</td><td>{fmt(p.h_unadjusted, 2)}</td><td>{fmt(p.h_adjusted_ties, 2)}</td><PCell p={p.p_value} /></tr>
+                <tr><td>{p.df}</td><td>{fmt(p.h_unadjusted, 2)}</td><td>{fmt(p.h_adjusted_ties, 2)}</td>{p.n_ties != null && <td>{p.n_ties}</td>}<PCell p={p.p_value} /></tr>
               </tbody>
             </table>
+            {pairwise.length > 0 && (
+              <>
+                <div className="mt-section-title" style={{ marginTop: 10 }}>
+                  Dunn&apos;s Pairwise Comparisons (Bonferroni, &alpha; = {p.alpha ?? 0.05})
+                </div>
+                <table className="mt-table">
+                  <thead>
+                    <tr>
+                      <th>Comparison</th>
+                      <th>Mean Rank Diff</th>
+                      <th>Z-Value</th>
+                      <th>Raw P-Value</th>
+                      <th>Adj. P-Value</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {pairwise.map((pw, idx) => (
+                      <tr key={idx}>
+                        <td>{pw.comparison}</td>
+                        <td>{fmt(pw.diff_mean_rank, 2)}</td>
+                        <td>{fmt(pw.z_value, 2)}</td>
+                        <PCell p={pw.p_raw} />
+                        <PCell p={pw.p_adjusted} />
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </>
+            )}
           </>
         );
       }

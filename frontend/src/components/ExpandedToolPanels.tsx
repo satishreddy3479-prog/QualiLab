@@ -109,6 +109,7 @@ export interface ExpandedPanelContext {
   colLabel: (id: string) => string;
   getSlice: (id: string, len?: number) => string[];
   extra: Record<string, string>;
+  subState?: Record<string, any>;
   setExtraVal: (key: string, val: string) => void;
 }
 
@@ -124,9 +125,10 @@ export async function runExpandedTool(
   onResult: (title: string, toolId: AnalysisToolId, payload: Record<string, unknown>) => void
 ): Promise<void> {
   const { toolId, primaryCol, secondaryCol, thirdCol, multiCols, colLabel, getSlice, extra } = ctx;
-  const conf = (Number(extra.confidence ?? "95") || 95) / 100.0;
-  const alpha = Number(extra.alpha ?? "0.05") || 0.05;
-  const alt = (extra.alternative ?? "two-sided") as "two-sided" | "less" | "greater";
+  const opts: Record<string, any> = { ...extra, ...(ctx.subState ?? {}) };
+  const conf = (Number(opts.confidence ?? "95") || 95) / 100.0;
+  const alpha = Number(opts.alpha ?? "0.05") || 0.05;
+  const alt = (opts.alternative ?? "two-sided") as "two-sided" | "less" | "greater";
 
   switch (toolId) {
     case "one-sample-z": {
@@ -160,12 +162,14 @@ export async function runExpandedTool(
         len = reqNum(extra.len1, "Length of observation");
       }
       const hyp = reqNum(extra.hypRate ?? "1", "Hypothesized rate");
+      const rateMethod = opts.rateMethod === "normal" ? "normal" : "exact";
       const data = await postStat<Record<string, unknown>>("/api/stats/poisson-rate-1sample", {
         occurrences: occ,
         length_of_observation: len,
         hypothesized_rate: hyp,
         alternative: alt,
         confidence: conf,
+        method: rateMethod,
       });
       onResult(`1-Sample Poisson Rate (${occ} / ${len})`, toolId, data);
       return;
@@ -188,6 +192,7 @@ export async function runExpandedTool(
         occ2 = reqNum(extra.occ2, "Sample 2 Occurrences");
         len2 = reqNum(extra.len2, "Sample 2 Length");
       }
+      const rateMethod = opts.rateMethod === "normal" ? "normal" : "exact";
       const data = await postStat<Record<string, unknown>>("/api/stats/poisson-rate-2sample", {
         occ1,
         len1,
@@ -195,6 +200,7 @@ export async function runExpandedTool(
         len2,
         alternative: alt,
         confidence: conf,
+        method: rateMethod,
       });
       onResult(`2-Sample Poisson Rate`, toolId, data);
       return;
@@ -212,13 +218,16 @@ export async function runExpandedTool(
       return;
     }
     case "variance-2sample": {
-      if (!secondaryCol) throw new Error("Select Sample 2 column.");
+      const isStacked = extra.var2Mode === "stacked";
+      if (!secondaryCol) throw new Error(isStacked ? "Select Sample IDs / Factor column." : "Select Sample 2 column.");
       const data = await postStat<Record<string, unknown>>("/api/stats/variance-2sample", {
         sample1: getSlice(primaryCol),
         sample2: getSlice(secondaryCol),
         label1: colLabel(primaryCol),
         label2: colLabel(secondaryCol),
         confidence: conf,
+        alternative: alt,
+        stacked: isStacked,
       });
       onResult(`2 Variances: ${colLabel(primaryCol)} vs ${colLabel(secondaryCol)}`, toolId, data);
       return;
@@ -226,19 +235,31 @@ export async function runExpandedTool(
     case "correlation": {
       if (multiCols.length < 2) throw new Error("Select at least 2 numeric columns.");
       const maxLen = Math.max(...multiCols.map((id) => getSlice(id).length));
+      const cMethod =
+        opts.corrMethod === "spearman"
+          ? "spearman"
+          : opts.corrMethod === "covariance"
+            ? "covariance"
+            : "pearson";
+      const missingMode = opts.missingMode === "pairwise" ? "pairwise" : "listwise";
       const data = await postStat<Record<string, unknown>>("/api/stats/correlation", {
         columns: multiCols.map((id) => getSlice(id, maxLen)),
         labels: multiCols.map(colLabel),
-        method: extra.corrMethod === "spearman" ? "spearman" : "pearson",
+        method: cMethod,
+        missing_mode: missingMode,
       });
-      onResult(`Correlation (${extra.corrMethod === "spearman" ? "Spearman" : "Pearson"})`, toolId, data);
+      const lbl = cMethod === "spearman" ? "Spearman" : cMethod === "covariance" ? "Covariance" : "Pearson";
+      onResult(`${cMethod === "covariance" ? "Covariance" : "Correlation"} (${lbl})`, toolId, data);
       return;
     }
     case "grubbs-outlier": {
+      const grubbsAlt =
+        opts.grubbsAlt === "min" || opts.grubbsAlt === "max" ? opts.grubbsAlt : "two-sided";
       const data = await postStat<Record<string, unknown>>("/api/stats/grubbs-outlier", {
         variable_name: colLabel(primaryCol),
         values: getSlice(primaryCol),
         alpha,
+        alternative: grubbsAlt,
       });
       onResult(`Outlier Test (Grubbs'): ${colLabel(primaryCol)}`, toolId, data);
       return;
@@ -254,7 +275,7 @@ export async function runExpandedTool(
     case "fitted-line": {
       if (!secondaryCol) throw new Error("Select Predictor (X) column.");
       const yVals = getSlice(primaryCol);
-      const deg = Number(extra.degree ?? "1") as 1 | 2 | 3;
+      const deg = Number(opts.degree ?? "1") as 1 | 2 | 3;
       const data = await postStat<Record<string, unknown>>("/api/regression/fitted-line", {
         y_name: colLabel(primaryCol),
         x_name: colLabel(secondaryCol),
@@ -266,16 +287,34 @@ export async function runExpandedTool(
       onResult(`Fitted Line Plot: ${colLabel(primaryCol)} vs ${colLabel(secondaryCol)}`, toolId, data);
       return;
     }
-    case "binary-logistic":
-    case "poisson-regression": {
+    case "binary-logistic": {
       if (multiCols.length < 1) throw new Error("Select at least 1 Predictor column.");
       const resp = getSlice(primaryCol);
-      const endpoint = toolId === "binary-logistic" ? "/api/regression/binary-logistic" : "/api/regression/poisson";
-      const data = await postStat<Record<string, unknown>>(endpoint, {
+      const binLink = (opts.binLink === "probit" || opts.binLink === "cloglog" ? opts.binLink : "logit") as
+        | "logit"
+        | "probit"
+        | "cloglog";
+      const data = await postStat<Record<string, unknown>>("/api/regression/binary-logistic", {
         response_name: colLabel(primaryCol),
         response: resp,
         predictor_names: multiCols.map(colLabel),
         predictors: multiCols.map((id) => getSlice(id, resp.length)),
+        link: binLink,
+        event_level: opts.eventLevel?.trim() ? opts.eventLevel.trim() : null,
+        confidence: conf,
+      });
+      onResult(`${EXPANDED_TOOL_TITLES[toolId]}: ${colLabel(primaryCol)}`, toolId, data);
+      return;
+    }
+    case "poisson-regression": {
+      if (multiCols.length < 1) throw new Error("Select at least 1 Predictor column.");
+      const resp = getSlice(primaryCol);
+      const data = await postStat<Record<string, unknown>>("/api/regression/poisson", {
+        response_name: colLabel(primaryCol),
+        response: resp,
+        predictor_names: multiCols.map(colLabel),
+        predictors: multiCols.map((id) => getSlice(id, resp.length)),
+        confidence: conf,
       });
       onResult(`${EXPANDED_TOOL_TITLES[toolId]}: ${colLabel(primaryCol)}`, toolId, data);
       return;
@@ -283,6 +322,7 @@ export async function runExpandedTool(
     case "two-way-anova": {
       if (!secondaryCol || !thirdCol) throw new Error("Select Factor A and Factor B columns.");
       const resp = getSlice(primaryCol);
+      const includeInter = opts.twoWayInter !== false && opts.twoWayInter !== "false";
       const data = await postStat<Record<string, unknown>>("/api/anova/two-way", {
         response_name: colLabel(primaryCol),
         a_name: colLabel(secondaryCol),
@@ -290,18 +330,21 @@ export async function runExpandedTool(
         response: resp,
         factor_a: getSlice(secondaryCol, resp.length),
         factor_b: getSlice(thirdCol, resp.length),
+        include_interaction: includeInter,
+        confidence: conf,
       });
       onResult(`Two-Way ANOVA: ${colLabel(primaryCol)}`, toolId, data);
       return;
     }
     case "equal-variances": {
-      if (extra.evMode === "separate") {
+      if (opts.evMode === "separate") {
         if (multiCols.length < 2) throw new Error("Select 2 or more sample columns.");
         const data = await postStat<Record<string, unknown>>("/api/anova/equal-variances", {
           response_name: "Response",
           factor_name: "Factor",
           sample_columns: multiCols.map((id) => getSlice(id)),
           sample_names: multiCols.map(colLabel),
+          confidence: conf,
         });
         onResult(`Test for Equal Variances: ${multiCols.map(colLabel).join(", ")}`, toolId, data);
         return;
@@ -313,39 +356,46 @@ export async function runExpandedTool(
         factor_name: colLabel(secondaryCol),
         response: resp,
         factor: getSlice(secondaryCol, resp.length),
+        confidence: conf,
       });
       onResult(`Test for Equal Variances: ${colLabel(primaryCol)}`, toolId, data);
       return;
     }
     case "rare-event-chart": {
-      const kind = extra.rareKind === "T" ? "T" : "G";
+      const kind = opts.rareKind === "T" ? "T" : "G";
+      const histParam = opts.historicalParam?.toString().trim() ? Number(opts.historicalParam) : null;
       const data = await postStat<Record<string, unknown>>("/api/spc/rare-event", {
         variable_name: colLabel(primaryCol),
         values: getSlice(primaryCol),
         chart_kind: kind,
+        historical_param: histParam,
       });
       onResult(`${kind} Chart of ${colLabel(primaryCol)}`, toolId, data);
       return;
     }
     case "laney-attribute": {
-      const kind = extra.laneyKind === "Laney-U" ? "Laney-U" : "Laney-P";
+      const kind = opts.laneyKind === "Laney-U" ? "Laney-U" : "Laney-P";
       const counts = getSlice(primaryCol);
       const szCol = secondaryCol ? getSlice(secondaryCol, counts.length) : null;
-      if (!szCol && !extra.attrSampleSize?.trim()) {
+      if (!szCol && !opts.attrSampleSize?.toString().trim()) {
         throw new Error("Enter a constant sample size or select a Sample Sizes column.");
       }
+      const histParam = opts.historicalParam?.toString().trim() ? Number(opts.historicalParam) : null;
       const data = await postStat<Record<string, unknown>>("/api/spc/laney-attribute", {
         variable_name: colLabel(primaryCol),
         counts,
         chart_kind: kind,
-        sample_size: szCol ? null : Number(extra.attrSampleSize),
+        sample_size: szCol ? null : Number(opts.attrSampleSize),
         sample_sizes_col: szCol,
+        historical_param: histParam,
+        enabled_tests: Array.isArray(opts.enabledTests) ? opts.enabledTests : [1, 2, 3, 4],
+        nelson_k: opts.nelsonK ?? null,
       });
       onResult(`${kind} Chart of ${colLabel(primaryCol)}`, toolId, data);
       return;
     }
     case "run-chart": {
-      const ssz = Math.max(1, Number(extra.subgroupSize ?? "1") || 1);
+      const ssz = Math.max(1, Number(opts.subgroupSize ?? "1") || 1);
       const data = await postStat<Record<string, unknown>>("/api/quality/run-chart", {
         variable_name: colLabel(primaryCol),
         values: getSlice(primaryCol),
@@ -355,8 +405,8 @@ export async function runExpandedTool(
       return;
     }
     case "tolerance-interval": {
-      const pct = reqNum(extra.popPercent ?? "95", "Minimum % of population");
-      const side = (extra.tolSide ?? "two-sided") as "two-sided" | "lower" | "upper";
+      const pct = reqNum(opts.popPercent ?? "95", "Minimum % of population");
+      const side = (opts.tolSide ?? "two-sided") as "two-sided" | "lower" | "upper";
       const data = await postStat<Record<string, unknown>>("/api/quality/tolerance-interval", {
         variable_name: colLabel(primaryCol),
         values: getSlice(primaryCol),
@@ -369,20 +419,20 @@ export async function runExpandedTool(
     }
     case "acceptance-sampling": {
       const data = await postStat<Record<string, unknown>>("/api/quality/acceptance-sampling", {
-        lot_size: reqNum(extra.lotSize, "Lot size (N)"),
-        sample_size: reqNum(extra.sampleSize, "Sample size (n)"),
-        acceptance_number: reqNum(extra.acceptC, "Acceptance number (c)"),
-        aql_pct: reqNum(extra.aqlPct ?? "1", "AQL (%)"),
-        rql_pct: reqNum(extra.rqlPct ?? "5", "RQL (%)"),
+        lot_size: reqNum(opts.lotSize, "Lot size (N)"),
+        sample_size: reqNum(opts.sampleSize, "Sample size (n)"),
+        acceptance_number: reqNum(opts.acceptC, "Acceptance number (c)"),
+        aql_pct: reqNum(opts.aqlPct ?? "1", "AQL (%)"),
+        rql_pct: reqNum(opts.rqlPct ?? "5", "RQL (%)"),
       });
-      onResult(`Acceptance Sampling (N=${extra.lotSize}, n=${extra.sampleSize}, c=${extra.acceptC})`, toolId, data);
+      onResult(`Acceptance Sampling (N=${opts.lotSize}, n=${opts.sampleSize}, c=${opts.acceptC})`, toolId, data);
       return;
     }
     case "type1-gage": {
-      const refVal = reqNum(extra.referenceValue, "Reference value");
-      const tol = reqNum(extra.tolerance, "Tolerance (USL - LSL)");
-      const kPct = reqNum(extra.kPercent ?? "20", "Benchmark % (k)");
-      const svMult = Number(extra.studyVarMult ?? "6.0") || 6.0;
+      const refVal = reqNum(opts.referenceValue, "Reference value");
+      const tol = reqNum(opts.tolerance, "Tolerance (USL - LSL)");
+      const kPct = reqNum(opts.kPercent ?? "20", "Benchmark % (k)");
+      const svMult = Number(opts.studyVarMult ?? "6.0") || 6.0;
       const data = await postStat<Record<string, unknown>>("/api/msa/type1-gage", {
         variable_name: colLabel(primaryCol),
         measurements: getSlice(primaryCol),
@@ -400,7 +450,8 @@ export async function runExpandedTool(
       const data = await postStat<Record<string, unknown>>("/api/msa/linearity-bias", {
         references: refs,
         measurements: getSlice(secondaryCol, refs.length),
-        tolerance: extra.tolerance?.trim() ? Number(extra.tolerance) : null,
+        tolerance: opts.tolerance?.toString().trim() ? Number(opts.tolerance) : null,
+        confidence: conf,
       });
       onResult(`Gage Linearity & Bias Study`, toolId, data);
       return;
@@ -414,6 +465,7 @@ export async function runExpandedTool(
         samples: getSlice(secondaryCol, assess.length),
         appraisers: getSlice(thirdCol, assess.length),
         standards: stdCol,
+        confidence: conf,
       });
       onResult(`Attribute Agreement Analysis`, toolId, data);
       return;
@@ -421,12 +473,12 @@ export async function runExpandedTool(
     case "gage-rr-nested": {
       if (!secondaryCol || !thirdCol) throw new Error("Select Operators and Measurement columns.");
       const parts = getSlice(primaryCol);
-      const svMult = Number(extra.studyVarMult ?? "6.0") || 6.0;
+      const svMult = Number(opts.studyVarMult ?? "6.0") || 6.0;
       const data = await postStat<Record<string, unknown>>("/api/msa/gage-rr-nested", {
         parts,
         operators: getSlice(secondaryCol, parts.length),
         measurements: getSlice(thirdCol, parts.length),
-        tolerance: extra.tolerance?.trim() ? Number(extra.tolerance) : null,
+        tolerance: opts.tolerance?.toString().trim() ? Number(opts.tolerance) : null,
         study_var_multiplier: svMult,
       });
       onResult(`Gage R&R (Nested): ${colLabel(thirdCol)}`, toolId, data);
@@ -436,7 +488,7 @@ export async function runExpandedTool(
       if (multiCols.length < 2) throw new Error("Select 2+ Taguchi Factor columns.");
       const resp = getSlice(primaryCol);
       const respCols = secondaryCol ? [resp, getSlice(secondaryCol, resp.length)] : [resp];
-      const goal = (extra.taguchiGoal ?? "larger_is_better") as "larger_is_better" | "smaller_is_better" | "nominal_is_best";
+      const goal = (opts.taguchiGoal ?? extra.taguchiGoal ?? "larger_is_better") as "larger_is_better" | "smaller_is_better" | "nominal_is_best";
       const data = await postStat<Record<string, unknown>>("/api/doe/taguchi-analyze", {
         factor_columns: multiCols.map((id) => getSlice(id, resp.length)),
         factor_names: multiCols.map(colLabel),
@@ -459,6 +511,19 @@ export async function runExpandedTool(
       return;
     }
     case "moods-median": {
+      if (extra.moodsMode === "stacked") {
+        if (!primaryCol || !secondaryCol) throw new Error("Select Response and Factor columns.");
+        const resp = getSlice(primaryCol);
+        const data = await postStat<Record<string, unknown>>("/api/nonparam/moods-median", {
+          response: resp,
+          factor: getSlice(secondaryCol, resp.length),
+          response_name: colLabel(primaryCol),
+          factor_name: colLabel(secondaryCol),
+          alpha,
+        });
+        onResult(`Mood's Median Test: ${colLabel(primaryCol)} by ${colLabel(secondaryCol)}`, toolId, data);
+        return;
+      }
       if (multiCols.length < 2) throw new Error("Select at least 2 group columns.");
       const data = await postStat<Record<string, unknown>>("/api/nonparam/moods-median", {
         samples: multiCols.map((id) => getSlice(id)),
@@ -469,6 +534,23 @@ export async function runExpandedTool(
       return;
     }
     case "friedman": {
+      if (extra.friedmanMode === "stacked") {
+        if (!primaryCol || !secondaryCol || !thirdCol) {
+          throw new Error("Select Response, Treatment, and Block columns.");
+        }
+        const resp = getSlice(primaryCol);
+        const data = await postStat<Record<string, unknown>>("/api/nonparam/friedman", {
+          response: resp,
+          treatment: getSlice(secondaryCol, resp.length),
+          block: getSlice(thirdCol, resp.length),
+          response_name: colLabel(primaryCol),
+          treatment_name: colLabel(secondaryCol),
+          block_name: colLabel(thirdCol),
+          alpha,
+        });
+        onResult(`Friedman Test: ${colLabel(primaryCol)} by ${colLabel(secondaryCol)} | ${colLabel(thirdCol)}`, toolId, data);
+        return;
+      }
       if (multiCols.length < 3) throw new Error("Select at least 3 treatment columns (equal rows = blocks).");
       const maxLen = Math.max(...multiCols.map((id) => getSlice(id).length));
       const data = await postStat<Record<string, unknown>>("/api/nonparam/friedman", {
@@ -501,24 +583,26 @@ export async function runExpandedTool(
     case "chi-square-gof": {
       const vals = getSlice(primaryCol);
       const cats = secondaryCol ? getSlice(secondaryCol, vals.length) : null;
-      const props = extra.expectedProps?.trim()
-        ? extra.expectedProps.split(",").map((s) => Number(s.trim()))
+      const rawProps = opts.expectedProps ?? extra.expectedProps;
+      const props = rawProps?.trim()
+        ? String(rawProps).split(",").map((s) => Number(s.trim()))
         : null;
+      const gofRaw = opts.gofRaw ?? extra.gofRaw;
       const data = await postStat<Record<string, unknown>>("/api/tables/chi-square-gof", {
         variable_name: colLabel(primaryCol),
         values: vals,
         categories: cats,
         expected_proportions: props,
-        is_raw: extra.gofRaw === "raw",
+        is_raw: gofRaw === "raw",
         alpha,
       });
       onResult(`Chi-Square Goodness-of-Fit: ${colLabel(primaryCol)}`, toolId, data);
       return;
     }
     case "equiv-1sample": {
-      const lb = reqNum(extra.lowerBound, "Lower equivalence limit");
-      const ub = reqNum(extra.upperBound, "Upper equivalence limit");
-      const targ = Number(extra.hypMean ?? "0") || 0;
+      const lb = reqNum(opts.lowerBound ?? extra.lowerBound, "Lower equivalence limit");
+      const ub = reqNum(opts.upperBound ?? extra.upperBound, "Upper equivalence limit");
+      const targ = Number(opts.hypMean ?? extra.hypMean ?? "0") || 0;
       const data = await postStat<Record<string, unknown>>("/api/equivalence/one-sample", {
         variable_name: colLabel(primaryCol),
         values: getSlice(primaryCol),
@@ -532,8 +616,9 @@ export async function runExpandedTool(
     }
     case "equiv-2sample": {
       if (!secondaryCol) throw new Error("Select Sample 2 column.");
-      const lb = reqNum(extra.lowerBound, "Lower equivalence limit");
-      const ub = reqNum(extra.upperBound, "Upper equivalence limit");
+      const lb = reqNum(opts.lowerBound ?? extra.lowerBound, "Lower equivalence limit");
+      const ub = reqNum(opts.upperBound ?? extra.upperBound, "Upper equivalence limit");
+      const eqVar = opts.equivEqualVar === true || opts.equivEqualVar === "true" || opts.equivEqualVar === "yes";
       const data = await postStat<Record<string, unknown>>("/api/equivalence/two-sample", {
         sample1: getSlice(primaryCol),
         sample2: getSlice(secondaryCol),
@@ -542,14 +627,15 @@ export async function runExpandedTool(
         lower_bound: lb,
         upper_bound: ub,
         alpha,
+        equal_var: eqVar,
       });
       onResult(`2-Sample Equivalence (TOST)`, toolId, data);
       return;
     }
     case "equiv-paired": {
       if (!secondaryCol) throw new Error("Select Sample 2 column.");
-      const lb = reqNum(extra.lowerBound, "Lower equivalence limit");
-      const ub = reqNum(extra.upperBound, "Upper equivalence limit");
+      const lb = reqNum(opts.lowerBound ?? extra.lowerBound, "Lower equivalence limit");
+      const ub = reqNum(opts.upperBound ?? extra.upperBound, "Upper equivalence limit");
       const data = await postStat<Record<string, unknown>>("/api/equivalence/paired", {
         sample1: getSlice(primaryCol),
         sample2: getSlice(secondaryCol),
@@ -563,8 +649,8 @@ export async function runExpandedTool(
       return;
     }
     case "ts-trend": {
-      const horizon = Math.max(0, Number(extra.horizon ?? "0") || 0);
-      const model = (extra.trendModel ?? "linear") as "linear" | "quadratic" | "exponential";
+      const horizon = Math.max(0, Number(opts.horizon ?? extra.horizon ?? "0") || 0);
+      const model = (opts.trendModel ?? extra.trendModel ?? "linear") as "linear" | "quadratic" | "exponential";
       const data = await postStat<Record<string, unknown>>("/api/timeseries/trend", {
         variable_name: colLabel(primaryCol),
         values: getSlice(primaryCol),
@@ -575,21 +661,23 @@ export async function runExpandedTool(
       return;
     }
     case "ts-moving-avg": {
-      const win = Math.max(2, Number(extra.maWindow ?? "3") || 3);
-      const horizon = Math.max(0, Number(extra.horizon ?? "0") || 0);
+      const win = Math.max(2, Number(opts.maWindow ?? extra.maWindow ?? "3") || 3);
+      const horizon = Math.max(0, Number(opts.horizon ?? extra.horizon ?? "0") || 0);
+      const centered = (opts.maCentered ?? extra.maCentered) === "yes";
       const data = await postStat<Record<string, unknown>>("/api/timeseries/moving-average", {
         variable_name: colLabel(primaryCol),
         values: getSlice(primaryCol),
         window: win,
-        centered: extra.maCentered === "yes",
+        centered,
         forecast_horizon: horizon,
       });
       onResult(`Moving Average (${win}): ${colLabel(primaryCol)}`, toolId, data);
       return;
     }
     case "ts-single-exp": {
-      const horizon = Math.max(0, Number(extra.horizon ?? "0") || 0);
-      const wt = extra.tsWeight?.trim() ? Number(extra.tsWeight) : null;
+      const horizon = Math.max(0, Number(opts.horizon ?? extra.horizon ?? "0") || 0);
+      const rawWt = opts.tsWeight ?? extra.tsWeight;
+      const wt = rawWt !== undefined && String(rawWt).trim() !== "" ? Number(rawWt) : null;
       const data = await postStat<Record<string, unknown>>("/api/timeseries/single-exp", {
         variable_name: colLabel(primaryCol),
         values: getSlice(primaryCol),
@@ -600,9 +688,11 @@ export async function runExpandedTool(
       return;
     }
     case "ts-double-exp": {
-      const horizon = Math.max(0, Number(extra.horizon ?? "0") || 0);
-      const lw = extra.tsWeight?.trim() ? Number(extra.tsWeight) : null;
-      const tw = extra.tsTrendWeight?.trim() ? Number(extra.tsTrendWeight) : null;
+      const horizon = Math.max(0, Number(opts.horizon ?? extra.horizon ?? "0") || 0);
+      const rawLw = opts.tsWeight ?? extra.tsWeight;
+      const rawTw = opts.tsTrendWeight ?? extra.tsTrendWeight;
+      const lw = rawLw !== undefined && String(rawLw).trim() !== "" ? Number(rawLw) : null;
+      const tw = rawTw !== undefined && String(rawTw).trim() !== "" ? Number(rawTw) : null;
       const data = await postStat<Record<string, unknown>>("/api/timeseries/double-exp", {
         variable_name: colLabel(primaryCol),
         values: getSlice(primaryCol),
@@ -614,7 +704,8 @@ export async function runExpandedTool(
       return;
     }
     case "ts-acf-pacf": {
-      const ml = extra.maxLag?.trim() ? Number(extra.maxLag) : null;
+      const rawMl = opts.maxLag ?? extra.maxLag;
+      const ml = rawMl !== undefined && String(rawMl).trim() !== "" ? Number(rawMl) : null;
       const data = await postStat<Record<string, unknown>>("/api/timeseries/acf-pacf", {
         variable_name: colLabel(primaryCol),
         values: getSlice(primaryCol),
@@ -624,7 +715,7 @@ export async function runExpandedTool(
       return;
     }
     case "ts-adf": {
-      const reg = (extra.adfReg ?? "c") as "c" | "ct" | "n";
+      const reg = (opts.adfReg ?? extra.adfReg ?? "c") as "c" | "ct" | "n";
       const data = await postStat<Record<string, unknown>>("/api/timeseries/adf", {
         variable_name: colLabel(primaryCol),
         values: getSlice(primaryCol),
@@ -637,23 +728,25 @@ export async function runExpandedTool(
     case "mv-pca": {
       if (multiCols.length < 2) throw new Error("Select at least 2 numeric variables for PCA.");
       const maxLen = Math.max(...multiCols.map((id) => getSlice(id).length));
+      const stdChoice = opts.standardize ?? extra.standardize;
       const data = await postStat<Record<string, unknown>>("/api/multivariate/pca", {
         columns: multiCols.map((id) => getSlice(id, maxLen)),
         labels: multiCols.map(colLabel),
-        standardize: extra.standardize !== "no",
+        standardize: stdChoice !== "no" && stdChoice !== false && stdChoice !== "false",
       });
       onResult(`Principal Components Analysis`, toolId, data);
       return;
     }
     case "mv-kmeans": {
       if (multiCols.length < 1) throw new Error("Select at least 1 variable for K-Means.");
-      const k = Math.max(2, reqNum(extra.nClusters ?? "3", "Number of clusters"));
+      const k = Math.max(2, reqNum(String(opts.nClusters ?? extra.nClusters ?? "3"), "Number of clusters"));
       const maxLen = Math.max(...multiCols.map((id) => getSlice(id).length));
+      const stdChoice = opts.standardize ?? extra.standardize;
       const data = await postStat<Record<string, unknown>>("/api/multivariate/kmeans", {
         columns: multiCols.map((id) => getSlice(id, maxLen)),
         labels: multiCols.map(colLabel),
         n_clusters: k,
-        standardize: extra.standardize !== "no",
+        standardize: stdChoice !== "no" && stdChoice !== false && stdChoice !== "false",
       });
       onResult(`K-Means Clustering (k=${k})`, toolId, data);
       return;
@@ -671,40 +764,45 @@ export async function runExpandedTool(
       return;
     }
     case "power-estimation": {
-      const param = extra.estParam === "Proportion" ? "Proportion" : "Mean";
-      const moe = reqNum(extra.moe, "Margin of error");
+      const param = (opts.estParam ?? extra.estParam) === "Proportion" ? "Proportion" : "Mean";
+      const moe = reqNum(opts.moe ?? extra.moe, "Margin of error");
       const data = await postStat<Record<string, unknown>>("/api/power/estimation", {
         parameter: param,
         margin_of_error: moe,
         confidence: conf,
-        planning_stdev: param === "Mean" ? reqNum(extra.planStdev, "Planning StDev") : null,
-        planning_proportion: param === "Proportion" ? reqNum(extra.planProp ?? "0.5", "Planning Proportion") : 0.5,
+        planning_stdev: param === "Mean" ? reqNum(opts.planStdev ?? extra.planStdev, "Planning StDev") : null,
+        planning_proportion: param === "Proportion" ? reqNum(opts.planProp ?? extra.planProp ?? "0.5", "Planning Proportion") : 0.5,
       });
       onResult(`Sample Size for Estimation (${param})`, toolId, data);
       return;
     }
     case "power-calculate": {
-      const testType = (extra.pwrTest ?? "2-Sample t") as any;
-      const effList = (extra.effects ?? "")
+      const testType = (opts.pwrTest ?? extra.pwrTest ?? "2-Sample t") as any;
+      const effList = String(opts.effects ?? extra.effects ?? "")
         .split(",")
         .map((s) => Number(s.trim()))
         .filter((v) => Number.isFinite(v));
       if (effList.length === 0) throw new Error("Enter at least one Difference / Comparison Proportion.");
-      const ssList = extra.sampleSizes?.trim()
-        ? extra.sampleSizes.split(",").map((s) => Number(s.trim())).filter((v) => Number.isFinite(v))
+      const rawSs = opts.sampleSizes ?? extra.sampleSizes;
+      const rawPw = opts.targetPowers ?? extra.targetPowers;
+      const ssList = rawSs && String(rawSs).trim()
+        ? String(rawSs).split(",").map((s) => Number(s.trim())).filter((v) => Number.isFinite(v))
         : null;
-      const pwList = extra.targetPowers?.trim()
-        ? extra.targetPowers.split(",").map((s) => Number(s.trim())).filter((v) => Number.isFinite(v))
+      const pwList = rawPw && String(rawPw).trim()
+        ? String(rawPw).split(",").map((s) => Number(s.trim())).filter((v) => Number.isFinite(v))
         : null;
+      const rawStdev = opts.planStdev ?? extra.planStdev;
+      const rawBaseP = opts.baseProp ?? extra.baseProp;
+      const rawK = opts.nLevels ?? extra.nLevels;
       const data = await postStat<Record<string, unknown>>("/api/power/calculate", {
         test_type: testType,
         effects: effList,
         alpha,
-        stdev: extra.planStdev?.trim() ? Number(extra.planStdev) : null,
+        stdev: rawStdev !== undefined && String(rawStdev).trim() !== "" ? Number(rawStdev) : null,
         sample_sizes: ssList,
         target_powers: pwList,
-        baseline_proportion: extra.baseProp?.trim() ? Number(extra.baseProp) : null,
-        n_levels: extra.nLevels?.trim() ? Number(extra.nLevels) : null,
+        baseline_proportion: rawBaseP !== undefined && String(rawBaseP).trim() !== "" ? Number(rawBaseP) : null,
+        n_levels: rawK !== undefined && String(rawK).trim() !== "" ? Number(rawK) : null,
       });
       onResult(`Power & Sample Size: ${testType}`, toolId, data);
       return;
@@ -719,7 +817,8 @@ export async function runExpandedTool(
         factor_columns: multiCols.map((id) => getSlice(id, resp.length)),
         covariate_names: ctx.multiCols2.map(colLabel),
         covariate_columns: ctx.multiCols2.map((id) => getSlice(id, resp.length)),
-        include_interactions: extra.glmInter === "yes",
+        include_interactions: opts.glmInter === "yes" || opts.glmInter === true,
+        confidence: conf,
       });
       onResult(`General Linear Model: ${colLabel(primaryCol)}`, toolId, data);
       return;
@@ -745,7 +844,7 @@ export async function runExpandedTool(
         response_columns: multiCols.map((id) => getSlice(id, maxLen)),
         factor_names: ctx.multiCols2.map(colLabel),
         factor_columns: ctx.multiCols2.map((id) => getSlice(id, maxLen)),
-        include_interactions: extra.glmInter === "yes",
+        include_interactions: opts.glmInter === "yes" || opts.glmInter === true,
       });
       onResult(`General MANOVA (${multiCols.map(colLabel).join(", ")})`, toolId, data);
       return;
@@ -758,7 +857,8 @@ export async function runExpandedTool(
         response: resp,
         predictor_names: multiCols.map(colLabel),
         predictors: multiCols.map((id) => getSlice(id, resp.length)),
-        link: (extra.ordLink ?? "logit") as "logit" | "probit" | "cloglog",
+        link: (opts.ordLink ?? "logit") as "logit" | "probit" | "cloglog",
+        confidence: conf,
       });
       onResult(`Ordinal Logistic Regression: ${colLabel(primaryCol)}`, toolId, data);
       return;
@@ -771,7 +871,8 @@ export async function runExpandedTool(
         response: resp,
         predictor_names: multiCols.map(colLabel),
         predictors: multiCols.map((id) => getSlice(id, resp.length)),
-        reference_level: extra.refLevel?.trim() ? extra.refLevel.trim() : null,
+        reference_level: opts.refLevel?.trim() ? opts.refLevel.trim() : null,
+        confidence: conf,
       });
       onResult(`Nominal Logistic Regression: ${colLabel(primaryCol)}`, toolId, data);
       return;
@@ -779,7 +880,7 @@ export async function runExpandedTool(
     case "orthogonal-regression": {
       if (!secondaryCol) throw new Error("Select Predictor (X) column.");
       const yVals = getSlice(primaryCol);
-      const ratio = reqNum(extra.errVarRatio ?? "1.0", "Error variance ratio (Var(Y)/Var(X))");
+      const ratio = reqNum(opts.errVarRatio ?? "1.0", "Error variance ratio (Var(Y)/Var(X))");
       const data = await postStat<Record<string, unknown>>("/api/regression/orthogonal", {
         y_name: colLabel(primaryCol),
         x_name: colLabel(secondaryCol),
@@ -794,27 +895,28 @@ export async function runExpandedTool(
     case "pls-regression": {
       if (multiCols.length < 1) throw new Error("Select at least 1 Predictor column.");
       const resp = getSlice(primaryCol);
-      const nComp = extra.plsComponents?.trim() ? Number(extra.plsComponents) : null;
+      const nComp = opts.plsComponents?.trim() ? Number(opts.plsComponents) : null;
       const data = await postStat<Record<string, unknown>>("/api/regression/pls", {
         response_name: colLabel(primaryCol),
         response: resp,
         predictor_names: multiCols.map(colLabel),
         predictors: multiCols.map((id) => getSlice(id, resp.length)),
         n_components: nComp,
-        standardize: extra.standardize !== "no",
+        standardize: opts.standardize !== "no",
       });
       onResult(`PLS Regression: ${colLabel(primaryCol)}`, toolId, data);
       return;
     }
     case "ts-arima": {
-      const pVal = Number(extra.arimaP ?? "1") || 0;
-      const dVal = Number(extra.arimaD ?? "0") || 0;
-      const qVal = Number(extra.arimaQ ?? "0") || 0;
-      const spVal = Number(extra.sarimaP ?? "0") || 0;
-      const sdVal = Number(extra.sarimaD ?? "0") || 0;
-      const sqVal = Number(extra.sarimaQ ?? "0") || 0;
-      const sPer = Number(extra.sarimaS ?? "0") || 0;
-      const horizon = Math.max(0, Number(extra.horizon ?? "0") || 0);
+      const pVal = Number(opts.arimaP ?? extra.arimaP ?? "1") || 0;
+      const dVal = Number(opts.arimaD ?? extra.arimaD ?? "0") || 0;
+      const qVal = Number(opts.arimaQ ?? extra.arimaQ ?? "0") || 0;
+      const spVal = Number(opts.sarimaP ?? extra.sarimaP ?? "0") || 0;
+      const sdVal = Number(opts.sarimaD ?? extra.sarimaD ?? "0") || 0;
+      const sqVal = Number(opts.sarimaQ ?? extra.sarimaQ ?? "0") || 0;
+      const sPer = Number(opts.sarimaS ?? extra.sarimaS ?? "0") || 0;
+      const horizon = Math.max(0, Number(opts.horizon ?? extra.horizon ?? "0") || 0);
+      const incConst = (opts.arimaConst ?? extra.arimaConst) !== "no";
       const data = await postStat<Record<string, unknown>>("/api/timeseries/arima", {
         variable_name: colLabel(primaryCol),
         values: getSlice(primaryCol),
@@ -825,7 +927,7 @@ export async function runExpandedTool(
         D: sdVal,
         Q: sqVal,
         s: sPer,
-        include_constant: extra.arimaConst !== "no",
+        include_constant: incConst,
         forecast_horizon: horizon,
         confidence: conf,
       });
@@ -833,28 +935,33 @@ export async function runExpandedTool(
       return;
     }
     case "ts-winters": {
-      const per = reqNum(extra.seasonalPeriod, "Seasonal length (period)");
-      const horizon = Math.max(0, Number(extra.horizon ?? "0") || 0);
+      const per = reqNum(opts.seasonalPeriod ?? extra.seasonalPeriod, "Seasonal length (period)");
+      const horizon = Math.max(0, Number(opts.horizon ?? extra.horizon ?? "0") || 0);
+      const wType = (opts.wintersType ?? extra.wintersType) === "mul" ? "mul" : "add";
+      const rawLw = opts.tsWeight ?? extra.tsWeight;
+      const rawTw = opts.tsTrendWeight ?? extra.tsTrendWeight;
+      const rawSw = opts.tsSeasWeight ?? extra.tsSeasWeight;
       const data = await postStat<Record<string, unknown>>("/api/timeseries/winters", {
         variable_name: colLabel(primaryCol),
         values: getSlice(primaryCol),
         seasonal_period: per,
-        seasonal_type: extra.wintersType === "mul" ? "mul" : "add",
-        level_weight: extra.tsWeight?.trim() ? Number(extra.tsWeight) : null,
-        trend_weight: extra.tsTrendWeight?.trim() ? Number(extra.tsTrendWeight) : null,
-        seasonal_weight: extra.tsSeasWeight?.trim() ? Number(extra.tsSeasWeight) : null,
+        seasonal_type: wType,
+        level_weight: rawLw !== undefined && String(rawLw).trim() !== "" ? Number(rawLw) : null,
+        trend_weight: rawTw !== undefined && String(rawTw).trim() !== "" ? Number(rawTw) : null,
+        seasonal_weight: rawSw !== undefined && String(rawSw).trim() !== "" ? Number(rawSw) : null,
         forecast_horizon: horizon,
       });
       onResult(`Winters' Method: ${colLabel(primaryCol)}`, toolId, data);
       return;
     }
     case "ts-decomposition": {
-      const per = reqNum(extra.seasonalPeriod, "Seasonal length (period)");
+      const per = reqNum(opts.seasonalPeriod ?? extra.seasonalPeriod, "Seasonal length (period)");
+      const dModel = (opts.decompModel ?? extra.decompModel) === "multiplicative" ? "multiplicative" : "additive";
       const data = await postStat<Record<string, unknown>>("/api/timeseries/decomposition", {
         variable_name: colLabel(primaryCol),
         values: getSlice(primaryCol),
         seasonal_period: per,
-        model: extra.decompModel === "multiplicative" ? "multiplicative" : "additive",
+        model: dModel,
       });
       onResult(`Decomposition: ${colLabel(primaryCol)}`, toolId, data);
       return;
@@ -862,7 +969,8 @@ export async function runExpandedTool(
     case "ts-ccf": {
       if (!secondaryCol) throw new Error("Select Second Series (Y) column.");
       const xVals = getSlice(primaryCol);
-      const ml = extra.maxLag?.trim() ? Number(extra.maxLag) : null;
+      const rawMl = opts.maxLag ?? extra.maxLag;
+      const ml = rawMl !== undefined && String(rawMl).trim() !== "" ? Number(rawMl) : null;
       const data = await postStat<Record<string, unknown>>("/api/timeseries/ccf", {
         x_name: colLabel(primaryCol),
         y_name: colLabel(secondaryCol),
@@ -877,7 +985,7 @@ export async function runExpandedTool(
       if (multiCols.length < 2) throw new Error("Select at least 2 numeric Variables.");
       const maxLen = Math.max(...multiCols.map((id) => getSlice(id).length));
       const sgCol = secondaryCol ? getSlice(secondaryCol, maxLen) : null;
-      const t2Alpha = Number(extra.t2Alpha ?? "0.0027") || 0.0027;
+      const t2Alpha = Number(opts.t2Alpha ?? "0.0027") || 0.0027;
       const data = await postStat<Record<string, unknown>>("/api/spc/hotelling-t2", {
         columns: multiCols.map((id) => getSlice(id, maxLen)),
         labels: multiCols.map(colLabel),
@@ -894,8 +1002,8 @@ export async function runExpandedTool(
         throw new Error("Select Response, Subject, Period, Sequence, and Treatment columns.");
       }
       const resp = getSlice(primaryCol);
-      const lb = reqNum(extra.lowerBound, "Lower equivalence limit");
-      const ub = reqNum(extra.upperBound, "Upper equivalence limit");
+      const lb = reqNum(opts.lowerBound ?? extra.lowerBound, "Lower equivalence limit");
+      const ub = reqNum(opts.upperBound ?? extra.upperBound, "Upper equivalence limit");
       const data = await postStat<Record<string, unknown>>("/api/equivalence/crossover-2x2", {
         response_name: colLabel(primaryCol),
         response: resp,
@@ -913,28 +1021,32 @@ export async function runExpandedTool(
     case "mv-factor": {
       if (multiCols.length < 2) throw new Error("Select at least 2 numeric variables for Factor Analysis.");
       const maxLen = Math.max(...multiCols.map((id) => getSlice(id).length));
-      const nf = extra.nFactors?.trim() ? Number(extra.nFactors) : null;
+      const rawNf = opts.nFactors ?? extra.nFactors;
+      const nf = rawNf !== undefined && String(rawNf).trim() !== "" ? Number(rawNf) : null;
+      const method = (opts.faMethod ?? extra.faMethod) === "ml" ? "ml" : "pc";
+      const rotation = (opts.faRot ?? extra.faRot ?? "varimax") as "none" | "varimax" | "quartimax";
       const data = await postStat<Record<string, unknown>>("/api/multivariate/factor", {
         columns: multiCols.map((id) => getSlice(id, maxLen)),
         labels: multiCols.map(colLabel),
         n_factors: nf,
-        method: extra.faMethod === "ml" ? "ml" : "pc",
-        rotation: (extra.faRot ?? "varimax") as "none" | "varimax" | "quartimax",
+        method,
+        rotation,
       });
-      onResult(`Factor Analysis (${extra.faMethod === "ml" ? "ML" : "PC"})`, toolId, data);
+      onResult(`Factor Analysis (${method === "ml" ? "ML" : "PC"})`, toolId, data);
       return;
     }
     case "mv-discriminant": {
       if (multiCols.length < 1) throw new Error("Select at least 1 continuous predictor.");
       const grp = getSlice(primaryCol);
+      const daMethod = (opts.daMethod ?? extra.daMethod) === "quadratic" ? "quadratic" : "linear";
       const data = await postStat<Record<string, unknown>>("/api/multivariate/discriminant", {
         group_name: colLabel(primaryCol),
         group_col: grp,
         predictor_names: multiCols.map(colLabel),
         predictor_columns: multiCols.map((id) => getSlice(id, grp.length)),
-        method: extra.daMethod === "quadratic" ? "quadratic" : "linear",
+        method: daMethod,
       });
-      onResult(`Discriminant Analysis (${extra.daMethod === "quadratic" ? "Quadratic" : "Linear"})`, toolId, data);
+      onResult(`Discriminant Analysis (${daMethod === "quadratic" ? "Quadratic" : "Linear"})`, toolId, data);
       return;
     }
     case "mv-correspondence": {
@@ -954,12 +1066,14 @@ export async function runExpandedTool(
     case "mv-var-cluster": {
       if (multiCols.length < 2) throw new Error("Select at least 2 numeric variables to cluster.");
       const maxLen = Math.max(...multiCols.map((id) => getSlice(id).length));
-      const k = Math.max(1, reqNum(extra.nClusters ?? "2", "Number of clusters"));
+      const k = Math.max(1, reqNum(String(opts.nClusters ?? extra.nClusters ?? "2"), "Number of clusters"));
+      const dist = (opts.vcDist ?? extra.vcDist) === "corr" ? "corr" : "abs_corr";
+      const linkage = (opts.vcLink ?? extra.vcLink ?? "average") as "average" | "complete" | "single" | "ward";
       const data = await postStat<Record<string, unknown>>("/api/multivariate/variable-cluster", {
         columns: multiCols.map((id) => getSlice(id, maxLen)),
         labels: multiCols.map(colLabel),
-        distance: extra.vcDist === "corr" ? "corr" : "abs_corr",
-        linkage_method: (extra.vcLink ?? "average") as "average" | "complete" | "single" | "ward",
+        distance: dist,
+        linkage_method: linkage,
         n_clusters: k,
       });
       onResult(`Variable Clustering (${k} clusters)`, toolId, data);
@@ -969,13 +1083,14 @@ export async function runExpandedTool(
       if (multiCols.length < 1) throw new Error("Select at least 1 predictor column.");
       const times = getSlice(primaryCol);
       const censor = secondaryCol ? getSlice(secondaryCol, times.length) : null;
+      const ties = (opts.coxTies ?? extra.coxTies) === "efron" ? "efron" : "breslow";
       const data = await postStat<Record<string, unknown>>("/api/reliability/cox", {
         time_name: colLabel(primaryCol),
         times,
         censor,
         predictor_names: multiCols.map(colLabel),
         predictors: multiCols.map((id) => getSlice(id, times.length)),
-        ties: extra.coxTies === "efron" ? "efron" : "breslow",
+        ties,
         confidence: conf,
       });
       onResult(`Cox PH Regression: ${colLabel(primaryCol)}`, toolId, data);
@@ -999,7 +1114,7 @@ export async function runExpandedTool(
       if (multiCols.length < 1) throw new Error("Select at least 1 predictor column.");
       const times = getSlice(primaryCol);
       const censor = secondaryCol ? getSlice(secondaryCol, times.length) : null;
-      const dist = (extra.lifeDist ?? "weibull") as "weibull" | "lognormal" | "exponential";
+      const dist = (opts.lifeDist ?? extra.lifeDist ?? "weibull") as "weibull" | "lognormal" | "exponential";
       const data = await postStat<Record<string, unknown>>("/api/reliability/life-regression", {
         time_name: colLabel(primaryCol),
         times,
@@ -1016,9 +1131,9 @@ export async function runExpandedTool(
       if (!secondaryCol) throw new Error("Select Accelerating Stress column.");
       const times = getSlice(primaryCol);
       const censor = thirdCol ? getSlice(thirdCol, times.length) : null;
-      const useS = reqNum(extra.useStress, "Design / Use Stress level");
-      const rel = (extra.altRel ?? "arrhenius") as "arrhenius" | "power" | "linear";
-      const dist = (extra.lifeDist ?? "weibull") as "weibull" | "lognormal" | "exponential";
+      const useS = reqNum(opts.useStress ?? extra.useStress, "Design / Use Stress level");
+      const rel = (opts.altRel ?? extra.altRel ?? "arrhenius") as "arrhenius" | "power" | "linear";
+      const dist = (opts.lifeDist ?? extra.lifeDist ?? "weibull") as "weibull" | "lognormal" | "exponential";
       const data = await postStat<Record<string, unknown>>("/api/reliability/alt", {
         time_name: colLabel(primaryCol),
         stress_name: colLabel(secondaryCol),
@@ -1036,10 +1151,11 @@ export async function runExpandedTool(
     case "rel-warranty": {
       const times = getSlice(primaryCol);
       const censor = secondaryCol ? getSlice(secondaryCol, times.length) : null;
-      const units = reqNum(extra.unitsAtRisk, "Units at risk in fleet");
-      const horizon = reqNum(extra.warrantyPeriods, "Warranty periods horizon");
-      const dist = (extra.lifeDist ?? "weibull") as "weibull" | "lognormal" | "exponential";
-      const cpf = extra.costPerFail?.trim() ? Number(extra.costPerFail) : null;
+      const units = reqNum(opts.unitsAtRisk ?? extra.unitsAtRisk, "Units at risk in fleet");
+      const horizon = reqNum(opts.warrantyPeriods ?? extra.warrantyPeriods, "Warranty periods horizon");
+      const dist = (opts.lifeDist ?? extra.lifeDist ?? "weibull") as "weibull" | "lognormal" | "exponential";
+      const rawCpf = opts.costPerFail ?? extra.costPerFail;
+      const cpf = rawCpf !== undefined && String(rawCpf).trim() !== "" ? Number(rawCpf) : null;
       const data = await postStat<Record<string, unknown>>("/api/reliability/warranty", {
         time_name: colLabel(primaryCol),
         times,
@@ -1048,6 +1164,7 @@ export async function runExpandedTool(
         warranty_periods: horizon,
         distribution: dist,
         cost_per_failure: cpf,
+        confidence: conf,
       });
       onResult(`Warranty Analysis (${dist}): ${colLabel(primaryCol)}`, toolId, data);
       return;
@@ -1055,9 +1172,10 @@ export async function runExpandedTool(
     case "doe-analyze-mixture": {
       if (multiCols.length < 2) throw new Error("Select at least 2 Mixture Component columns.");
       const resp = getSlice(primaryCol);
-      const mdl = (extra.mixModel ?? "quadratic") as "linear" | "quadratic" | "special-cubic" | "full-cubic";
-      const goal = (extra.mixGoal ?? "maximize") as "none" | "maximize" | "minimize" | "target";
-      const targ = extra.mixTarget?.trim() ? Number(extra.mixTarget) : null;
+      const mdl = (opts.mixModel ?? extra.mixModel ?? "quadratic") as "linear" | "quadratic" | "special-cubic" | "full-cubic";
+      const goal = (opts.mixGoal ?? extra.mixGoal ?? "maximize") as "none" | "maximize" | "minimize" | "target";
+      const rawTarget = opts.mixTarget ?? extra.mixTarget;
+      const targ = rawTarget !== undefined && String(rawTarget).trim() !== "" ? Number(rawTarget) : null;
       const data = await postStat<Record<string, unknown>>("/api/doe/analyze-mixture", {
         response_name: colLabel(primaryCol),
         response: resp,
@@ -1066,6 +1184,7 @@ export async function runExpandedTool(
         model: mdl,
         optimize_goal: goal,
         optimize_target: targ,
+        confidence: conf,
       });
       onResult(`Mixture Design Analysis (${mdl}): ${colLabel(primaryCol)}`, toolId, data);
       return;
@@ -1128,6 +1247,57 @@ export const ExpandedToolFields: React.FC<{ ctx: ExpandedPanelContext }> = ({ ct
         </div>
       )}
 
+      {toolId === "variance-2sample" && (
+        <div className="field-row">
+          <label>Data Arrangement:</label>
+          <select
+            className="mt-select"
+            value={extra.var2Mode ?? "separate"}
+            onChange={(e) => {
+              setExtraVal("var2Mode", e.target.value);
+              setFocusedField("primary");
+            }}
+          >
+            <option value="separate">Samples in different columns</option>
+            <option value="stacked">Both samples in one column (Response + Sample IDs)</option>
+          </select>
+        </div>
+      )}
+
+      {toolId === "moods-median" && (
+        <div className="field-row">
+          <label>Data Arrangement:</label>
+          <select
+            className="mt-select"
+            value={extra.moodsMode ?? "separate"}
+            onChange={(e) => {
+              setExtraVal("moodsMode", e.target.value);
+              setFocusedField(e.target.value === "stacked" ? "primary" : "multi");
+            }}
+          >
+            <option value="separate">Separate sample columns (2+)</option>
+            <option value="stacked">Stacked response column (Response + Factor)</option>
+          </select>
+        </div>
+      )}
+
+      {toolId === "friedman" && (
+        <div className="field-row">
+          <label>Study Design Input Format:</label>
+          <select
+            className="mt-select"
+            value={extra.friedmanMode ?? "wide"}
+            onChange={(e) => {
+              setExtraVal("friedmanMode", e.target.value);
+              setFocusedField(e.target.value === "stacked" ? "primary" : "multi");
+            }}
+          >
+            <option value="wide">Wide columns (Columns = Treatments, Rows = Blocks)</option>
+            <option value="stacked">Stacked columns (Response + Treatment + Block)</option>
+          </select>
+        </div>
+      )}
+
       {toolId === "equal-variances" && extra.evMode === "separate" ? (
         colSlot(
           "Responses (in separate columns, 2+):",
@@ -1137,11 +1307,15 @@ export const ExpandedToolFields: React.FC<{ ctx: ExpandedPanelContext }> = ({ ct
         )
       ) : (
         <>
-      {(!EXPANDED_NO_PRIMARY_COL.has(toolId) ||
-        ((toolId === "poisson-rate-1sample" || toolId === "poisson-rate-2sample") && extra.poissonMode === "raw")) &&
+      {((!EXPANDED_NO_PRIMARY_COL.has(toolId) ||
+        ((toolId === "poisson-rate-1sample" || toolId === "poisson-rate-2sample") && extra.poissonMode === "raw") ||
+        (toolId === "moods-median" && extra.moodsMode === "stacked") ||
+        (toolId === "friedman" && extra.friedmanMode === "stacked"))) &&
         colSlot(
-          toolId === "fitted-line" || toolId === "binary-logistic" || toolId === "poisson-regression" || toolId === "two-way-anova" || toolId === "equal-variances" || toolId === "taguchi-analyze" || toolId === "glm" || toolId === "nested-anova" || toolId === "ordinal-logistic" || toolId === "nominal-logistic" || toolId === "orthogonal-regression" || toolId === "pls-regression" || toolId === "equiv-crossover-2x2" || toolId === "doe-analyze-mixture"
+          toolId === "fitted-line" || toolId === "binary-logistic" || toolId === "poisson-regression" || toolId === "two-way-anova" || toolId === "equal-variances" || toolId === "taguchi-analyze" || toolId === "glm" || toolId === "nested-anova" || toolId === "ordinal-logistic" || toolId === "nominal-logistic" || toolId === "orthogonal-regression" || toolId === "pls-regression" || toolId === "equiv-crossover-2x2" || toolId === "doe-analyze-mixture" || (toolId === "moods-median" && extra.moodsMode === "stacked") || (toolId === "friedman" && extra.friedmanMode === "stacked")
             ? "Response (Y):"
+            : toolId === "variance-2sample" && extra.var2Mode === "stacked"
+              ? "Samples (stacked column):"
             : toolId === "poisson-rate-1sample"
               ? "Counts column:"
               : toolId === "poisson-rate-2sample"
@@ -1168,6 +1342,8 @@ export const ExpandedToolFields: React.FC<{ ctx: ExpandedPanelContext }> = ({ ct
         )}
 
       {(toolId === "variance-2sample" ||
+        (toolId === "moods-median" && extra.moodsMode === "stacked") ||
+        (toolId === "friedman" && extra.friedmanMode === "stacked") ||
         toolId === "equiv-2sample" ||
         toolId === "equiv-paired" ||
         toolId === "equiv-crossover-2x2" ||
@@ -1226,7 +1402,13 @@ export const ExpandedToolFields: React.FC<{ ctx: ExpandedPanelContext }> = ({ ct
                                           ? "Category names column (optional):"
                                           : toolId === "rel-weibull" || toolId === "rel-cox" || toolId === "rel-life-regression" || toolId === "rel-warranty"
                                             ? "Censor column (1=Fail, 0=Censored, opt.):"
-                                            : "Sample 2:",
+                                            : toolId === "moods-median" && extra.moodsMode === "stacked"
+                                              ? "Factor:"
+                                              : toolId === "friedman" && extra.friedmanMode === "stacked"
+                                                ? "Treatment:"
+                                                : toolId === "variance-2sample" && extra.var2Mode === "stacked"
+                                                  ? "Sample IDs column:"
+                                                  : "Sample 2:",
           secondaryCol ? colLabel(secondaryCol) : "",
           "secondary",
           () => setSecondaryCol("")
@@ -1234,10 +1416,12 @@ export const ExpandedToolFields: React.FC<{ ctx: ExpandedPanelContext }> = ({ ct
         </>
       )}
 
-      {(toolId === "two-way-anova" || toolId === "attribute-agreement" || toolId === "gage-rr-nested" || toolId === "equiv-crossover-2x2" || toolId === "mv-correspondence" || toolId === "rel-probit" || toolId === "rel-alt") &&
+      {(toolId === "two-way-anova" || (toolId === "friedman" && extra.friedmanMode === "stacked") || toolId === "attribute-agreement" || toolId === "gage-rr-nested" || toolId === "equiv-crossover-2x2" || toolId === "mv-correspondence" || toolId === "rel-probit" || toolId === "rel-alt") &&
         colSlot(
           toolId === "two-way-anova"
             ? "Factor B:"
+            : toolId === "friedman"
+              ? "Block:"
             : toolId === "rel-probit"
               ? "Number of Trials column (opt., blank=1):"
               : toolId === "rel-alt"
@@ -1271,8 +1455,8 @@ export const ExpandedToolFields: React.FC<{ ctx: ExpandedPanelContext }> = ({ ct
         toolId === "mv-var-cluster" ||
         toolId === "taguchi-analyze" ||
         toolId === "doe-analyze-mixture" ||
-        toolId === "moods-median" ||
-        toolId === "friedman" ||
+        (toolId === "moods-median" && extra.moodsMode !== "stacked") ||
+        (toolId === "friedman" && extra.friedmanMode !== "stacked") ||
         toolId === "mv-pca" ||
         toolId === "mv-kmeans" ||
         toolId === "attribute-agreement") &&
@@ -1408,6 +1592,7 @@ export const ExpandedToolFields: React.FC<{ ctx: ExpandedPanelContext }> = ({ ct
           <select className="mt-select" value={extra.corrMethod ?? "pearson"} onChange={(e) => setExtraVal("corrMethod", e.target.value)}>
             <option value="pearson">Pearson product moment</option>
             <option value="spearman">Spearman rank correlation</option>
+            <option value="covariance">Covariance matrix (unstandardized)</option>
           </select>
         </div>
       )}

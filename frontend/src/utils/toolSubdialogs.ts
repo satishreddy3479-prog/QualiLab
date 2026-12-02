@@ -138,6 +138,7 @@ export const TOOL_SUBDIALOG_MAP: Record<AnalysisToolId, ToolSubDialogDef> = {
       descStats: [...DESCRIPTIVE_STATS_DEFAULT],
       graphHistogram: false,
       graphHistNormal: false,
+      graphIndividual: false,
       graphBoxplot: false,
     },
   },
@@ -202,6 +203,7 @@ export const TOOL_SUBDIALOG_MAP: Record<AnalysisToolId, ToolSubDialogDef> = {
     storageOptions: [{ id: "corr_matrix", label: "Correlation matrix", colPrefix: "CORR" }],
     defaultSubValues: {
       corrMethod: "pearson",
+      missingMode: "listwise",
       showPValues: true,
       graphMatrix: true,
       storage: [],
@@ -220,7 +222,7 @@ export const TOOL_SUBDIALOG_MAP: Record<AnalysisToolId, ToolSubDialogDef> = {
   },
   "grubbs-outlier": {
     buttons: [{ key: "options", label: "Options..." }],
-    defaultSubValues: { alpha: "0.05" },
+    defaultSubValues: { alpha: "0.05", grubbsAlt: "two-sided" },
   },
   "poisson-gof": {
     buttons: [
@@ -310,7 +312,7 @@ export const TOOL_SUBDIALOG_MAP: Record<AnalysisToolId, ToolSubDialogDef> = {
       { id: "event_prob", label: "Event probabilities", colPrefix: "EPRO" },
       { id: "deviance_res", label: "Deviance residuals", colPrefix: "DRES" },
     ],
-    defaultSubValues: { confidence: "95", showPlots: true, storage: [] },
+    defaultSubValues: { binLink: "logit", eventLevel: "", confidence: "95", showPlots: true, storage: [] },
   },
   "ordinal-logistic": {
     buttons: [
@@ -370,7 +372,7 @@ export const TOOL_SUBDIALOG_MAP: Record<AnalysisToolId, ToolSubDialogDef> = {
       { key: "storage", label: "Storage..." },
     ],
     storageOptions: BASIC_FIT_RES_STORAGE,
-    defaultSubValues: { confidence: "95", showPlots: true, storage: [] },
+    defaultSubValues: { twoWayInter: true, confidence: "95", showPlots: true, storage: [] },
   },
   glm: {
     buttons: [
@@ -466,6 +468,7 @@ export const TOOL_SUBDIALOG_MAP: Record<AnalysisToolId, ToolSubDialogDef> = {
     ],
     storageOptions: BASIC_FIT_RES_STORAGE,
     defaultSubValues: {
+      confidence: "95",
       mixModel: "quadratic",
       mixGoal: "maximize",
       mixTarget: "",
@@ -476,7 +479,7 @@ export const TOOL_SUBDIALOG_MAP: Record<AnalysisToolId, ToolSubDialogDef> = {
 
   /* ==================== CONTROL CHARTS ==================== */
   "imr-chart": {
-    buttons: [{ key: "chart_options", label: "I-MR Options...", tabs: ["options", "estimate", "tests", "stages", "storage"] }],
+    buttons: [{ key: "chart_options", label: "I-MR Options...", tabs: ["options", "estimate", "transform", "tests", "stages", "storage"] }],
     storageOptions: SPC_VAR_STORAGE,
     defaultSubValues: {
       historicalMean: "",
@@ -485,6 +488,9 @@ export const TOOL_SUBDIALOG_MAP: Record<AnalysisToolId, ToolSubDialogDef> = {
       mrLength: "2",
       useUnbiasing: true,
       omitPoints: "",
+      transform: "none",
+      boxcoxMode: "optimal",
+      boxcoxLambda: "",
       enabledTests: [...NELSON_RULES_DEFAULT],
       nelsonK: { ...NELSON_K_DEFAULTS },
       stageCol: "",
@@ -492,7 +498,7 @@ export const TOOL_SUBDIALOG_MAP: Record<AnalysisToolId, ToolSubDialogDef> = {
     },
   },
   "xbar-r-chart": {
-    buttons: [{ key: "chart_options", label: "Xbar-R Options...", tabs: ["options", "estimate", "tests", "stages", "storage"] }],
+    buttons: [{ key: "chart_options", label: "Xbar-R Options...", tabs: ["options", "estimate", "transform", "tests", "stages", "storage"] }],
     storageOptions: SPC_VAR_STORAGE,
     defaultSubValues: {
       historicalMean: "",
@@ -500,6 +506,9 @@ export const TOOL_SUBDIALOG_MAP: Record<AnalysisToolId, ToolSubDialogDef> = {
       estimateMethod: "rbar",
       useUnbiasing: true,
       omitPoints: "",
+      transform: "none",
+      boxcoxMode: "optimal",
+      boxcoxLambda: "",
       enabledTests: [...NELSON_RULES_DEFAULT],
       nelsonK: { ...NELSON_K_DEFAULTS },
       stageCol: "",
@@ -507,7 +516,7 @@ export const TOOL_SUBDIALOG_MAP: Record<AnalysisToolId, ToolSubDialogDef> = {
     },
   },
   "xbar-s-chart": {
-    buttons: [{ key: "chart_options", label: "Xbar-S Options...", tabs: ["options", "estimate", "tests", "stages", "storage"] }],
+    buttons: [{ key: "chart_options", label: "Xbar-S Options...", tabs: ["options", "estimate", "transform", "tests", "stages", "storage"] }],
     storageOptions: SPC_VAR_STORAGE,
     defaultSubValues: {
       historicalMean: "",
@@ -515,6 +524,9 @@ export const TOOL_SUBDIALOG_MAP: Record<AnalysisToolId, ToolSubDialogDef> = {
       estimateMethod: "pooled",
       useUnbiasing: true,
       omitPoints: "",
+      transform: "none",
+      boxcoxMode: "optimal",
+      boxcoxLambda: "",
       enabledTests: [...NELSON_RULES_DEFAULT],
       nelsonK: { ...NELSON_K_DEFAULTS },
       stageCol: "",
@@ -562,9 +574,15 @@ export const TOOL_SUBDIALOG_MAP: Record<AnalysisToolId, ToolSubDialogDef> = {
     },
   },
   "laney-attribute": {
-    buttons: [{ key: "chart_options", label: "Laney Chart Options...", tabs: ["options", "storage"] }],
+    buttons: [{ key: "chart_options", label: "Laney Chart Options...", tabs: ["options", "tests", "storage"] }],
     storageOptions: SPC_ATTR_STORAGE,
-    defaultSubValues: { laneyKind: "Laney-P", storage: [] },
+    defaultSubValues: {
+      laneyKind: "Laney-P",
+      historicalParam: "",
+      enabledTests: [1, 2, 3, 4],
+      nelsonK: { ...NELSON_K_DEFAULTS },
+      storage: [],
+    },
   },
   "ewma-chart": {
     buttons: [{ key: "chart_options", label: "EWMA Options...", tabs: ["options", "estimate", "storage"] }],
@@ -804,7 +822,7 @@ export const TOOL_SUBDIALOG_MAP: Record<AnalysisToolId, ToolSubDialogDef> = {
   "mann-whitney": HYPOTHESIS_OPTIONS_GRAPHS,
   "kruskal-wallis": {
     buttons: [{ key: "options", label: "Options..." }],
-    defaultSubValues: { confidence: "95" },
+    defaultSubValues: { confidence: "95", alpha: "0.05" },
   },
   "moods-median": {
     buttons: [
@@ -833,7 +851,7 @@ export const TOOL_SUBDIALOG_MAP: Record<AnalysisToolId, ToolSubDialogDef> = {
       { key: "options", label: "Options..." },
       { key: "graphs", label: "Graphs..." },
     ],
-    defaultSubValues: { alpha: "0.05", showPlots: true },
+    defaultSubValues: { alpha: "0.05", equivEqualVar: false, showPlots: true },
   },
   "equiv-paired": {
     buttons: [
@@ -914,7 +932,7 @@ export const TOOL_SUBDIALOG_MAP: Record<AnalysisToolId, ToolSubDialogDef> = {
       { id: "pred_fails", label: "Expected Failures per Period", colPrefix: "PFAIL" },
       { id: "cum_fails", label: "Cumulative Failures", colPrefix: "CFAIL" },
     ],
-    defaultSubValues: { lifeDist: "weibull", showPlots: true, storage: [] },
+    defaultSubValues: { lifeDist: "weibull", confidence: "95", showPlots: true, storage: [] },
   },
 
   /* ==================== MULTIVARIATE ==================== */

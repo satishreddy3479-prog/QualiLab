@@ -59,14 +59,25 @@ def sign_test_1sample(
 
     # Nonparametric order-statistic CI for median
     sorted_vals = np.sort(arr)
-    target_tail = (1.0 - confidence) / 2.0
+    target_tail = (1.0 - confidence) if alternative != "two-sided" else (1.0 - confidence) / 2.0
     # Find largest k (1-indexed) such that P(Binomial(n, 0.5) <= k-1) <= target_tail
     k = 1
     while k < n_total // 2 and float(stats.binom.cdf(k, n_total, 0.5)) <= target_tail:
         k += 1
-    ci_low = float(sorted_vals[max(0, k - 1)])
-    ci_high = float(sorted_vals[min(n_total - 1, n_total - k)])
-    achieved_conf = 1.0 - 2.0 * float(stats.binom.cdf(max(0, k - 1), n_total, 0.5)) if n_total >= 2 else confidence
+    raw_lo = float(sorted_vals[max(0, k - 1)])
+    raw_hi = float(sorted_vals[min(n_total - 1, n_total - k)])
+    if alternative == "greater":
+        ci_low: float | None = raw_lo
+        ci_high: float | None = None
+        achieved_conf = 1.0 - float(stats.binom.cdf(max(0, k - 1), n_total, 0.5)) if n_total >= 2 else confidence
+    elif alternative == "less":
+        ci_low = None
+        ci_high = raw_hi
+        achieved_conf = 1.0 - float(stats.binom.cdf(max(0, k - 1), n_total, 0.5)) if n_total >= 2 else confidence
+    else:
+        ci_low = raw_lo
+        ci_high = raw_hi
+        achieved_conf = 1.0 - 2.0 * float(stats.binom.cdf(max(0, k - 1), n_total, 0.5)) if n_total >= 2 else confidence
 
     sample_median = float(np.median(arr))
     alt_symbol = {"two-sided": "!=", "less": "<", "greater": ">"}[alternative]
@@ -99,25 +110,42 @@ def sign_test_1sample(
 
 
 def moods_median_test(
-    samples: Sequence[Sequence[Any]],
+    samples: Sequence[Sequence[Any]] | None = None,
     labels: Sequence[str] | None = None,
     alpha: float = 0.05,
+    response: Sequence[Any] | None = None,
+    factor: Sequence[Any] | None = None,
+    response_name: str = "Response",
+    factor_name: str = "Factor",
 ) -> dict[str, Any]:
-    """Minitab Mood's Median Test across >= 2 independent groups."""
-    if len(samples) < 2:
-        raise ValidationError("Mood's Median Test requires at least 2 groups.")
+    """Minitab Mood's Median Test across >= 2 independent groups (separate columns OR stacked)."""
     if not (0.0 < alpha < 0.5):
         raise ValidationError("Alpha must be in (0, 0.5).")
 
     parsed_groups: list[np.ndarray] = []
     group_labels: list[str] = []
     missing_counts: list[int] = []
-    for idx, col in enumerate(samples):
-        lbl = labels[idx] if labels and idx < len(labels) else f"Group {idx + 1}"
-        arr, n_miss = parse_numeric_series(col, column_label=lbl, min_valid=2)
-        parsed_groups.append(arr)
-        group_labels.append(lbl)
-        missing_counts.append(n_miss)
+
+    if response is not None and factor is not None and len(response) > 0:
+        from stat_engine.core.validation import parse_grouped_series
+        grouped, miss_all = parse_grouped_series(
+            response, factor, val_label=response_name, grp_label=factor_name, min_per_group=2
+        )
+        if len(grouped) < 2:
+            raise ValidationError("Mood's Median Test requires at least 2 distinct factor levels.")
+        for k_idx, (lbl, arr) in enumerate(grouped.items()):
+            parsed_groups.append(arr)
+            group_labels.append(str(lbl))
+            missing_counts.append(miss_all if k_idx == 0 else 0)
+    else:
+        if not samples or len(samples) < 2:
+            raise ValidationError("Mood's Median Test requires at least 2 groups.")
+        for idx, col in enumerate(samples):
+            lbl = labels[idx] if labels and idx < len(labels) else f"Group {idx + 1}"
+            arr, n_miss = parse_numeric_series(col, column_label=lbl, min_valid=2)
+            parsed_groups.append(arr)
+            group_labels.append(lbl)
+            missing_counts.append(n_miss)
 
     try:
         stat_val, p_val, grand_median, table = stats.median_test(*parsed_groups, ties="below")
@@ -132,15 +160,23 @@ def moods_median_test(
 
     group_rows: list[dict[str, Any]] = []
     for i, arr in enumerate(parsed_groups):
+        n_g = int(arr.size)
         q1 = float(np.quantile(arr, 0.25, method="weibull"))
         q3 = float(np.quantile(arr, 0.75, method="weibull"))
+        s_arr = np.sort(arr)
+        tail_target = alpha / 2.0
+        k_ci = 1
+        while k_ci < n_g // 2 and float(stats.binom.cdf(k_ci, n_g, 0.5)) <= tail_target:
+            k_ci += 1
         group_rows.append(
             {
                 "label": group_labels[i],
-                "n": int(arr.size),
+                "n": n_g,
                 "n_missing": missing_counts[i],
                 "median": float(np.median(arr)),
                 "iqr": q3 - q1,
+                "ci_low": float(s_arr[max(0, k_ci - 1)]),
+                "ci_high": float(s_arr[min(n_g - 1, n_g - k_ci)]),
                 "n_le_overall": int(le_counts[i]),
                 "n_gt_overall": int(above_counts[i]),
             }
@@ -166,47 +202,101 @@ def moods_median_test(
 
 
 def friedman_test(
-    columns: Sequence[Sequence[Any]],
+    columns: Sequence[Sequence[Any]] | None = None,
     treatment_labels: Sequence[str] | None = None,
     alpha: float = 0.05,
+    response: Sequence[Any] | None = None,
+    treatment: Sequence[Any] | None = None,
+    block: Sequence[Any] | None = None,
+    response_name: str = "Response",
+    treatment_name: str = "Treatment",
+    block_name: str = "Block",
 ) -> dict[str, Any]:
-    """Minitab Friedman Test for randomized complete blocks (treatments as columns, blocks as rows)."""
-    k = len(columns)
-    if k < 3:
-        raise ValidationError("Friedman Test requires at least 3 treatment columns.")
+    """Minitab Friedman Test for randomized complete blocks (stacked Response/Treatment/Block OR wide columns)."""
     if not (0.0 < alpha < 0.5):
         raise ValidationError("Alpha must be in (0, 0.5).")
 
-    row_len = len(columns[0])
-    if any(len(c) != row_len for c in columns):
-        raise ValidationError("All treatment columns must have equal row counts (complete blocks).")
-
-    labels = [
-        treatment_labels[i] if treatment_labels and i < len(treatment_labels) else f"Treatment {i + 1}"
-        for i in range(k)
-    ]
-
-    clean_rows: list[list[float]] = []
-    missing_blocks = 0
-    for r in range(row_len):
-        raw_row = [columns[c][r] for c in range(k)]
-        if any(is_missing(v) for v in raw_row):
-            missing_blocks += 1
-            continue
-        parsed_row: list[float] = []
-        for c_idx, v in enumerate(raw_row):
-            if isinstance(v, bool):
-                raise ValidationError(f"Column '{labels[c_idx]}' row {r + 1} contains boolean value.")
+    if response is not None and treatment is not None and block is not None and len(response) > 0:
+        if not (len(response) == len(treatment) == len(block)):
+            raise ValidationError(
+                f"Stacked Friedman requires equal column lengths for '{response_name}', '{treatment_name}', and '{block_name}'."
+            )
+        trt_levels: list[str] = []
+        blk_levels: list[str] = []
+        cell_map: dict[tuple[str, str], float] = {}
+        missing_rows = 0
+        for r_idx, (rv, tv, bv) in enumerate(zip(response, treatment, block), start=1):
+            if is_missing(rv) or is_missing(tv) or is_missing(bv):
+                missing_rows += 1
+                continue
+            if isinstance(rv, bool):
+                raise ValidationError(f"Column '{response_name}' row {r_idx} contains boolean value.")
             try:
-                fv = float(v)
+                fv = float(rv)
             except (TypeError, ValueError) as exc:
-                raise ValidationError(
-                    f"Column '{labels[c_idx]}' row {r + 1} contains non-numeric value '{v}'."
-                ) from exc
+                raise ValidationError(f"Column '{response_name}' row {r_idx} contains non-numeric value '{rv}'.") from exc
             if not math.isfinite(fv):
-                raise ValidationError(f"Column '{labels[c_idx]}' row {r + 1} is not finite.")
-            parsed_row.append(fv)
-        clean_rows.append(parsed_row)
+                raise ValidationError(f"Column '{response_name}' row {r_idx} is not finite.")
+            tk, bk = str(tv).strip(), str(bv).strip()
+            if tk not in trt_levels:
+                trt_levels.append(tk)
+            if bk not in blk_levels:
+                blk_levels.append(bk)
+            if (bk, tk) in cell_map:
+                raise ValidationError(
+                    f"Friedman Test requires exactly one observation per (Block, Treatment) cell; duplicate entry for ({bk}, {tk})."
+                )
+            cell_map[(bk, tk)] = fv
+
+        k = len(trt_levels)
+        if k < 3:
+            raise ValidationError(f"Friedman Test requires at least 3 treatment levels; found {k}.")
+        if len(blk_levels) < 2:
+            raise ValidationError(f"Friedman Test requires at least 2 blocks; found {len(blk_levels)}.")
+
+        clean_rows = []
+        missing_blocks = 0
+        for bk in blk_levels:
+            if any((bk, tk) not in cell_map for tk in trt_levels):
+                raise ValidationError(
+                    f"Randomized complete block design is incomplete: block '{bk}' is missing one or more treatments."
+                )
+            clean_rows.append([cell_map[(bk, tk)] for tk in trt_levels])
+        labels = trt_levels
+    else:
+        if not columns or len(columns) < 3:
+            raise ValidationError("Friedman Test requires at least 3 treatment columns (or stacked Response/Treatment/Block).")
+        k = len(columns)
+        row_len = len(columns[0])
+        if any(len(c) != row_len for c in columns):
+            raise ValidationError("All treatment columns must have equal row counts (complete blocks).")
+
+        labels = [
+            treatment_labels[i] if treatment_labels and i < len(treatment_labels) else f"Treatment {i + 1}"
+            for i in range(k)
+        ]
+
+        clean_rows = []
+        missing_blocks = 0
+        for r in range(row_len):
+            raw_row = [columns[c][r] for c in range(k)]
+            if any(is_missing(v) for v in raw_row):
+                missing_blocks += 1
+                continue
+            parsed_row: list[float] = []
+            for c_idx, v in enumerate(raw_row):
+                if isinstance(v, bool):
+                    raise ValidationError(f"Column '{labels[c_idx]}' row {r + 1} contains boolean value.")
+                try:
+                    fv = float(v)
+                except (TypeError, ValueError) as exc:
+                    raise ValidationError(
+                        f"Column '{labels[c_idx]}' row {r + 1} contains non-numeric value '{v}'."
+                    ) from exc
+                if not math.isfinite(fv):
+                    raise ValidationError(f"Column '{labels[c_idx]}' row {r + 1} is not finite.")
+                parsed_row.append(fv)
+            clean_rows.append(parsed_row)
 
     n_blocks = len(clean_rows)
     if n_blocks < 2:

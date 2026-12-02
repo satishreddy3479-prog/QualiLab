@@ -255,6 +255,25 @@ def _nelson_on_valid(values: np.ndarray, cl: float, sigma: float, tests: Sequenc
     return [{**v, "index": int(idx[v["index"]])} for v in found]
 
 
+def _maybe_boxcox_spc_values(
+    values: Sequence[Any],
+    variable_name: str,
+    transform: str,
+    boxcox_mode: str,
+    boxcox_lambda: float | None,
+) -> tuple[Sequence[Any], dict[str, Any] | None]:
+    """Optionally apply Box-Cox power transformation while preserving missing-value positions."""
+    if (transform or "none").lower() != "boxcox":
+        return values, None
+    from stat_engine.capability.normal import _apply_boxcox_capability
+
+    arr, _ = parse_numeric_series(values, column_label=variable_name, min_valid=2)
+    trans, _, _, _, info = _apply_boxcox_capability(arr, None, None, None, boxcox_mode, boxcox_lambda)
+    tx_iter = iter(trans.tolist())
+    mapped = [None if is_missing(v) else next(tx_iter) for v in values]
+    return mapped, info
+
+
 def compute_imr_chart(
     values: Sequence[Any],
     variable_name: str,
@@ -267,6 +286,9 @@ def compute_imr_chart(
     omit_points: Sequence[int] | None = None,
     nelson_k: dict[int, float] | None = None,
     stage_col: Sequence[Any] | None = None,
+    transform: str = "none",
+    boxcox_mode: str = "optimal",
+    boxcox_lambda: float | None = None,
 ) -> dict[str, Any]:
     """Compute an Individuals & Moving Range (I-MR) chart.
 
@@ -276,6 +298,8 @@ def compute_imr_chart(
     """
     if mr_length < 2:
         raise ValidationError(f"Moving range length must be >= 2; got {mr_length}.")
+
+    values, boxcox_info = _maybe_boxcox_spc_values(values, variable_name, transform, boxcox_mode, boxcox_lambda)
 
     const = subgroup_constants(mr_length)
     omit_set = {int(p) for p in (omit_points or []) if int(p) >= 1}
@@ -390,6 +414,7 @@ def compute_imr_chart(
         "mr_length": mr_length,
         "estimate_method": estimate_method,
         "sigma_within": sigma_within,
+        "boxcox_info": boxcox_info,
         "stages": stage_summaries,
         "individuals": {
             "points": row_numbers,
@@ -564,10 +589,15 @@ def compute_subgroup_chart(
     omit_points: Sequence[int] | None = None,
     nelson_k: dict[int, float] | None = None,
     stage_col: Sequence[Any] | None = None,
+    transform: str = "none",
+    boxcox_mode: str = "optimal",
+    boxcox_lambda: float | None = None,
 ) -> dict[str, Any]:
     """Compute Minitab-format Xbar-R or Xbar-S chart (supports equal or unequal n_i)."""
     if chart_kind not in ("Xbar-R", "Xbar-S"):
         raise ValidationError(f"Unsupported subgroup chart '{chart_kind}'; use 'Xbar-R' or 'Xbar-S'.")
+
+    values, boxcox_info = _maybe_boxcox_spc_values(values, variable_name, transform, boxcox_mode, boxcox_lambda)
 
     labels, subgroups, n_missing, first_rows, skipped_subgroups = _build_subgroups(
         values, subgroup_size, subgroup_col, variable_name
@@ -728,6 +758,7 @@ def compute_subgroup_chart(
         "skipped_subgroups": skipped_subgroups,
         "estimate_method": estimate_method,
         "sigma_within": sigma_within,
+        "boxcox_info": boxcox_info,
         "stages": stage_summaries,
         "xbar": {
             "values": xbars.tolist(),

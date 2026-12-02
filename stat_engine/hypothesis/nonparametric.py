@@ -26,13 +26,22 @@ def mann_whitney_test(
     label2: str = "Sample 2",
     alternative: Alternative = "two-sided",
     confidence: float = 0.95,
+    stacked: bool = False,
 ) -> dict[str, Any]:
     """Minitab Mann-Whitney U test with Hodges-Lehmann shift & CI."""
     if not (0.5 <= confidence < 1.0):
         raise ValidationError(f"Confidence must be in [0.5, 1.0); got {confidence}.")
-    a1, m1, label1, a2, m2, label2 = resolve_two_sample_inputs(
-        sample1, sample2, label1=label1, label2=label2, min_valid=2
-    )
+    if stacked:
+        groups, m_rows = parse_grouped_series(sample1, sample2, val_label=label1, grp_label=label2, min_per_group=2)
+        if len(groups) != 2:
+            raise ValidationError(f"Stacked Mann-Whitney requires exactly 2 distinct groups in '{label2}' (found {len(groups)}).")
+        items = list(groups.items())
+        (g1, a1), (g2, a2) = items[0], items[1]
+        m1, m2, label1, label2 = m_rows, 0, str(g1), str(g2)
+    else:
+        a1, m1, label1, a2, m2, label2 = resolve_two_sample_inputs(
+            sample1, sample2, label1=label1, label2=label2, min_valid=2
+        )
     n1, n2 = int(a1.size), int(a2.size)
 
     # Minitab W is the sum of ranks of the first sample in the combined sorted array
@@ -49,20 +58,36 @@ def mann_whitney_test(
     diffs = np.sort((a1[:, None] - a2[None, :]).ravel())
     hl_est = float(np.median(diffs))
 
-    # Nonparametric CI using Normal approximation to Mann-Whitney U quantiles
+    # Count ties & tie-adjusted SD of U
+    _, counts_unique = np.unique(combined, return_counts=True)
+    n_ties = int(np.sum(counts_unique > 1))
+    n_tot = n1 + n2
+    tie_corr = float(np.sum(counts_unique**3 - counts_unique)) / (n_tot * (n_tot - 1)) if n_tot > 1 else 0.0
+
     total_pairs = n1 * n2
     mean_u = total_pairs / 2.0
-    sd_u = math.sqrt(total_pairs * (n1 + n2 + 1) / 12.0)
-    z_crit = float(stats.norm.ppf(1.0 - (1.0 - confidence) / 2.0))
-    # k = round(mean_u - z * sd_u)
-    k = max(1, int(math.floor(mean_u - z_crit * sd_u + 0.5)))
-    ci_low = float(diffs[max(0, k - 1)])
-    ci_high = float(diffs[min(total_pairs - 1, total_pairs - k)])
+    sd_u = math.sqrt(total_pairs * max(1e-12, (n_tot + 1) - tie_corr) / 12.0)
+    if alternative == "two-sided":
+        z_crit = float(stats.norm.ppf(1.0 - (1.0 - confidence) / 2.0))
+        k = max(1, int(math.floor(mean_u - z_crit * sd_u + 0.5)))
+        ci_low: float | None = float(diffs[max(0, k - 1)])
+        ci_high: float | None = float(diffs[min(total_pairs - 1, total_pairs - k)])
+    elif alternative == "greater":
+        z_crit = float(stats.norm.ppf(confidence))
+        k = max(1, int(math.floor(mean_u - z_crit * sd_u + 0.5)))
+        ci_low = float(diffs[max(0, k - 1)])
+        ci_high = None
+    else:
+        z_crit = float(stats.norm.ppf(confidence))
+        k = max(1, int(math.floor(mean_u - z_crit * sd_u + 0.5)))
+        ci_low = None
+        ci_high = float(diffs[min(total_pairs - 1, total_pairs - k)])
 
     return {
         "test": "Mann-Whitney",
         "alternative": alternative,
         "confidence": confidence,
+        "n_ties": n_ties,
         "samples": [
             {"label": label1, "n": n1, "n_missing": m1, "median": float(np.median(a1))},
             {"label": label2, "n": n2, "n_missing": m2, "median": float(np.median(a2))},
@@ -81,8 +106,11 @@ def kruskal_wallis_test(
     factor: Sequence[Any],
     response_name: str = "Response",
     factor_name: str = "Factor",
+    alpha: float = 0.05,
 ) -> dict[str, Any]:
-    """Minitab Kruskal-Wallis test with tie-adjusted H, group medians, ave ranks, and Z."""
+    """Minitab Kruskal-Wallis test with tie-adjusted H, group medians, ave ranks, Z, and Dunn pairwise."""
+    if not (0.0 < alpha < 0.5):
+        raise ValidationError("Alpha must be in (0, 0.5).")
     grouped, n_missing = parse_grouped_series(
         response, factor, val_label=response_name, grp_label=factor_name, min_per_group=1
     )
@@ -105,9 +133,6 @@ def kruskal_wallis_test(
         grp_ranks = ranks[offset : offset + ni]
         offset += ni
         ave_rank = float(np.mean(grp_ranks))
-        denom = math.sqrt(ni * (n_total + 1) * (n_total - ni) / (12.0 * n_total)) if n_total > ni else 1.0
-        z_val = (ave_rank - overall_mean_rank) / denom if denom > 0 else 0.0
-        # Minitab Z = (ave_rank - overall_mean_rank) / sqrt((N+1)*(N - ni)/(12*ni))
         z_denom = math.sqrt((n_total + 1) * (n_total - ni) / (12.0 * ni)) if n_total > ni else 1.0
         z_minitab = (ave_rank - overall_mean_rank) / z_denom
         group_rows.append(
@@ -131,18 +156,44 @@ def kruskal_wallis_test(
         row["n"] * (row["ave_rank"] - overall_mean_rank) ** 2 for row in group_rows
     )
 
+    _, uniq_counts = np.unique(combined, return_counts=True)
+    n_ties = int(np.sum(uniq_counts > 1))
+    tie_sum = float(np.sum(uniq_counts**3 - uniq_counts))
+    tie_factor = (n_total * (n_total + 1) / 12.0) - (tie_sum / (12.0 * max(1, n_total - 1))) if n_total > 1 else 1.0
+
+    # Dunn-Bonferroni pairwise comparisons when >= 2 groups
+    k = len(labels)
+    n_pairs = k * (k - 1) // 2
+    pairwise = []
+    for i in range(k):
+        for j in range(i + 1, k):
+            diff_rank = group_rows[i]["ave_rank"] - group_rows[j]["ave_rank"]
+            se_dunn = math.sqrt(max(1e-12, tie_factor) * (1.0 / ns[i] + 1.0 / ns[j]))
+            z_dunn = diff_rank / se_dunn
+            p_raw = float(2.0 * stats.norm.sf(abs(z_dunn)))
+            pairwise.append({
+                "comparison": f"{labels[i]} - {labels[j]}",
+                "diff_mean_rank": float(diff_rank),
+                "z_value": float(z_dunn),
+                "p_raw": p_raw,
+                "p_adjusted": min(1.0, p_raw * max(1, n_pairs)),
+            })
+
     return {
         "test": "Kruskal-Wallis",
         "response": response_name,
         "factor": factor_name,
         "n_total": n_total,
         "n_missing": n_missing,
+        "n_ties": n_ties,
+        "alpha": alpha,
         "overall_ave_rank": overall_mean_rank,
         "groups": group_rows,
         "df": len(labels) - 1,
         "h_unadjusted": float(h_unadj),
         "h_adjusted_ties": float(h_stat),
         "p_value": float(p_val),
+        "pairwise": pairwise,
     }
 
 
@@ -173,14 +224,26 @@ def wilcoxon_signed_rank(
     m_walsh = walsh.size
     mean_w = n_test * (n_test + 1) / 4.0
     sd_w = math.sqrt(n_test * (n_test + 1) * (2 * n_test + 1) / 24.0)
-    z_crit = float(stats.norm.ppf(1.0 - (1.0 - confidence) / 2.0))
-    k = max(1, int(math.floor(mean_w - z_crit * sd_w + 0.5)))
-    ci_low = float(walsh[max(0, k - 1)])
-    ci_high = float(walsh[min(m_walsh - 1, m_walsh - k)])
+    if alternative == "two-sided":
+        z_crit = float(stats.norm.ppf(1.0 - (1.0 - confidence) / 2.0))
+        k = max(1, int(math.floor(mean_w - z_crit * sd_w + 0.5)))
+        ci_low: float | None = float(walsh[max(0, k - 1)])
+        ci_high: float | None = float(walsh[min(m_walsh - 1, m_walsh - k)])
+    elif alternative == "greater":
+        z_crit = float(stats.norm.ppf(confidence))
+        k = max(1, int(math.floor(mean_w - z_crit * sd_w + 0.5)))
+        ci_low = float(walsh[max(0, k - 1)])
+        ci_high = None
+    else:
+        z_crit = float(stats.norm.ppf(confidence))
+        k = max(1, int(math.floor(mean_w - z_crit * sd_w + 0.5)))
+        ci_low = None
+        ci_high = float(walsh[min(m_walsh - 1, m_walsh - k)])
 
     return {
         "test": "1-Sample Wilcoxon",
         "variable": variable_name,
+        "alternative": alternative,
         "n": int(arr.size),
         "n_for_test": n_test,
         "n_missing": n_missing,

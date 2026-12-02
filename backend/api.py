@@ -61,6 +61,7 @@ _LAZY_IMPORTS: dict[str, tuple[str, str]] = {
     "stack_columns": ("stat_engine.data_calc.operations", "stack_columns"),
     "unstack_column": ("stat_engine.data_calc.operations", "unstack_column"),
     "compute_descriptive_by_group": ("stat_engine.descriptive.stats", "compute_descriptive_by_group"),
+    "compute_descriptive_plots": ("stat_engine.descriptive.stats", "compute_descriptive_plots"),
     "compute_graphical_summary": ("stat_engine.descriptive.stats", "compute_graphical_summary"),
     "compute_normal_probability_plot": ("stat_engine.descriptive.stats", "compute_normal_probability_plot"),
     "compute_pareto": ("stat_engine.descriptive.stats", "compute_pareto"),
@@ -85,6 +86,7 @@ _LAZY_IMPORTS: dict[str, tuple[str, str]] = {
     "two_sample_t_summary": ("stat_engine.hypothesis.tests", "two_sample_t_summary"),
     "gage_rr_crossed_anova": ("stat_engine.msa.gage_rr", "gage_rr_crossed_anova"),
     "fit_linear_regression": ("stat_engine.regression.linear", "fit_linear_regression"),
+    "predict_linear_regression": ("stat_engine.regression.linear", "predict_linear_regression"),
     "compute_attribute_chart": ("stat_engine.spc.attribute_and_tw", "compute_attribute_chart"),
     "compute_cusum_chart": ("stat_engine.spc.attribute_and_tw", "compute_cusum_chart"),
     "compute_ewma_chart": ("stat_engine.spc.attribute_and_tw", "compute_ewma_chart"),
@@ -303,12 +305,15 @@ class DescriptiveRequest(BaseModel):
     groups: list[Any] | None = None
     columns: list[list[Any]] | None = None
     labels: list[str] | None = None
+    include_plots: bool = False
 
 
 class GraphicalSummaryRequest(BaseModel):
     variable_name: str
     values: list[Any]
     confidence: float = Field(default=0.95, ge=0.5, lt=1.0)
+    group_values: list[Any] | None = None
+    group_name: str | None = None
 
 
 class ProbPlotRequest(BaseModel):
@@ -354,6 +359,7 @@ class TwoSampleTRequest(BaseModel):
     alternative: Literal["two-sided", "less", "greater"] = "two-sided"
     confidence: float = Field(default=0.95, ge=0.5, lt=1.0)
     summarized: bool = False
+    stacked: bool = False
     summary_n1: int | None = None
     summary_mean1: float | None = None
     summary_stdev1: float | None = None
@@ -388,9 +394,12 @@ class OneWayAnovaRequest(BaseModel):
 
 class RegressionRequest(BaseModel):
     response_name: str = "Y"
-    predictor_names: list[str]
+    predictor_names: list[str] = Field(default_factory=list)
     response: list[Any]
-    predictors: list[list[Any]]
+    predictors: list[list[Any]] = Field(default_factory=list)
+    categorical_names: list[str] | None = None
+    categorical_predictors: list[list[Any]] | None = None
+    reference_levels: dict[str, str] | None = None
     include_interactions: bool = False
     include_squares: bool = False
     enforce_hierarchy: bool = True
@@ -405,6 +414,11 @@ class RegressionRequest(BaseModel):
     boxcox_lambda: float | None = None
 
 
+class RegressionPredictRequest(RegressionRequest):
+    new_continuous: list[list[Any]] = Field(default_factory=list)
+    new_categorical: list[list[Any]] | None = None
+
+
 class IMRRequest(BaseModel):
     variable_name: str
     values: list[Any]
@@ -417,6 +431,9 @@ class IMRRequest(BaseModel):
     omit_points: list[int] | None = None
     nelson_k: dict[int, float] | None = None
     stage_col: list[Any] | None = None
+    transform: Literal["none", "boxcox"] = "none"
+    boxcox_mode: Literal["optimal", "lambda_0", "lambda_0.5", "custom"] = "optimal"
+    boxcox_lambda: float | None = None
 
 
 class SubgroupChartRequest(BaseModel):
@@ -434,6 +451,9 @@ class SubgroupChartRequest(BaseModel):
     omit_points: list[int] | None = None
     nelson_k: dict[int, float] | None = None
     stage_col: list[Any] | None = None
+    transform: Literal["none", "boxcox"] = "none"
+    boxcox_mode: Literal["optimal", "lambda_0", "lambda_0.5", "custom"] = "optimal"
+    boxcox_lambda: float | None = None
 
 
 class CapabilityRequest(BaseModel):
@@ -527,13 +547,17 @@ class MannWhitneyRequest(BaseModel):
     sample2: list[Any]
     alternative: Literal["two-sided", "less", "greater"] = "two-sided"
     confidence: float = Field(default=0.95, ge=0.5, lt=1.0)
+    stacked: bool = False
 
 
 class KruskalWallisRequest(BaseModel):
     response_name: str = "Response"
     factor_name: str = "Factor"
-    response: list[Any]
-    factor: list[Any]
+    response: list[Any] = Field(default_factory=list)
+    factor: list[Any] = Field(default_factory=list)
+    sample_columns: list[list[Any]] | None = None
+    sample_names: list[str] | None = None
+    alpha: float = 0.05
 
 
 class WilcoxonRequest(BaseModel):
@@ -741,6 +765,7 @@ class CalcProbDistRequest(BaseModel):
     params: dict[str, Any] = Field(default_factory=dict)
     values: list[Any] | None = None
     input_constant: float | None = None
+    precision: int | None = Field(default=None, ge=1, le=12)
 
 
 class MatrixColsRequest(BaseModel):
@@ -853,6 +878,7 @@ def api_descriptive(req: DescriptiveRequest) -> dict[str, Any]:
         else [req.variable_name if i == 0 else f"Var {i + 1}" for i in range(len(cols))]
     )
     all_rows: list[dict[str, Any]] = []
+    all_plots: list[dict[str, Any]] = []
     for col_vals, var_lbl in zip(cols, lbls):
         rows = compute_descriptive_by_group(
             values=col_vals,
@@ -883,12 +909,30 @@ def api_descriptive(req: DescriptiveRequest) -> dict[str, Any]:
                     "total_sum": r.total_sum,
                 }
             )
-    return {"rows": all_rows, "is_multi_var": len(cols) > 1}
+        if req.include_plots:
+            all_plots.extend(
+                compute_descriptive_plots(
+                    values=col_vals,
+                    groups=req.groups,
+                    variable_name=var_lbl,
+                    group_col_name=req.group_name,
+                )
+            )
+    res: dict[str, Any] = {"rows": all_rows, "is_multi_var": len(cols) > 1}
+    if req.include_plots:
+        res["plots"] = all_plots
+    return res
 
 
 @app.post("/api/stat/graphical-summary")
 def api_graphical_summary(req: GraphicalSummaryRequest) -> dict[str, Any]:
-    return compute_graphical_summary(req.values, req.variable_name, req.confidence)
+    return compute_graphical_summary(
+        req.values,
+        req.variable_name,
+        req.confidence,
+        group_values=req.group_values,
+        group_name=req.group_name,
+    )
 
 
 @app.post("/api/graph/probability-plot")
@@ -967,6 +1011,7 @@ def api_two_sample_t(req: TwoSampleTRequest) -> dict[str, Any]:
         req.assume_equal_var,
         req.alternative,
         req.confidence,
+        stacked=req.stacked,
     )
 
 
@@ -1022,6 +1067,36 @@ def api_regression(req: RegressionRequest) -> dict[str, Any]:
         req.fit_intercept,
         req.boxcox_mode,
         req.boxcox_lambda,
+        categorical_predictors=req.categorical_predictors,
+        categorical_names=req.categorical_names,
+        reference_levels=req.reference_levels,
+    )
+
+
+@app.post("/api/regression/predict")
+def api_regression_predict(req: RegressionPredictRequest) -> dict[str, Any]:
+    return predict_linear_regression(
+        req.response,
+        req.predictors,
+        req.new_continuous,
+        response_name=req.response_name,
+        predictor_names=req.predictor_names,
+        categorical_predictors=req.categorical_predictors,
+        categorical_names=req.categorical_names,
+        new_categorical=req.new_categorical,
+        reference_levels=req.reference_levels,
+        include_interactions=req.include_interactions,
+        include_squares=req.include_squares,
+        enforce_hierarchy=req.enforce_hierarchy,
+        stepwise_method=req.stepwise_method,
+        alpha_enter=req.alpha_enter,
+        alpha_remove=req.alpha_remove,
+        stepwise_criterion=req.stepwise_criterion,
+        weights=req.weights,
+        confidence=req.confidence,
+        fit_intercept=req.fit_intercept,
+        boxcox_mode=req.boxcox_mode,
+        boxcox_lambda=req.boxcox_lambda,
     )
 
 
@@ -1039,6 +1114,9 @@ def api_imr(req: IMRRequest) -> dict[str, Any]:
         req.omit_points,
         req.nelson_k,
         req.stage_col,
+        transform=req.transform,
+        boxcox_mode=req.boxcox_mode,
+        boxcox_lambda=req.boxcox_lambda,
     )
 
 
@@ -1063,6 +1141,9 @@ def api_subgroup(req: SubgroupChartRequest) -> dict[str, Any]:
         req.omit_points,
         req.nelson_k,
         req.stage_col,
+        transform=req.transform,
+        boxcox_mode=req.boxcox_mode,
+        boxcox_lambda=req.boxcox_lambda,
     )
 
 
@@ -1183,13 +1264,22 @@ def api_capability_nonnormal(req: NonnormalCapabilityRequest) -> dict[str, Any]:
 @app.post("/api/stat/mann-whitney")
 def api_mann_whitney(req: MannWhitneyRequest) -> dict[str, Any]:
     return mann_whitney_test(
-        req.sample1, req.sample2, req.label1, req.label2, req.alternative, req.confidence
+        req.sample1,
+        req.sample2,
+        req.label1,
+        req.label2,
+        req.alternative,
+        req.confidence,
+        stacked=req.stacked,
     )
 
 
 @app.post("/api/stat/kruskal-wallis")
 def api_kruskal_wallis(req: KruskalWallisRequest) -> dict[str, Any]:
-    return kruskal_wallis_test(req.response, req.factor, req.response_name, req.factor_name)
+    if req.sample_columns is not None and len(req.sample_columns) > 0:
+        resp, fact = _unstack_sample_columns(req.sample_columns, req.sample_names)
+        return kruskal_wallis_test(resp, fact, req.response_name, req.factor_name, alpha=req.alpha)
+    return kruskal_wallis_test(req.response, req.factor, req.response_name, req.factor_name, alpha=req.alpha)
 
 
 @app.post("/api/stat/wilcoxon")
@@ -1351,7 +1441,12 @@ def api_calc_rand_2means(req: RandTest2MeansRequest) -> dict[str, Any]:
 @app.post("/api/calc/prob-dist")
 def api_calc_prob_dist(req: CalcProbDistRequest) -> dict[str, Any]:
     return evaluate_probability_distribution(
-        req.distribution, req.func_mode, req.params, req.values, req.input_constant
+        req.distribution,
+        req.func_mode,
+        req.params,
+        req.values,
+        req.input_constant,
+        precision=req.precision,
     )
 
 
@@ -1716,6 +1811,7 @@ class PoissonRate1Request(BaseModel):
     hypothesized_rate: float = 1.0
     alternative: Literal["two-sided", "less", "greater"] = "two-sided"
     confidence: float = 0.95
+    method: Literal["exact", "normal"] = "exact"
 
 
 @app.post("/api/stats/poisson-rate-1sample")
@@ -1726,6 +1822,7 @@ def api_poisson_rate_1sample(req: PoissonRate1Request) -> dict[str, Any]:
         hypothesized_rate=req.hypothesized_rate,
         alternative=req.alternative,
         confidence=req.confidence,
+        method=req.method,
     )
 
 
@@ -1736,12 +1833,19 @@ class PoissonRate2Request(BaseModel):
     len2: float
     alternative: Literal["two-sided", "less", "greater"] = "two-sided"
     confidence: float = 0.95
+    method: Literal["exact", "normal"] = "exact"
 
 
 @app.post("/api/stats/poisson-rate-2sample")
 def api_poisson_rate_2sample(req: PoissonRate2Request) -> dict[str, Any]:
     return poisson_rate_2sample(
-        req.occ1, req.len1, req.occ2, req.len2, alternative=req.alternative, confidence=req.confidence
+        req.occ1,
+        req.len1,
+        req.occ2,
+        req.len2,
+        alternative=req.alternative,
+        confidence=req.confidence,
+        method=req.method,
     )
 
 
@@ -1765,40 +1869,67 @@ def api_variance_1sample(req: Variance1Request) -> dict[str, Any]:
 
 
 class Variance2Request(BaseModel):
-    sample1: list[Any]
-    sample2: list[Any]
+    sample1: list[Any] = Field(default_factory=list)
+    sample2: list[Any] = Field(default_factory=list)
     label1: str = "Sample 1"
     label2: str = "Sample 2"
     confidence: float = 0.95
+    alternative: Literal["two-sided", "less", "greater"] = "two-sided"
+    stacked: bool = False
+    response: list[Any] | None = None
+    factor: list[Any] | None = None
+    response_name: str = "Response"
+    factor_name: str = "Factor"
 
 
 @app.post("/api/stats/variance-2sample")
 def api_variance_2sample(req: Variance2Request) -> dict[str, Any]:
+    if req.stacked or (req.response is not None and req.factor is not None):
+        return variance_test_2sample(
+            req.response if req.response is not None else req.sample1,
+            req.factor if req.factor is not None else req.sample2,
+            label1=req.response_name if req.response is not None else req.label1,
+            label2=req.factor_name if req.factor is not None else req.label2,
+            confidence=req.confidence,
+            alternative=req.alternative,
+            stacked=True,
+        )
     return variance_test_2sample(
-        req.sample1, req.sample2, label1=req.label1, label2=req.label2, confidence=req.confidence
+        req.sample1,
+        req.sample2,
+        label1=req.label1,
+        label2=req.label2,
+        confidence=req.confidence,
+        alternative=req.alternative,
     )
 
 
 class CorrelationRequest(BaseModel):
     columns: list[list[Any]]
     labels: list[str]
-    method: Literal["pearson", "spearman"] = "pearson"
+    method: Literal["pearson", "spearman", "covariance"] = "pearson"
+    missing_mode: Literal["listwise", "pairwise"] = "listwise"
 
 
 @app.post("/api/stats/correlation")
 def api_correlation(req: CorrelationRequest) -> dict[str, Any]:
-    return correlation_analysis(req.columns, req.labels, method=req.method)
+    return correlation_analysis(
+        req.columns, req.labels, method=req.method, missing_mode=req.missing_mode
+    )
 
 
 class OutlierGrubbsRequest(BaseModel):
     variable_name: str
     values: list[Any]
     alpha: float = 0.05
+    alternative: Literal["two-sided", "min", "max"] = "two-sided"
 
 
 @app.post("/api/stats/grubbs-outlier")
 def api_grubbs_outlier(req: OutlierGrubbsRequest) -> dict[str, Any]:
-    return grubbs_outlier_test(req.values, req.variable_name, alpha=req.alpha)
+    return grubbs_outlier_test(
+        req.values, req.variable_name, alpha=req.alpha, alternative=req.alternative
+    )
 
 
 class PoissonGofRequest(BaseModel):
@@ -1832,12 +1963,21 @@ class BinaryLogisticRequest(BaseModel):
     response: list[Any]
     predictor_names: list[str]
     predictors: list[list[Any]]
+    link: Literal["logit", "probit", "cloglog"] = "logit"
+    event_level: str | None = None
+    confidence: float = Field(default=0.95, ge=0.5, lt=1.0)
 
 
 @app.post("/api/regression/binary-logistic")
 def api_binary_logistic(req: BinaryLogisticRequest) -> dict[str, Any]:
     return binary_logistic_regression(
-        req.response, req.predictors, response_name=req.response_name, predictor_names=req.predictor_names
+        req.response,
+        req.predictors,
+        response_name=req.response_name,
+        predictor_names=req.predictor_names,
+        link=req.link,
+        event_level=req.event_level,
+        confidence=req.confidence,
     )
 
 
@@ -1846,12 +1986,17 @@ class PoissonRegressionRequest(BaseModel):
     response: list[Any]
     predictor_names: list[str]
     predictors: list[list[Any]]
+    confidence: float = Field(default=0.95, ge=0.5, lt=1.0)
 
 
 @app.post("/api/regression/poisson")
 def api_poisson_regression(req: PoissonRegressionRequest) -> dict[str, Any]:
     return poisson_regression(
-        req.response, req.predictors, response_name=req.response_name, predictor_names=req.predictor_names
+        req.response,
+        req.predictors,
+        response_name=req.response_name,
+        predictor_names=req.predictor_names,
+        confidence=req.confidence,
     )
 
 
@@ -1862,12 +2007,21 @@ class TwoWayAnovaRequest(BaseModel):
     response: list[Any]
     factor_a: list[Any]
     factor_b: list[Any]
+    include_interaction: bool = True
+    confidence: float = Field(default=0.95, ge=0.5, lt=1.0)
 
 
 @app.post("/api/anova/two-way")
 def api_two_way_anova(req: TwoWayAnovaRequest) -> dict[str, Any]:
     return two_way_anova(
-        req.response, req.factor_a, req.factor_b, response_name=req.response_name, a_name=req.a_name, b_name=req.b_name
+        req.response,
+        req.factor_a,
+        req.factor_b,
+        response_name=req.response_name,
+        a_name=req.a_name,
+        b_name=req.b_name,
+        include_interaction=req.include_interaction,
+        confidence=req.confidence,
     )
 
 
@@ -1878,6 +2032,7 @@ class EqualVariancesRequest(BaseModel):
     factor: list[Any] = Field(default_factory=list)
     sample_columns: list[list[Any]] | None = None
     sample_names: list[str] | None = None
+    confidence: float = Field(default=0.95, ge=0.5, lt=1.0)
 
 
 @app.post("/api/anova/equal-variances")
@@ -1888,7 +2043,11 @@ def api_equal_variances(req: EqualVariancesRequest) -> dict[str, Any]:
         else (req.response, req.factor)
     )
     return equal_variances_test(
-        response, factor, response_name=req.response_name, factor_name=req.factor_name
+        response,
+        factor,
+        response_name=req.response_name,
+        factor_name=req.factor_name,
+        confidence=req.confidence,
     )
 
 
@@ -1941,11 +2100,14 @@ class RareEventChartRequest(BaseModel):
     variable_name: str
     values: list[Any]
     chart_kind: Literal["G", "T"] = "G"
+    historical_param: float | None = None
 
 
 @app.post("/api/spc/rare-event")
 def api_rare_event_chart(req: RareEventChartRequest) -> dict[str, Any]:
-    return rare_event_chart(req.values, req.variable_name, chart_kind=req.chart_kind)
+    return rare_event_chart(
+        req.values, req.variable_name, chart_kind=req.chart_kind, historical_param=req.historical_param
+    )
 
 
 class LaneyAttributeRequest(BaseModel):
@@ -1954,6 +2116,9 @@ class LaneyAttributeRequest(BaseModel):
     chart_kind: Literal["Laney-P", "Laney-U"] = "Laney-P"
     sample_size: int | None = None
     sample_sizes_col: list[Any] | None = None
+    historical_param: float | None = None
+    enabled_tests: list[int] = Field(default_factory=lambda: [1, 2, 3, 4])
+    nelson_k: dict[int, float] | None = None
 
 
 @app.post("/api/spc/laney-attribute")
@@ -1964,6 +2129,9 @@ def api_laney_attribute(req: LaneyAttributeRequest) -> dict[str, Any]:
         chart_kind=req.chart_kind,
         sample_size=req.sample_size,
         sample_sizes_col=req.sample_sizes_col,
+        historical_param=req.historical_param,
+        enabled_tests=req.enabled_tests,
+        nelson_k=req.nelson_k,
     )
 
 
@@ -1992,11 +2160,14 @@ class GageLinearityBiasRequest(BaseModel):
     references: list[Any]
     measurements: list[Any]
     tolerance: float | None = None
+    confidence: float = Field(default=0.95, ge=0.5, lt=1.0)
 
 
 @app.post("/api/msa/linearity-bias")
 def api_gage_linearity_bias(req: GageLinearityBiasRequest) -> dict[str, Any]:
-    return gage_linearity_bias(req.references, req.measurements, tolerance=req.tolerance)
+    return gage_linearity_bias(
+        req.references, req.measurements, tolerance=req.tolerance, confidence=req.confidence
+    )
 
 
 class AttributeAgreementRequest(BaseModel):
@@ -2004,11 +2175,14 @@ class AttributeAgreementRequest(BaseModel):
     samples: list[Any]
     appraisers: list[Any]
     standards: list[Any] | None = None
+    confidence: float = Field(default=0.95, ge=0.5, lt=1.0)
 
 
 @app.post("/api/msa/attribute-agreement")
 def api_attribute_agreement(req: AttributeAgreementRequest) -> dict[str, Any]:
-    return attribute_agreement_analysis(req.assessments, req.samples, req.appraisers, standards=req.standards)
+    return attribute_agreement_analysis(
+        req.assessments, req.samples, req.appraisers, standards=req.standards, confidence=req.confidence
+    )
 
 
 class GageRRNestedRequest(BaseModel):
@@ -2050,25 +2224,53 @@ def api_sign_test(req: SignTestRequest) -> dict[str, Any]:
 
 
 class MoodsMedianRequest(BaseModel):
-    samples: list[list[Any]]
+    samples: list[list[Any]] = Field(default_factory=list)
     labels: list[str] | None = None
     alpha: float = 0.05
+    response: list[Any] | None = None
+    factor: list[Any] | None = None
+    response_name: str = "Response"
+    factor_name: str = "Factor"
 
 
 @app.post("/api/nonparam/moods-median")
 def api_moods_median(req: MoodsMedianRequest) -> dict[str, Any]:
-    return moods_median_test(req.samples, labels=req.labels, alpha=req.alpha)
+    return moods_median_test(
+        req.samples,
+        labels=req.labels,
+        alpha=req.alpha,
+        response=req.response,
+        factor=req.factor,
+        response_name=req.response_name,
+        factor_name=req.factor_name,
+    )
 
 
 class FriedmanRequest(BaseModel):
-    columns: list[list[Any]]
+    columns: list[list[Any]] = Field(default_factory=list)
     treatment_labels: list[str] | None = None
     alpha: float = 0.05
+    response: list[Any] | None = None
+    treatment: list[Any] | None = None
+    block: list[Any] | None = None
+    response_name: str = "Response"
+    treatment_name: str = "Treatment"
+    block_name: str = "Block"
 
 
 @app.post("/api/nonparam/friedman")
 def api_friedman(req: FriedmanRequest) -> dict[str, Any]:
-    return friedman_test(req.columns, treatment_labels=req.treatment_labels, alpha=req.alpha)
+    return friedman_test(
+        req.columns,
+        treatment_labels=req.treatment_labels,
+        alpha=req.alpha,
+        response=req.response,
+        treatment=req.treatment,
+        block=req.block,
+        response_name=req.response_name,
+        treatment_name=req.treatment_name,
+        block_name=req.block_name,
+    )
 
 
 class RunsTestRequest(BaseModel):
@@ -2308,7 +2510,7 @@ def api_rel_weibull(req: WeibullLifeRequest) -> dict[str, Any]:
 
 
 class TaguchiDesignRequest(BaseModel):
-    array_name: Literal["L4", "L8", "L9", "L16"]
+    array_name: Literal["L4", "L8", "L9", "L12", "L16", "L18", "L27", "L32"]
     factor_names: list[str] | None = None
     n_factors: int | None = None
 
@@ -2390,6 +2592,7 @@ class GlmRequest(BaseModel):
     covariate_names: list[str] = Field(default_factory=list)
     covariate_columns: list[list[Any]] = Field(default_factory=list)
     include_interactions: bool = False
+    confidence: float = Field(default=0.95, ge=0.5, lt=1.0)
 
 
 @app.post("/api/anova/glm")
@@ -2402,6 +2605,7 @@ def api_anova_glm(req: GlmRequest) -> dict[str, Any]:
         covariate_columns=req.covariate_columns,
         covariate_names=req.covariate_names,
         include_interactions=req.include_interactions,
+        confidence=req.confidence,
     )
 
 
@@ -2444,6 +2648,7 @@ class OrdinalLogisticRequest(BaseModel):
     predictor_names: list[str]
     predictors: list[list[Any]]
     link: Literal["logit", "probit", "cloglog"] = "logit"
+    confidence: float = Field(default=0.95, ge=0.5, lt=1.0)
 
 
 @app.post("/api/regression/ordinal-logistic")
@@ -2454,6 +2659,7 @@ def api_ordinal_logistic(req: OrdinalLogisticRequest) -> dict[str, Any]:
         response_name=req.response_name,
         predictor_names=req.predictor_names,
         link=req.link,
+        confidence=req.confidence,
     )
 
 
@@ -2463,6 +2669,7 @@ class NominalLogisticRequest(BaseModel):
     predictor_names: list[str]
     predictors: list[list[Any]]
     reference_level: str | None = None
+    confidence: float = Field(default=0.95, ge=0.5, lt=1.0)
 
 
 @app.post("/api/regression/nominal-logistic")
@@ -2473,6 +2680,7 @@ def api_nominal_logistic(req: NominalLogisticRequest) -> dict[str, Any]:
         response_name=req.response_name,
         predictor_names=req.predictor_names,
         reference_level=req.reference_level,
+        confidence=req.confidence,
     )
 
 
@@ -2825,6 +3033,7 @@ class WarrantyRequest(BaseModel):
     warranty_periods: int
     distribution: Literal["weibull", "lognormal", "exponential"] = "weibull"
     cost_per_failure: float | None = None
+    confidence: float = 0.95
 
 
 @app.post("/api/reliability/warranty")
@@ -2837,6 +3046,7 @@ def api_rel_warranty(req: WarrantyRequest) -> dict[str, Any]:
         distribution=req.distribution,
         cost_per_failure=req.cost_per_failure,
         time_name=req.time_name,
+        confidence=req.confidence,
     )
 
 
@@ -2875,6 +3085,7 @@ class MixtureAnalyzeRequest(BaseModel):
     model: Literal["linear", "quadratic", "special-cubic", "full-cubic"] = "quadratic"
     optimize_goal: Literal["none", "maximize", "minimize", "target"] = "maximize"
     optimize_target: float | None = None
+    confidence: float = 0.95
 
 
 @app.post("/api/doe/analyze-mixture")
@@ -2887,6 +3098,7 @@ def api_doe_analyze_mixture(req: MixtureAnalyzeRequest) -> dict[str, Any]:
         model=req.model,
         optimize_goal=req.optimize_goal,
         optimize_target=req.optimize_target,
+        confidence=req.confidence,
     )
 
 
@@ -2927,7 +3139,18 @@ def api_graph_stem_leaf(req: StemLeafRequest) -> dict[str, Any]:
 class ProbPlotSuiteRequest(BaseModel):
     values: list[Any]
     variable_name: str = "Data"
-    distribution: Literal["normal", "weibull", "lognormal", "exponential"] = "normal"
+    distribution: Literal[
+        "normal",
+        "weibull",
+        "weibull_3p",
+        "lognormal",
+        "exponential",
+        "gamma",
+        "logistic",
+        "loglogistic",
+        "smallest_extreme_value",
+        "largest_extreme_value",
+    ] = "normal"
     confidence: float = 0.95
 
 
@@ -2953,6 +3176,9 @@ class ProbDistPlotRequest(BaseModel):
     compare_params: list[dict[str, Any]] | None = None
     second_distribution: str | None = None
     second_params: dict[str, Any] | None = None
+    curve_mode: Literal["pdf", "cdf"] = "pdf"
+    x_min: float | None = None
+    x_max: float | None = None
 
 
 @app.post("/api/graph/probability-distribution")
@@ -2969,6 +3195,9 @@ def api_graph_prob_dist(req: ProbDistPlotRequest) -> dict[str, Any]:
         compare_params=req.compare_params,
         second_distribution=req.second_distribution,
         second_params=req.second_params,
+        curve_mode=req.curve_mode,
+        x_min_override=req.x_min,
+        x_max_override=req.x_max,
     )
 
 

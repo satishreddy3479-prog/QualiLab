@@ -145,12 +145,25 @@ def two_sample_t(
     assume_equal_var: bool = False,
     alternative: Alternative = "two-sided",
     confidence: float = 0.95,
+    stacked: bool = False,
 ) -> dict[str, Any]:
     """Minitab 2-Sample t test (Welch default, or Pooled equal-variance)."""
     _validate_alt_conf(alternative, confidence)
-    a1, m1, label1, a2, m2, label2 = resolve_two_sample_inputs(
-        sample1, sample2, label1=label1, label2=label2, min_valid=2
-    )
+    if stacked:
+        groups, m_rows = parse_grouped_series(
+            sample1, sample2, val_label=label1, grp_label=label2, min_per_group=2
+        )
+        if len(groups) != 2:
+            raise ValidationError(
+                f"Stacked 2-Sample t requires exactly 2 distinct groups in '{label2}' (found {len(groups)})."
+            )
+        items = list(groups.items())
+        (g1, a1), (g2, a2) = items[0], items[1]
+        m1, m2, label1, label2 = m_rows, 0, str(g1), str(g2)
+    else:
+        a1, m1, label1, a2, m2, label2 = resolve_two_sample_inputs(
+            sample1, sample2, label1=label1, label2=label2, min_valid=2
+        )
 
     n1, n2 = int(a1.size), int(a2.size)
     mean1, mean2 = float(np.mean(a1)), float(np.mean(a2))

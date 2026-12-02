@@ -199,7 +199,7 @@ def _run_stepwise(
 
 def fit_linear_regression(
     response: Sequence[Any],
-    predictors: Sequence[Sequence[Any]],
+    predictors: Sequence[Sequence[Any]] = (),
     response_name: str = "Y",
     predictor_names: Sequence[str] | None = None,
     include_interactions: bool = False,
@@ -214,32 +214,46 @@ def fit_linear_regression(
     fit_intercept: bool = True,
     boxcox_mode: Literal["none", "optimal", "lambda_0", "lambda_0.5", "custom"] = "none",
     boxcox_lambda: float | None = None,
+    categorical_predictors: Sequence[Sequence[Any]] | None = None,
+    categorical_names: Sequence[str] | None = None,
+    reference_levels: dict[str, str] | None = None,
+    _return_internal: bool = False,
 ) -> dict[str, Any]:
-    """Fit OLS/WLS regression with Terms, Stepwise, Box-Cox, ANOVA, VIF, PRESS, and diagnostics."""
+    """Fit OLS/WLS regression with Continuous & Categorical predictors, Terms, Stepwise, Box-Cox, ANOVA, VIF, PRESS, and Diagnostics."""
+    cat_cols = list(categorical_predictors or [])
     k = len(predictors)
-    if k == 0:
-        raise ValidationError("Select at least 1 predictor column.")
+    k_cat = len(cat_cols)
+    if k + k_cat == 0:
+        raise ValidationError("Select at least 1 continuous or categorical predictor column.")
     if predictor_names is None:
         predictor_names = [f"X{i+1}" for i in range(k)]
     if len(predictor_names) != k:
         raise ValidationError("predictor_names length must match predictors.")
+    if categorical_names is None:
+        categorical_names = [f"Factor{i+1}" for i in range(k_cat)]
+    if len(categorical_names) != k_cat:
+        raise ValidationError("categorical_names length must match categorical_predictors.")
 
     n_raw = len(response)
     for name, col in zip(predictor_names, predictors):
         if len(col) != n_raw:
             raise ValidationError(f"Predictor '{name}' length ({len(col)}) != response length ({n_raw}).")
+    for name, col in zip(categorical_names, cat_cols):
+        if len(col) != n_raw:
+            raise ValidationError(f"Categorical predictor '{name}' length ({len(col)}) != response length ({n_raw}).")
     if weights is not None and len(weights) != n_raw:
         raise ValidationError("Weights column length must match response length.")
 
-    # Fast vectorized path when all inputs are clean finite numeric values; fall back to
-    # exact row-by-row missing/error handling whenever any cell is non-numeric or missing.
+    # Fast vectorized path when all inputs are clean finite numeric values and no categorical columns;
+    # fall back to exact row-by-row missing/error handling otherwise.
     use_fast = False
     y_raw_arr = np.empty(0, dtype=np.float64)
     x_base = np.empty((0, k), dtype=np.float64)
+    cat_clean_cols: list[list[str]] = [[] for _ in range(k_cat)]
     w_arr = np.empty(0, dtype=np.float64)
     valid_row_indices: list[int] = []
     n_missing = 0
-    if n_raw > 0:
+    if n_raw > 0 and k_cat == 0 and k > 0:
         try:
             y_cand = np.asarray(response, dtype=np.float64)
             x_cols_cand = [np.asarray(col, dtype=np.float64) for col in predictors]
@@ -260,15 +274,21 @@ def fit_linear_regression(
             use_fast = False
 
     if not use_fast:
-        # Listwise deletion on missing values; reject non-numeric values
+        # Listwise deletion on missing values; reject non-numeric values in numeric columns
         y_list: list[float] = []
         x_rows: list[list[float]] = []
         w_list: list[float] = []
         for row_idx in range(n_raw):
             ry = response[row_idx]
             rxs = [col[row_idx] for col in predictors]
+            rcs = [col[row_idx] for col in cat_cols]
             rw = weights[row_idx] if weights is not None else 1.0
-            if is_missing(ry) or any(is_missing(v) for v in rxs) or (weights is not None and is_missing(rw)):
+            if (
+                is_missing(ry)
+                or any(is_missing(v) for v in rxs)
+                or any(is_missing(v) for v in rcs)
+                or (weights is not None and is_missing(rw))
+            ):
                 n_missing += 1
                 continue
             try:
@@ -289,32 +309,84 @@ def fit_linear_regression(
                 row_nums.append(xf)
             y_list.append(yf)
             x_rows.append(row_nums)
+            for ci, rcv in enumerate(rcs):
+                cat_clean_cols[ci].append(str(rcv).strip())
             w_list.append(wf)
             valid_row_indices.append(row_idx)
 
         y_raw_arr = np.asarray(y_list, dtype=np.float64)
-        x_base = np.asarray(x_rows, dtype=np.float64)
+        x_base = np.asarray(x_rows, dtype=np.float64) if k > 0 else np.empty((len(y_list), 0), dtype=np.float64)
         w_arr = np.asarray(w_list, dtype=np.float64)
 
     w_sqrt = np.sqrt(w_arr)
     n = int(y_raw_arr.size)
 
-    # Candidate model terms (linear + optional squares + optional 2-way interactions)
+    # Candidate model terms (continuous + categorical reference-coded dummies + squares + 2-way interactions)
     cand_cols: list[np.ndarray] = [x_base[:, j] for j in range(k)]
     cand_names: list[str] = list(predictor_names)
     cand_parents: list[set[int]] = [set() for _ in range(k)]
+    cand_specs: list[dict[str, Any]] = [{"kind": "cont", "col_idx": j, "name": predictor_names[j]} for j in range(k)]
 
-    if include_squares:
+    ref_map = reference_levels or {}
+    cat_meta: list[dict[str, Any]] = []
+    cat_dummy_indices: list[list[int]] = []
+    for c_idx, cname in enumerate(categorical_names):
+        vals = cat_clean_cols[c_idx]
+        uniq = sorted(set(vals))
+        if len(uniq) < 2:
+            raise ValidationError(f"Categorical predictor '{cname}' must have at least 2 distinct levels.")
+        ref = ref_map.get(cname, uniq[0])
+        if ref not in uniq:
+            raise ValidationError(f"Reference level '{ref}' not found in categorical predictor '{cname}' ({uniq}).")
+        dummy_idxs: list[int] = []
+        non_ref_levels = [lv for lv in uniq if lv != ref]
+        for lv in non_ref_levels:
+            d_arr = np.array([1.0 if v == lv else 0.0 for v in vals], dtype=np.float64)
+            idx_pos = len(cand_cols)
+            cand_cols.append(d_arr)
+            tname = f"{cname} ({lv})"
+            cand_names.append(tname)
+            cand_parents.append(set())
+            cand_specs.append({"kind": "cat", "cat_idx": c_idx, "level": lv, "name": tname})
+            dummy_idxs.append(idx_pos)
+        cat_dummy_indices.append(dummy_idxs)
+        cat_meta.append({"name": cname, "levels": uniq, "reference": ref})
+
+    if include_squares and k > 0:
         for j in range(k):
             cand_cols.append(x_base[:, j] ** 2)
-            cand_names.append(f"{predictor_names[j]}*{predictor_names[j]}")
+            tname = f"{predictor_names[j]}*{predictor_names[j]}"
+            cand_names.append(tname)
             cand_parents.append({j})
+            cand_specs.append({"kind": "sq", "col_idx": j, "name": tname})
 
-    if include_interactions and k >= 2:
+    if include_interactions:
         for i, j in itertools.combinations(range(k), 2):
             cand_cols.append(x_base[:, i] * x_base[:, j])
-            cand_names.append(f"{predictor_names[i]}*{predictor_names[j]}")
+            tname = f"{predictor_names[i]}*{predictor_names[j]}"
+            cand_names.append(tname)
             cand_parents.append({i, j})
+            cand_specs.append({"kind": "cc", "i": i, "j": j, "name": tname})
+        for ci, c_name in enumerate(categorical_names):
+            for d_idx in cat_dummy_indices[ci]:
+                lv = cand_specs[d_idx]["level"]
+                for j in range(k):
+                    cand_cols.append(cand_cols[d_idx] * x_base[:, j])
+                    tname = f"{predictor_names[j]}*{c_name} ({lv})"
+                    cand_names.append(tname)
+                    cand_parents.append({j, d_idx})
+                    cand_specs.append({"kind": "xc", "cont_idx": j, "cat_idx": ci, "level": lv, "name": tname})
+        if k_cat >= 2:
+            for ca, cb in itertools.combinations(range(k_cat), 2):
+                for da in cat_dummy_indices[ca]:
+                    lva = cand_specs[da]["level"]
+                    for db in cat_dummy_indices[cb]:
+                        lvb = cand_specs[db]["level"]
+                        cand_cols.append(cand_cols[da] * cand_cols[db])
+                        tname = f"{categorical_names[ca]} ({lva})*{categorical_names[cb]} ({lvb})"
+                        cand_names.append(tname)
+                        cand_parents.append({da, db})
+                        cand_specs.append({"kind": "catcat", "ca": ca, "la": lva, "cb": cb, "lb": lvb, "name": tname})
 
     # Optional Box-Cox transformation on Y
     y = y_raw_arr
@@ -468,9 +540,23 @@ def fit_linear_regression(
             out[r_i] = float(vec[pos])
         return out
 
-    return {
+    eq_parts = []
+    if fit_intercept:
+        eq_parts.append(f"{float(beta[0]):.5g}")
+        b_start = 1
+    else:
+        b_start = 0
+    for idx_t, tname in enumerate(active_names):
+        b_val = float(beta[b_start + idx_t])
+        sign = "+" if b_val >= 0 else "-"
+        eq_parts.append(f"{sign} {abs(b_val):.5g}*{tname}")
+    equation_str = f"{response_name} = " + " ".join(eq_parts) if eq_parts else f"{response_name} = 0"
+
+    result: dict[str, Any] = {
         "response": response_name,
         "predictors": active_names,
+        "categorical_factors": cat_meta,
+        "equation": equation_str,
         "n": n,
         "n_missing": n_missing,
         "confidence": confidence,
@@ -505,4 +591,172 @@ def fit_linear_regression(
             "raw_leverage": _align(leverage),
             "raw_cook_distance": _align(cook_d),
         },
+    }
+    if _return_internal:
+        result["_internal"] = {
+            "active_specs": [cand_specs[i] for i in active_idxs],
+            "beta": beta,
+            "xtx_inv": xtx_inv,
+            "s": s,
+            "t_crit": t_crit,
+            "fit_intercept": fit_intercept,
+            "predictor_names": list(predictor_names),
+            "categorical_meta": cat_meta,
+            "boxcox_info": boxcox_info,
+        }
+    return result
+
+
+def predict_linear_regression(
+    response: Sequence[Any],
+    predictors: Sequence[Sequence[Any]] = (),
+    new_continuous: Sequence[Sequence[Any]] = (),
+    response_name: str = "Y",
+    predictor_names: Sequence[str] | None = None,
+    categorical_predictors: Sequence[Sequence[Any]] | None = None,
+    categorical_names: Sequence[str] | None = None,
+    new_categorical: Sequence[Sequence[Any]] | None = None,
+    reference_levels: dict[str, str] | None = None,
+    include_interactions: bool = False,
+    include_squares: bool = False,
+    enforce_hierarchy: bool = True,
+    stepwise_method: Literal["none", "stepwise", "forward", "backward"] = "none",
+    alpha_enter: float = 0.15,
+    alpha_remove: float = 0.15,
+    stepwise_criterion: Literal["pvalue", "aicc", "bic"] = "pvalue",
+    weights: Sequence[Any] | None = None,
+    confidence: float = 0.95,
+    fit_intercept: bool = True,
+    boxcox_mode: Literal["none", "optimal", "lambda_0", "lambda_0.5", "custom"] = "none",
+    boxcox_lambda: float | None = None,
+) -> dict[str, Any]:
+    """Predict response mean CI and individual PI for new predictor settings from the fitted OLS/WLS model."""
+    fit_res = fit_linear_regression(
+        response=response,
+        predictors=predictors,
+        response_name=response_name,
+        predictor_names=predictor_names,
+        include_interactions=include_interactions,
+        include_squares=include_squares,
+        enforce_hierarchy=enforce_hierarchy,
+        stepwise_method=stepwise_method,
+        alpha_enter=alpha_enter,
+        alpha_remove=alpha_remove,
+        stepwise_criterion=stepwise_criterion,
+        weights=weights,
+        confidence=confidence,
+        fit_intercept=fit_intercept,
+        boxcox_mode=boxcox_mode,
+        boxcox_lambda=boxcox_lambda,
+        categorical_predictors=categorical_predictors,
+        categorical_names=categorical_names,
+        reference_levels=reference_levels,
+        _return_internal=True,
+    )
+    ctx = fit_res.pop("_internal")
+    k_cont = len(predictors)
+    k_cat = len(categorical_predictors or [])
+    new_cat_cols = list(new_categorical or [])
+    if len(new_continuous) != k_cont:
+        raise ValidationError(f"Expected {k_cont} continuous prediction columns; got {len(new_continuous)}.")
+    if len(new_cat_cols) != k_cat:
+        raise ValidationError(f"Expected {k_cat} categorical prediction columns; got {len(new_cat_cols)}.")
+
+    lengths = [len(c) for c in new_continuous] + [len(c) for c in new_cat_cols]
+    if not lengths or lengths[0] == 0:
+        raise ValidationError("Provide at least 1 prediction observation row.")
+    n_pred = lengths[0]
+    if any(ln != n_pred for ln in lengths):
+        raise ValidationError("All prediction columns must have the same number of rows.")
+
+    rows_out: list[dict[str, Any]] = []
+    beta = ctx["beta"]
+    xtx_inv = ctx["xtx_inv"]
+    s = ctx["s"]
+    t_crit = ctx["t_crit"]
+    active_specs = ctx["active_specs"]
+    cat_meta = ctx["categorical_meta"]
+    bc_info = ctx["boxcox_info"]
+
+    for r in range(n_pred):
+        cont_vals: list[float] = []
+        for ci, pname in enumerate(ctx["predictor_names"]):
+            rv = new_continuous[ci][r]
+            if is_missing(rv):
+                raise ValidationError(f"Prediction row {r + 1} predictor '{pname}' is missing.")
+            try:
+                fv = float(rv)
+            except (TypeError, ValueError) as exc:
+                raise ValidationError(f"Prediction row {r + 1} predictor '{pname}' is non-numeric ('{rv}').") from exc
+            if not math.isfinite(fv):
+                raise ValidationError(f"Prediction row {r + 1} predictor '{pname}' is not finite.")
+            cont_vals.append(fv)
+
+        cat_vals: list[str] = []
+        for ci, meta in enumerate(cat_meta):
+            rv = new_cat_cols[ci][r]
+            if is_missing(rv):
+                raise ValidationError(f"Prediction row {r + 1} factor '{meta['name']}' is missing.")
+            sv = str(rv).strip()
+            if sv not in meta["levels"]:
+                raise ValidationError(
+                    f"Prediction row {r + 1} factor level '{sv}' not in fitted levels {meta['levels']}."
+                )
+            cat_vals.append(sv)
+
+        vec: list[float] = [1.0] if ctx["fit_intercept"] else []
+        for sp in active_specs:
+            kind = sp["kind"]
+            if kind == "cont":
+                vec.append(cont_vals[sp["col_idx"]])
+            elif kind == "sq":
+                v = cont_vals[sp["col_idx"]]
+                vec.append(v * v)
+            elif kind == "cc":
+                vec.append(cont_vals[sp["i"]] * cont_vals[sp["j"]])
+            elif kind == "cat":
+                vec.append(1.0 if cat_vals[sp["cat_idx"]] == sp["level"] else 0.0)
+            elif kind == "xc":
+                d = 1.0 if cat_vals[sp["cat_idx"]] == sp["level"] else 0.0
+                vec.append(d * cont_vals[sp["cont_idx"]])
+            elif kind == "catcat":
+                da = 1.0 if cat_vals[sp["ca"]] == sp["la"] else 0.0
+                db = 1.0 if cat_vals[sp["cb"]] == sp["lb"] else 0.0
+                vec.append(da * db)
+
+        x0 = np.asarray(vec, dtype=np.float64)
+        y_pred = float(x0 @ beta)
+        lev0 = max(0.0, float(x0 @ xtx_inv @ x0))
+        se_fit = s * math.sqrt(lev0)
+        ci_lo = y_pred - t_crit * se_fit
+        ci_hi = y_pred + t_crit * se_fit
+        pi_lo = y_pred - t_crit * s * math.sqrt(1.0 + lev0)
+        pi_hi = y_pred + t_crit * s * math.sqrt(1.0 + lev0)
+
+        def _inv_bc(val: float) -> float | None:
+            if not bc_info:
+                return None
+            lam = float(bc_info["lambda"])
+            if abs(lam) < 1e-9:
+                return math.exp(val) if val < 700.0 else None
+            inner = lam * val + 1.0
+            return inner ** (1.0 / lam) if inner > 0.0 else None
+
+        rows_out.append({
+            "row": r + 1,
+            "fit": y_pred,
+            "se_fit": se_fit,
+            "ci_low": ci_lo,
+            "ci_high": ci_hi,
+            "pi_low": pi_lo,
+            "pi_high": pi_hi,
+            "original_scale_fit": _inv_bc(y_pred),
+        })
+
+    return {
+        "response": response_name,
+        "equation": fit_res["equation"],
+        "confidence": confidence,
+        "boxcox_info": bc_info,
+        "predictions": rows_out,
     }

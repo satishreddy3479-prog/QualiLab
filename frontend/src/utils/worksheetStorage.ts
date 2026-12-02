@@ -74,9 +74,31 @@ function extractVectorForStorage(
       return null;
     }
     case "x_scores": {
+      if (Array.isArray(payload.raw_x_scores)) return { type: "numeric", values: payload.raw_x_scores };
+      if (Array.isArray(payload.scores_t1)) return { type: "numeric", values: payload.scores_t1 };
       if (Array.isArray(payload.scores_y) || Array.isArray(payload.x_scores)) {
         return { type: "numeric", values: payload.x_scores ?? payload.scores_y };
       }
+      return null;
+    }
+    case "event_prob": {
+      if (Array.isArray(payload.raw_event_prob)) return { type: "numeric", values: payload.raw_event_prob };
+      if (Array.isArray(payload.event_prob)) return { type: "numeric", values: payload.event_prob };
+      return null;
+    }
+    case "deviance_res": {
+      if (Array.isArray(payload.raw_deviance_res)) return { type: "numeric", values: payload.raw_deviance_res };
+      if (Array.isArray(payload.deviance_res)) return { type: "numeric", values: payload.deviance_res };
+      return null;
+    }
+    case "cum_prob": {
+      if (Array.isArray(payload.raw_cum_prob)) return { type: "numeric", values: payload.raw_cum_prob };
+      if (Array.isArray(payload.cum_prob)) return { type: "numeric", values: payload.cum_prob };
+      return null;
+    }
+    case "pred_class": {
+      if (Array.isArray(payload.raw_pred_class)) return { type: "text", values: payload.raw_pred_class };
+      if (Array.isArray(payload.pred_class)) return { type: "text", values: payload.pred_class };
       return null;
     }
 
@@ -240,10 +262,10 @@ function extractVectorForStorage(
         : null;
 
     /* ---- MSA / DOE / Tables ---- */
-    case "study_var":
-      return payload.gage_rr?.pct_study_var != null
-        ? { type: "numeric", values: [payload.gage_rr.pct_study_var] }
-        : null;
+    case "study_var": {
+      const sv = payload.gage_rr?.pct_study_var ?? payload.components?.[0]?.pct_study_var;
+      return sv != null ? { type: "numeric", values: [sv] } : null;
+    }
     case "ndc":
       return payload.ndc != null ? { type: "numeric", values: [payload.ndc] } : null;
     case "cg":

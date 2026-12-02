@@ -3,16 +3,21 @@ import { OutputItem } from "../types/minitab";
 import {
   AcceptanceOcCurveSvg,
   AcfBarSvg,
+  ChiSquareGofBarSvg,
   ControlChartSvg,
   CorrespondenceBiplotSvg,
   DendrogramSvg,
+  EquivalenceIntervalSvg,
   FittedLineChartSvg,
+  GroupIntervalPlotSvg,
   HistogramChartSvg,
   PowerCurveSvg,
   ScatterGroupSvg,
+  TaguchiMainEffectsSvg,
   TimeSeriesOverlaySvg,
   WeibullSurvivalSvg,
 } from "./SvgCharts";
+import { ResidualPlotsPanel } from "./ResidualPlotsPanel";
 
 function fmt(v: unknown, digits = 4): string {
   if (v === null || v === undefined) return "*";
@@ -69,6 +74,7 @@ function buildHistBins(raw: unknown): { binEdges: number[]; counts: number[] } |
 
 export const ExpandedOutputView: React.FC<{ item: OutputItem }> = ({ item }) => {
   const p = item.payload as Record<string, any>;
+  const ui = (p._uiOptions ?? {}) as Record<string, any>;
 
   switch (item.toolId) {
     case "one-sample-z":
@@ -88,21 +94,47 @@ export const ExpandedOutputView: React.FC<{ item: OutputItem }> = ({ item }) => 
         </table>
       );
 
-    case "poisson-rate-1sample":
+    case "poisson-rate-1sample": {
+      const nObsVal = p.n_obs ?? p.length_of_observation;
+      const confPct = p.confidence ? `${Math.round(Number(p.confidence) * 100)}%` : "95%";
+      const ciLabel = p.method === "normal" ? `${confPct} Normal CI` : `${confPct} Exact CI`;
       return (
-        <table className="mt-table">
-          <thead><tr><th className="num">Total Occurrences</th><th className="num">Length (N)</th><th className="num">Sample Rate</th><th className="num">Hypothesized Rate</th><th className="num">Exact CI</th><th className="num">P-Value</th></tr></thead>
-          <tbody>
-            <tr>
-              <td className="num">{p.occurrences}</td><td className="num">{fmt(p.length_of_observation)}</td>
-              <td className="num">{fmt(p.sample_rate)}</td><td className="num">{fmt(p.hypothesized_rate)}</td>
-              <td className="num">({fmt(p.ci_low)}, {fmt(p.ci_high)})</td><PCell p={p.p_value} />
-            </tr>
-          </tbody>
-        </table>
+        <>
+          <table className="mt-table">
+            <thead>
+              <tr>
+                <th className="num">Total Occurrences</th>
+                <th className="num">Length (N)</th>
+                <th className="num">Sample Rate</th>
+                <th className="num">Hypothesized Rate</th>
+                <th>Method</th>
+                <th className="num">{ciLabel}</th>
+                <th className="num">P-Value</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td className="num">{p.occurrences}</td>
+                <td className="num">{fmt(nObsVal)}</td>
+                <td className="num">{fmt(p.sample_rate)}</td>
+                <td className="num">{fmt(p.hypothesized_rate)}</td>
+                <td>{p.method === "normal" ? "Normal Approx" : "Exact"}</td>
+                <td className="num">({fmt(p.ci_low)}, {fmt(p.ci_high)})</td>
+                <PCell p={p.p_value} />
+              </tr>
+            </tbody>
+          </table>
+          {p.alternative && (
+            <div style={{ marginTop: 6, fontSize: 12 }}>
+              <strong>Alternative:</strong> {p.alternative}
+            </div>
+          )}
+        </>
       );
+    }
 
-    case "poisson-rate-2sample":
+    case "poisson-rate-2sample": {
+      const confPct = p.confidence ? `${Math.round(Number(p.confidence) * 100)}%` : "95%";
       return (
         <>
           <table className="mt-table">
@@ -113,28 +145,86 @@ export const ExpandedOutputView: React.FC<{ item: OutputItem }> = ({ item }) => 
             </tbody>
           </table>
           <div style={{ marginTop: 8, fontSize: 12 }}>
-            <strong>Difference (R1 - R2):</strong> {fmt(p.difference)} &nbsp;|&nbsp; <strong>CI:</strong> ({fmt(p.ci_low)}, {fmt(p.ci_high)}) &nbsp;|&nbsp; <strong>Exact P-Value:</strong> {fmt(p.p_value, 4)}
+            <strong>Method:</strong> {p.method === "normal" ? "Normal Approx" : "Exact"} &nbsp;|&nbsp;{" "}
+            <strong>Difference (R1 - R2):</strong> {fmt(p.difference)} &nbsp;|&nbsp;{" "}
+            <strong>{confPct} CI:</strong> ({fmt(p.ci_low)}, {fmt(p.ci_high)}) &nbsp;|&nbsp;{" "}
+            <strong>P-Value ({p.alternative ?? "two-sided"}):</strong> {fmt(p.p_value, 4)}
           </div>
         </>
       );
+    }
 
-    case "variance-1sample":
-      return (
-        <table className="mt-table">
-          <thead><tr><th>Variable</th><th className="num">N</th><th className="num">StDev</th><th className="num">Variance</th><th className="num">CI for StDev</th><th className="num">Chi-Square</th><th className="num">DF</th><th className="num">P-Value</th></tr></thead>
-          <tbody>
-            <tr>
-              <td>{p.variable}</td><td className="num">{p.n}</td><td className="num">{fmt(p.stdev)}</td><td className="num">{fmt(p.variance)}</td>
-              <td className="num">({fmt(p.ci_stdev_low)}, {fmt(p.ci_stdev_high)})</td>
-              <td className="num">{fmt(p.chi2_stat, 2)}</td><td className="num">{p.df}</td><PCell p={p.p_value} />
-            </tr>
-          </tbody>
-        </table>
-      );
-
-    case "variance-2sample":
+    case "variance-1sample": {
+      const confPct = p.confidence ? `${Math.round(Number(p.confidence) * 100)}%` : "95%";
       return (
         <>
+          <table className="mt-table">
+            <thead>
+              <tr>
+                <th>Variable</th>
+                <th className="num">N</th>
+                <th className="num">N*</th>
+                <th className="num">StDev</th>
+                <th className="num">Variance</th>
+                <th className="num">{confPct} CI (Bonett)</th>
+                <th className="num">{confPct} CI (Chi-Square)</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td>{p.variable}</td>
+                <td className="num">{p.n}</td>
+                <td className="num">{p.n_missing ?? 0}</td>
+                <td className="num">{fmt(p.stdev)}</td>
+                <td className="num">{fmt(p.variance)}</td>
+                <td className="num">({fmt(p.bonett_ci_low)}, {fmt(p.bonett_ci_high)})</td>
+                <td className="num">({fmt(p.ci_stdev_low)}, {fmt(p.ci_stdev_high)})</td>
+              </tr>
+            </tbody>
+          </table>
+          <table className="mt-table" style={{ marginTop: 8 }}>
+            <thead>
+              <tr><th>Method</th><th className="num">DF</th><th className="num">Test Statistic</th><th className="num">P-Value</th></tr>
+            </thead>
+            <tbody>
+              {p.bonett_p_value != null && (
+                <tr>
+                  <td>Bonett</td>
+                  <td className="num">&mdash;</td>
+                  <td className="num">{fmt(p.bonett_stat, 2)}</td>
+                  <PCell p={p.bonett_p_value} />
+                </tr>
+              )}
+              <tr>
+                <td>Chi-Square</td>
+                <td className="num">{p.df}</td>
+                <td className="num">{fmt(p.chi2_stat, 2)}</td>
+                <PCell p={p.p_value} />
+              </tr>
+            </tbody>
+          </table>
+        </>
+      );
+    }
+
+    case "variance-2sample": {
+      const confPct = p.confidence ? `${Math.round(Number(p.confidence) * 100)}%` : "95%";
+      return (
+        <div className="unified-report-plate" data-export-plate="true">
+          {ui.showPlots !== false && p.ratio_stdev != null && p.bonett_ci_low != null && p.bonett_ci_high != null && (
+            <GroupIntervalPlotSvg
+              title={`2-Sample StDev Ratio (${confPct} Bonett & F CIs vs 1.0)`}
+              yLabel="Ratio (σ1 / σ2)"
+              referenceValue={1.0}
+              referenceLabel="Ratio=1"
+              items={[
+                { label: "Bonett Ratio CI", estimate: Number(p.ratio_stdev), ciLow: Number(p.bonett_ci_low), ciHigh: Number(p.bonett_ci_high) },
+                ...(p.ci_ratio_stdev_low != null && p.ci_ratio_stdev_high != null
+                  ? [{ label: "F-Test Ratio CI", estimate: Number(p.ratio_stdev), ciLow: Number(p.ci_ratio_stdev_low), ciHigh: Number(p.ci_ratio_stdev_high) }]
+                  : []),
+              ]}
+            />
+          )}
           <table className="mt-table">
             <thead><tr><th>Sample</th><th className="num">N</th><th className="num">StDev</th><th className="num">Variance</th></tr></thead>
             <tbody>
@@ -144,32 +234,123 @@ export const ExpandedOutputView: React.FC<{ item: OutputItem }> = ({ item }) => 
             </tbody>
           </table>
           <div style={{ marginTop: 8, fontSize: 12 }}>
-            <strong>Ratio (s1/s2):</strong> {fmt(p.ratio_stdev)} &nbsp;|&nbsp; <strong>F-Test P:</strong> {fmt(p.f_p_value, 4)} &nbsp;|&nbsp; <strong>Levene P:</strong> {fmt(p.levene_p_value, 4)}
+            <strong>Ratio (&sigma;1/&sigma;2):</strong> {fmt(p.ratio_stdev)} &nbsp;|&nbsp;{" "}
+            <strong>{confPct} Bonett CI:</strong> ({fmt(p.bonett_ci_low)}, {fmt(p.bonett_ci_high)}) &nbsp;|&nbsp;{" "}
+            <strong>{confPct} F CI:</strong> ({fmt(p.ci_ratio_stdev_low)}, {fmt(p.ci_ratio_stdev_high)})
           </div>
+          <table className="mt-table" style={{ marginTop: 8 }}>
+            <thead>
+              <tr><th>Method</th><th className="num">Test Statistic</th><th className="num">P-Value</th></tr>
+            </thead>
+            <tbody>
+              {p.bonett_p_value != null && (
+                <tr><td>Bonett</td><td className="num">{fmt(p.bonett_stat, 2)}</td><PCell p={p.bonett_p_value} /></tr>
+              )}
+              <tr><td>F-Test</td><td className="num">{fmt(p.f_stat ?? p.ratio_variance, 3)}</td><PCell p={p.f_p_value} /></tr>
+              <tr><td>Levene&apos;s</td><td className="num">{fmt(p.levene_stat, 3)}</td><PCell p={p.levene_p_value} /></tr>
+            </tbody>
+          </table>
+        </div>
+      );
+    }
+
+    case "correlation": {
+      const isCov = p.method === "covariance";
+      const valHeader = isCov ? "Covariance" : `Correlation (${p.method})`;
+      const labels = (p.labels ?? []) as string[];
+      const matrix = (p.matrix ?? []) as number[][];
+      const pMatrix = (p.p_matrix ?? []) as number[][];
+      return (
+        <>
+          <div style={{ marginBottom: 6, fontSize: 12 }}>
+            <strong>Method:</strong> {p.method} &nbsp;|&nbsp; <strong>Missing Data:</strong> {p.missing_mode ?? "listwise"}
+          </div>
+          <table className="mt-table">
+            <thead>
+              <tr>
+                <th>Sample 1</th>
+                <th>Sample 2</th>
+                <th className="num">N</th>
+                <th className="num">{valHeader}</th>
+                <th className="num">P-Value</th>
+              </tr>
+            </thead>
+            <tbody>
+              {(p.pairs as any[] ?? []).map((r, i) => (
+                <tr key={i}>
+                  <td>{r.var1}</td>
+                  <td>{r.var2}</td>
+                  <td className="num">{r.n ?? p.n}</td>
+                  <td className="num">{fmt(r.r, isCov ? 4 : 3)}</td>
+                  <PCell p={r.p_value} />
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          {labels.length >= 2 && matrix.length === labels.length && (
+            <>
+              <div className="mt-section-title" style={{ marginTop: 10 }}>
+                {isCov ? "Covariance Matrix" : "Correlation Matrix"}
+              </div>
+              <table className="mt-table">
+                <thead>
+                  <tr>
+                    <th>Variable</th>
+                    {labels.map((lbl) => <th key={lbl} className="num">{lbl}</th>)}
+                  </tr>
+                </thead>
+                <tbody>
+                  {labels.map((rowLbl, ri) => (
+                    <tr key={rowLbl}>
+                      <td><strong>{rowLbl}</strong></td>
+                      {labels.map((_, ci) => (
+                        <td key={ci} className="num">
+                          {fmt(matrix[ri]?.[ci], isCov ? 4 : 3)}
+                          {!isCov && pMatrix[ri]?.[ci] != null && ri !== ci && (
+                            <div style={{ fontSize: 10, opacity: 0.75 }}>p={fmt(pMatrix[ri][ci], 3)}</div>
+                          )}
+                        </td>
+                      ))}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </>
+          )}
         </>
       );
-
-    case "correlation":
-      return (
-        <table className="mt-table">
-          <thead><tr><th>Sample 1</th><th>Sample 2</th><th className="num">N</th><th className="num">Correlation ({p.method})</th><th className="num">P-Value</th></tr></thead>
-          <tbody>
-            {(p.pairs as any[] ?? []).map((r, i) => (
-              <tr key={i}><td>{r.var1}</td><td>{r.var2}</td><td className="num">{p.n}</td><td className="num">{fmt(r.r, 3)}</td><PCell p={r.p_value} /></tr>
-            ))}
-          </tbody>
-        </table>
-      );
+    }
 
     case "grubbs-outlier":
       return (
         <table className="mt-table">
-          <thead><tr><th>Variable</th><th className="num">N</th><th className="num">Mean</th><th className="num">StDev</th><th className="num">Suspected Row</th><th className="num">Value</th><th className="num">G</th><th className="num">P-Value</th><th>Outlier?</th></tr></thead>
+          <thead>
+            <tr>
+              <th>Variable</th>
+              <th className="num">N</th>
+              <th className="num">Mean</th>
+              <th className="num">StDev</th>
+              <th>Alternative</th>
+              <th className="num">Suspected Row</th>
+              <th className="num">Value</th>
+              <th className="num">G</th>
+              <th className="num">G Crit</th>
+              <th className="num">P-Value</th>
+              <th>Outlier?</th>
+            </tr>
+          </thead>
           <tbody>
             <tr>
-              <td>{p.variable}</td><td className="num">{p.n}</td><td className="num">{fmt(p.mean)}</td><td className="num">{fmt(p.stdev)}</td>
-              <td className="num">{p.suspected_row}</td><td className="num">{fmt(p.suspected_value)}</td>
-              <td className="num">{fmt(p.g_stat, 2)}</td><PCell p={p.p_value} />
+              <td>{p.variable}</td>
+              <td className="num">{p.n}</td>
+              <td className="num">{fmt(p.mean)}</td>
+              <td className="num">{fmt(p.stdev)}</td>
+              <td>{p.alternative ?? "two-sided"}</td>
+              <td className="num">{p.suspected_row}</td>
+              <td className="num">{fmt(p.suspected_value)}</td>
+              <td className="num">{fmt(p.g_stat, 2)}</td>
+              <td className="num">{fmt(p.g_critical, 2)}</td>
+              <PCell p={p.p_value} />
               <td>{p.is_outlier ? "Yes (Significant)" : "No"}</td>
             </tr>
           </tbody>
@@ -178,7 +359,17 @@ export const ExpandedOutputView: React.FC<{ item: OutputItem }> = ({ item }) => 
 
     case "poisson-gof":
       return (
-        <>
+        <div className="unified-report-plate" data-export-plate="true">
+          {ui.showPlots !== false && Array.isArray(p.bins) && p.bins.length > 0 && (
+            <ChiSquareGofBarSvg
+              title={`Poisson Goodness-of-Fit (${p.variable})`}
+              rows={(p.bins as any[]).map((b) => ({
+                category: String(b.k),
+                observed: Number(b.obs),
+                expected: Number(b.exp),
+              }))}
+            />
+          )}
           <div style={{ fontSize: 12, marginBottom: 6 }}>
             <strong>Mean (λ):</strong> {fmt(p.mean_lambda)} &nbsp;|&nbsp; <strong>Chi-Square:</strong> {fmt(p.chi2_stat, 2)} &nbsp;|&nbsp; <strong>DF:</strong> {p.df} &nbsp;|&nbsp; <strong>P-Value:</strong> {fmt(p.p_value, 4)}
           </div>
@@ -190,10 +381,21 @@ export const ExpandedOutputView: React.FC<{ item: OutputItem }> = ({ item }) => 
               ))}
             </tbody>
           </table>
-        </>
+        </div>
       );
 
-    case "fitted-line":
+    case "fitted-line": {
+      const showCI = ui.showCI !== false;
+      const showPI = ui.showPI !== false;
+      const showRes = ui.showResidualPlots !== false;
+      const curveFiltered = p.curve
+        ? {
+            x: p.curve.x,
+            fit: p.curve.fit,
+            ...(showCI ? { ci_low: p.curve.ci_low, ci_high: p.curve.ci_high } : {}),
+            ...(showPI ? { pi_low: p.curve.pi_low, pi_high: p.curve.pi_high } : {}),
+          }
+        : p.curve;
       return (
         <div className="unified-report-plate" data-export-plate="true">
           <FittedLineChartSvg
@@ -211,7 +413,7 @@ export const ExpandedOutputView: React.FC<{ item: OutputItem }> = ({ item }) => 
             xName={p.x_name}
             yName={p.y_name}
             points={p.points}
-            curve={p.curve}
+            curve={curveFiltered}
             rSq={p.r_sq}
           />
           <div className="plate-bottom-table-wrap">
@@ -227,31 +429,86 @@ export const ExpandedOutputView: React.FC<{ item: OutputItem }> = ({ item }) => 
               </tbody>
             </table>
           </div>
+          {showRes && p.diagnostics && (
+            <ResidualPlotsPanel
+              title={`Residual Plots for ${p.y_name}`}
+              fitted={p.diagnostics.fitted}
+              residuals={p.diagnostics.residuals}
+              stdResiduals={p.diagnostics.std_residuals}
+            />
+          )}
         </div>
       );
+    }
 
     case "binary-logistic":
-    case "poisson-regression":
+    case "poisson-regression": {
+      const showRes = ui.showPlots !== false;
+      const confPct = p.confidence ? `${Math.round(Number(p.confidence) * 100)}%` : "95%";
       return (
         <>
           <div style={{ fontSize: 12, marginBottom: 6 }}>
-            <strong>N:</strong> {p.n} &nbsp;|&nbsp; <strong>Deviance R-Sq:</strong> {fmt(p.deviance_r_sq, 2)}% &nbsp;|&nbsp; <strong>AIC:</strong> {fmt(p.aic, 2)}
+            <strong>N:</strong> {p.n} &nbsp;|&nbsp;{" "}
+            {p.link && <><strong>Link:</strong> {p.link} &nbsp;|&nbsp;{" "}</>}
+            {p.event_level && <><strong>Event:</strong> {p.event_level} &nbsp;|&nbsp;{" "}</>}
+            <strong>Deviance R-Sq:</strong> {fmt(p.deviance_r_sq, 2)}% &nbsp;|&nbsp;{" "}
+            <strong>AIC:</strong> {fmt(p.aic, 2)}
             {p.roc_auc !== undefined && <> &nbsp;|&nbsp; <strong>ROC AUC:</strong> {fmt(p.roc_auc, 3)}</>}
+            {p.accuracy_pct !== undefined && <> &nbsp;|&nbsp; <strong>Accuracy:</strong> {fmt(p.accuracy_pct, 1)}%</>}
+            {p.pearson_p !== undefined && <> &nbsp;|&nbsp; <strong>Pearson GOF P:</strong> {fmt(p.pearson_p, 3)}</>}
           </div>
           <table className="mt-table">
-            <thead><tr><th>Term</th><th className="num">Coef</th><th className="num">SE Coef</th><th className="num">Z-Value</th><th className="num">P-Value</th>{item.toolId === "binary-logistic" && <th className="num">Odds Ratio</th>}</tr></thead>
+            <thead>
+              <tr>
+                <th>Term</th>
+                <th className="num">Coef</th>
+                <th className="num">SE Coef</th>
+                <th className="num">Z-Value</th>
+                <th className="num">P-Value</th>
+                {item.toolId === "binary-logistic" && (
+                  <>
+                    <th className="num">Odds Ratio</th>
+                    <th className="num">{confPct} OR CI</th>
+                  </>
+                )}
+              </tr>
+            </thead>
             <tbody>
               {(p.coefficients as any[] ?? []).map((c, i) => (
                 <tr key={i}>
-                  <td>{c.term}</td><td className="num">{fmt(c.coef)}</td><td className="num">{fmt(c.se_coef)}</td>
-                  <td className="num">{fmt(c.z_value, 2)}</td><PCell p={c.p_value} />
-                  {item.toolId === "binary-logistic" && <td className="num">{fmt(c.odds_ratio)}</td>}
+                  <td>{c.term}</td>
+                  <td className="num">{fmt(c.coef)}</td>
+                  <td className="num">{fmt(c.se_coef)}</td>
+                  <td className="num">{fmt(c.z_value, 2)}</td>
+                  <PCell p={c.p_value} />
+                  {item.toolId === "binary-logistic" && (
+                    <>
+                      <td className="num">{fmt(c.odds_ratio)}</td>
+                      <td className="num">{c.or_ci_low != null ? `(${fmt(c.or_ci_low, 3)}, ${fmt(c.or_ci_high, 3)})` : "*"}</td>
+                    </>
+                  )}
                 </tr>
               ))}
             </tbody>
           </table>
+          {showRes && item.toolId === "poisson-regression" && p.diagnostics && (
+            <ResidualPlotsPanel
+              title={`Deviance Residual Plots for ${p.response}`}
+              fitted={p.diagnostics.fitted}
+              residuals={p.diagnostics.residuals}
+              stdResiduals={p.diagnostics.std_residuals}
+            />
+          )}
+          {showRes && item.toolId === "binary-logistic" && Array.isArray(p.deviance_res) && (
+            <ResidualPlotsPanel
+              title={`Deviance Residual Plots for ${p.response}`}
+              fitted={p.event_prob}
+              residuals={p.deviance_res}
+            />
+          )}
         </>
       );
+    }
 
     case "two-way-anova":
       return (
@@ -265,25 +522,58 @@ export const ExpandedOutputView: React.FC<{ item: OutputItem }> = ({ item }) => 
             </tbody>
           </table>
           <div style={{ marginTop: 6, fontSize: 12 }}>S = {fmt(p.model_summary?.s)} &nbsp;|&nbsp; R-Sq = {fmt(p.model_summary?.r_sq, 2)}% &nbsp;|&nbsp; R-Sq(adj) = {fmt(p.model_summary?.r_sq_adj, 2)}%</div>
+          {ui.showPlots !== false && p.diagnostics && (
+            <ResidualPlotsPanel
+              title={`Residual Plots for ${p.response}`}
+              fitted={p.diagnostics.fitted}
+              residuals={p.diagnostics.residuals}
+              stdResiduals={p.diagnostics.std_residuals}
+            />
+          )}
         </>
       );
 
-    case "equal-variances":
+    case "equal-variances": {
+      const confPct = p.confidence ? `${Math.round(Number(p.confidence) * 100)}%` : "95%";
+      const indPct = p.individual_confidence ? `${(Number(p.individual_confidence) * 100).toFixed(1)}%` : confPct;
+      const eqGroups = (p.groups as any[] ?? []);
       return (
-        <>
+        <div className="unified-report-plate" data-export-plate="true">
+          {ui.showPlots !== false && eqGroups.some((g) => g.ci_low != null && g.ci_high != null) && (
+            <GroupIntervalPlotSvg
+              title={`Test for Equal Variances (${confPct} Bonferroni StDev CIs)`}
+              yLabel="Standard Deviation"
+              items={eqGroups
+                .filter((g) => g.ci_low != null && g.ci_high != null)
+                .map((g) => ({
+                  label: String(g.level),
+                  estimate: Number(g.stdev),
+                  ciLow: Number(g.ci_low),
+                  ciHigh: Number(g.ci_high),
+                }))}
+            />
+          )}
           <div style={{ fontSize: 12, marginBottom: 6 }}>
-            <strong>Multiple Comparisons / Levene P:</strong> {fmt(p.levene_p, 4)} &nbsp;|&nbsp; <strong>Bartlett P:</strong> {fmt(p.bartlett_p, 4)}
+            <strong>Multiple Comparisons / Levene P:</strong> {fmt(p.levene_p, 4)} &nbsp;|&nbsp;{" "}
+            <strong>Bartlett P:</strong> {fmt(p.bartlett_p, 4)} &nbsp;|&nbsp;{" "}
+            <strong>Family Confidence:</strong> {confPct} (Individual {indPct})
           </div>
           <table className="mt-table">
-            <thead><tr><th>Factor Level</th><th className="num">N</th><th className="num">StDev</th><th className="num">CI Low</th><th className="num">CI High</th></tr></thead>
+            <thead><tr><th>Factor Level</th><th className="num">N</th><th className="num">StDev</th><th className="num">{confPct} Bonferroni CI</th></tr></thead>
             <tbody>
-              {(p.groups as any[] ?? []).map((g, i) => (
-                <tr key={i}><td>{g.level}</td><td className="num">{g.n}</td><td className="num">{fmt(g.stdev)}</td><td className="num">{fmt(g.ci_low)}</td><td className="num">{fmt(g.ci_high)}</td></tr>
+              {eqGroups.map((g, i) => (
+                <tr key={i}>
+                  <td>{g.level}</td>
+                  <td className="num">{g.n}</td>
+                  <td className="num">{fmt(g.stdev)}</td>
+                  <td className="num">({fmt(g.ci_low)}, {fmt(g.ci_high)})</td>
+                </tr>
               ))}
             </tbody>
           </table>
-        </>
+        </div>
       );
+    }
 
     case "rare-event-chart":
     case "laney-attribute": {
@@ -304,9 +594,27 @@ export const ExpandedOutputView: React.FC<{ item: OutputItem }> = ({ item }) => 
           <div className="plate-bottom-table-wrap">
             <div className="plate-bottom-table-hdr">{p.chart_type} Control Chart Summary</div>
             <table className="mt-table plate-bottom-table">
-              <thead><tr><th>Variable</th><th className="num">Points</th><th className="num">LCL</th><th className="num">Center Line</th><th className="num">UCL</th><th className="num">Violations</th></tr></thead>
+              <thead>
+                <tr>
+                  <th>Variable</th>
+                  <th className="num">Points</th>
+                  {p.sigma_z != null && <th className="num">Sigma Z</th>}
+                  <th className="num">LCL</th>
+                  <th className="num">Center Line</th>
+                  <th className="num">UCL</th>
+                  <th className="num">Violations</th>
+                </tr>
+              </thead>
               <tbody>
-                <tr><td>{p.variable}</td><td className="num">{(p.points as any[] ?? []).length}</td><td className="num">{lclDisp}</td><td className="num">{fmt(p.cl)}</td><td className="num">{uclDisp}</td><td className="num">{(p.violations as any[] ?? []).length}</td></tr>
+                <tr>
+                  <td>{p.variable}</td>
+                  <td className="num">{(p.points as any[] ?? []).length}</td>
+                  {p.sigma_z != null && <td className="num">{fmt(p.sigma_z, 3)}</td>}
+                  <td className="num">{lclDisp}</td>
+                  <td className="num">{fmt(p.cl)}</td>
+                  <td className="num">{uclDisp}</td>
+                  <td className="num">{(p.violations as any[] ?? []).length}</td>
+                </tr>
               </tbody>
             </table>
           </div>
@@ -331,16 +639,35 @@ export const ExpandedOutputView: React.FC<{ item: OutputItem }> = ({ item }) => 
         </div>
       );
 
-    case "tolerance-interval":
+    case "tolerance-interval": {
+      const h = p.histogram;
+      const showPlot = ui.showPlots !== false && h && Array.isArray(h.bin_edges) && Array.isArray(h.counts);
       return (
-        <table className="mt-table">
-          <thead><tr><th>Method</th><th className="num">N</th><th className="num">Pop %</th><th className="num">Achieved Conf %</th><th className="num">Lower Limit</th><th className="num">Upper Limit</th></tr></thead>
-          <tbody>
-            <tr><td>Normal Parametric (k={fmt(p.normal_k_factor, 3)})</td><td className="num">{p.n}</td><td className="num">{p.percent_in_population}%</td><td className="num">{(p.confidence * 100).toFixed(1)}%</td><td className="num">{fmt(p.normal_interval?.[0])}</td><td className="num">{fmt(p.normal_interval?.[1])}</td></tr>
-            <tr><td>Nonparametric</td><td className="num">{p.n}</td><td className="num">{p.percent_in_population}%</td><td className="num">{(p.nonparametric_achieved_confidence * 100).toFixed(1)}%</td><td className="num">{fmt(p.nonparametric_interval?.[0])}</td><td className="num">{fmt(p.nonparametric_interval?.[1])}</td></tr>
-          </tbody>
-        </table>
+        <>
+          <table className="mt-table">
+            <thead><tr><th>Method</th><th className="num">N</th><th className="num">Pop %</th><th className="num">Achieved Conf %</th><th className="num">Lower Limit</th><th className="num">Upper Limit</th></tr></thead>
+            <tbody>
+              <tr><td>Normal Parametric (k={fmt(p.normal_k_factor, 3)})</td><td className="num">{p.n}</td><td className="num">{p.percent_in_population}%</td><td className="num">{(p.confidence * 100).toFixed(1)}%</td><td className="num">{fmt(p.normal_interval?.[0])}</td><td className="num">{fmt(p.normal_interval?.[1])}</td></tr>
+              <tr><td>Nonparametric</td><td className="num">{p.n}</td><td className="num">{p.percent_in_population}%</td><td className="num">{(p.nonparametric_achieved_confidence * 100).toFixed(1)}%</td><td className="num">{fmt(p.nonparametric_interval?.[0])}</td><td className="num">{fmt(p.nonparametric_interval?.[1])}</td></tr>
+            </tbody>
+          </table>
+          {showPlot && (
+            <div style={{ marginTop: 10 }}>
+              <HistogramChartSvg
+                title={`Tolerance Interval Distribution for ${p.variable}`}
+                subtitle={`${p.percent_in_population}% of Population at ${(p.confidence * 100).toFixed(0)}% Confidence`}
+                binEdges={h.bin_edges}
+                counts={h.counts}
+                curveX={h.normal_curve_x}
+                curveY={h.normal_curve_y}
+                lsl={p.normal_interval?.[0]}
+                usl={p.normal_interval?.[1]}
+              />
+            </div>
+          )}
+        </>
       );
+    }
 
     case "acceptance-sampling":
       return (
@@ -349,9 +676,29 @@ export const ExpandedOutputView: React.FC<{ item: OutputItem }> = ({ item }) => 
           <div className="plate-bottom-table-wrap">
             <div className="plate-bottom-table-hdr">Acceptance Sampling Plan Parameters</div>
             <table className="mt-table plate-bottom-table">
-              <thead><tr><th className="num">Lot N</th><th className="num">Sample n</th><th className="num">Accept c</th><th className="num">Pa @ AQL ({p.aql_pct}%)</th><th className="num">Pa @ RQL ({p.rql_pct}%)</th><th className="num">AOQL (%)</th></tr></thead>
+              <thead>
+                <tr>
+                  <th className="num">Lot N</th>
+                  <th className="num">Sample n</th>
+                  <th className="num">Accept c</th>
+                  <th className="num">Pa @ AQL ({p.aql_pct}%)</th>
+                  <th className="num">Alpha Risk</th>
+                  <th className="num">Pa @ RQL ({p.rql_pct}%)</th>
+                  <th className="num">AOQL (%)</th>
+                  <th className="num">ATI @ AQL</th>
+                </tr>
+              </thead>
               <tbody>
-                <tr><td className="num">{p.lot_size}</td><td className="num">{p.sample_size}</td><td className="num">{p.acceptance_number}</td><td className="num">{fmt(p.pa_at_aql, 4)}</td><td className="num">{fmt(p.pa_at_rql, 4)}</td><td className="num">{fmt(p.aoql_pct, 3)}%</td></tr>
+                <tr>
+                  <td className="num">{p.lot_size}</td>
+                  <td className="num">{p.sample_size}</td>
+                  <td className="num">{p.acceptance_number}</td>
+                  <td className="num">{fmt(p.pa_at_aql, 4)}</td>
+                  <td className="num">{fmt(p.producers_risk_alpha, 4)}</td>
+                  <td className="num">{fmt(p.pa_at_rql, 4)}</td>
+                  <td className="num">{fmt(p.aoql_pct, 3)}%</td>
+                  <td className="num">{fmt(p.ati_at_aql, 1)}</td>
+                </tr>
               </tbody>
             </table>
           </div>
@@ -368,12 +715,29 @@ export const ExpandedOutputView: React.FC<{ item: OutputItem }> = ({ item }) => 
         </table>
       );
 
-    case "gage-linearity-bias":
+    case "gage-linearity-bias": {
+      const confPct = p.confidence ? `${Math.round(Number(p.confidence) * 100)}%` : "95%";
       return (
         <>
           <div style={{ fontSize: 12, marginBottom: 6 }}>
-            <strong>Slope:</strong> {fmt(p.slope)} (P = {fmt(p.p_linearity, 4)}) &nbsp;|&nbsp; <strong>Linearity %:</strong> {fmt(p.pct_linearity, 2)}% &nbsp;|&nbsp; <strong>Avg Bias:</strong> {fmt(p.avg_bias)} (P = {fmt(p.p_avg_bias, 4)})
+            <strong>Slope:</strong> {fmt(p.slope)} (P = {fmt(p.p_linearity, 4)}, {confPct} CI:{" "}
+            {p.slope_ci ? `(${fmt(p.slope_ci[0])}, ${fmt(p.slope_ci[1])})` : "*"}) &nbsp;|&nbsp;{" "}
+            <strong>Linearity %:</strong> {fmt(p.pct_linearity, 2)}% &nbsp;|&nbsp;{" "}
+            <strong>Avg Bias:</strong> {fmt(p.avg_bias)} (P = {fmt(p.p_avg_bias, 4)}, {confPct} CI:{" "}
+            {p.avg_bias_ci ? `(${fmt(p.avg_bias_ci[0])}, ${fmt(p.avg_bias_ci[1])})` : "*"})
           </div>
+          {ui.showPlots !== false && p.points && p.curve && (
+            <div style={{ marginBottom: 10 }}>
+              <FittedLineChartSvg
+                title="Gage Linearity and Bias Plot (Bias vs Reference)"
+                xName="Reference"
+                yName="Bias"
+                points={p.points}
+                curve={p.curve}
+                rSq={p.r_sq}
+              />
+            </div>
+          )}
           <table className="mt-table">
             <thead><tr><th className="num">Reference</th><th className="num">N</th><th className="num">Mean Bias</th><th className="num">P-Value</th></tr></thead>
             <tbody>
@@ -384,23 +748,52 @@ export const ExpandedOutputView: React.FC<{ item: OutputItem }> = ({ item }) => 
           </table>
         </>
       );
+    }
 
-    case "attribute-agreement":
+    case "attribute-agreement": {
+      const confPct = p.confidence ? `${Math.round(Number(p.confidence) * 100)}%` : "95%";
       return (
         <>
           <table className="mt-table">
-            <thead><tr><th>Appraiser</th><th className="num">Inspected</th><th className="num">Within Matched</th><th className="num">Within %</th><th className="num">Within Kappa</th><th className="num">vs Std %</th></tr></thead>
+            <thead>
+              <tr>
+                <th>Appraiser</th>
+                <th className="num">Inspected</th>
+                <th className="num">Within Matched</th>
+                <th className="num">Within %</th>
+                <th className="num">{confPct} Within CI</th>
+                <th className="num">Within Kappa</th>
+                <th className="num">vs Std %</th>
+              </tr>
+            </thead>
             <tbody>
               {(p.within_appraiser as any[] ?? []).map((r, i) => (
-                <tr key={i}><td>{r.appraiser}</td><td className="num">{r.inspected}</td><td className="num">{r.within_matched}</td><td className="num">{fmt(r.within_pct, 1)}%</td><td className="num">{fmt(r.within_kappa, 3)}</td><td className="num">{r.vs_std_pct != null ? `${fmt(r.vs_std_pct, 1)}%` : "*"}</td></tr>
+                <tr key={i}>
+                  <td>{r.appraiser}</td>
+                  <td className="num">{r.inspected}</td>
+                  <td className="num">{r.within_matched}</td>
+                  <td className="num">{fmt(r.within_pct, 1)}%</td>
+                  <td className="num">{r.within_ci_low != null ? `(${fmt(r.within_ci_low, 1)}%, ${fmt(r.within_ci_high, 1)}%)` : "*"}</td>
+                  <td className="num">{fmt(r.within_kappa, 3)}</td>
+                  <td className="num">{r.vs_std_pct != null ? `${fmt(r.vs_std_pct, 1)}%` : "*"}</td>
+                </tr>
               ))}
             </tbody>
           </table>
           <div style={{ marginTop: 8, fontSize: 12 }}>
-            <strong>Between Appraisers:</strong> {p.between_appraisers?.matched}/{p.between_appraisers?.inspected} ({fmt(p.between_appraisers?.pct, 1)}%, Fleiss' Kappa = {fmt(p.between_appraisers?.fleiss_kappa, 3)})
+            <strong>Between Appraisers:</strong> {p.between_appraisers?.matched}/{p.between_appraisers?.inspected} ({fmt(p.between_appraisers?.pct, 1)}%,{" "}
+            {p.between_appraisers?.ci_low != null ? `${confPct} CI: (${fmt(p.between_appraisers.ci_low, 1)}%, ${fmt(p.between_appraisers.ci_high, 1)}%), ` : ""}
+            Fleiss&apos; Kappa = {fmt(p.between_appraisers?.fleiss_kappa, 3)})
+            {p.all_vs_standard && (
+              <>
+                {" "}&nbsp;|&nbsp; <strong>All Appraisers vs Standard:</strong> {p.all_vs_standard.matched}/{p.all_vs_standard.inspected} ({fmt(p.all_vs_standard.pct, 1)}%,{" "}
+                {confPct} CI: ({fmt(p.all_vs_standard.ci_low, 1)}%, {fmt(p.all_vs_standard.ci_high, 1)}%))
+              </>
+            )}
           </div>
         </>
       );
+    }
 
     case "gage-rr-nested":
       return (
@@ -429,18 +822,53 @@ export const ExpandedOutputView: React.FC<{ item: OutputItem }> = ({ item }) => 
         <>
           <div style={{ fontSize: 12, marginBottom: 6 }}>
             <strong>Goal:</strong> {p.goal} &nbsp;|&nbsp; <strong>Optimal Settings:</strong> {Object.entries(p.optimal_settings ?? {}).map(([k, v]) => `${k}=${v}`).join(", ")}
+            {p.optimal_prediction && (
+              <>
+                {" "}&nbsp;|&nbsp; <strong>Predicted S/N:</strong> {fmt(p.optimal_prediction.predicted_snr, 3)} dB
+                {" "}&nbsp;|&nbsp; <strong>Predicted Mean:</strong> {fmt(p.optimal_prediction.predicted_mean, 4)}
+              </>
+            )}
           </div>
           <table className="mt-table">
-            <thead><tr><th>Factor</th><th className="num">Delta (S/N)</th><th className="num">Rank</th><th className="num">Optimal Level</th><th>Level Mean S/N</th></tr></thead>
+            <thead>
+              <tr>
+                <th>Factor</th>
+                <th className="num">Delta (S/N)</th>
+                <th className="num">Rank (S/N)</th>
+                <th className="num">Delta (Mean)</th>
+                <th className="num">Rank (Mean)</th>
+                <th className="num">Optimal Level</th>
+                <th>Level Mean S/N (Mean)</th>
+              </tr>
+            </thead>
             <tbody>
               {(p.response_table as any[] ?? []).map((f, i) => (
                 <tr key={i}>
-                  <td>{f.factor}</td><td className="num">{fmt(f.delta_snr, 3)}</td><td className="num">{f.rank_snr}</td><td className="num">{f.optimal_level}</td>
-                  <td>{(f.levels as any[]).map((lv) => `[L${lv.level}: ${fmt(lv.mean_snr, 2)}]`).join(" ")}</td>
+                  <td>{f.factor}</td>
+                  <td className="num">{fmt(f.delta_snr, 3)}</td>
+                  <td className="num">{f.rank_snr}</td>
+                  <td className="num">{fmt(f.delta_mean, 3)}</td>
+                  <td className="num">{f.rank_mean ?? "*"}</td>
+                  <td className="num">{f.optimal_level}</td>
+                  <td>{(f.levels as any[]).map((lv) => `[L${lv.level}: ${fmt(lv.mean_snr, 2)} (${fmt(lv.mean_response, 2)})]`).join(" ")}</td>
                 </tr>
               ))}
             </tbody>
           </table>
+          {ui.showPlots !== false && Array.isArray(p.response_table) && p.response_table.length > 0 && (
+            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10, marginTop: 10 }}>
+              <TaguchiMainEffectsSvg
+                metric="mean_snr"
+                grandMean={p.grand_mean_snr}
+                responseTable={p.response_table}
+              />
+              <TaguchiMainEffectsSvg
+                metric="mean_response"
+                grandMean={p.grand_mean_response}
+                responseTable={p.response_table}
+              />
+            </div>
+          )}
         </>
       );
 
@@ -457,21 +885,47 @@ export const ExpandedOutputView: React.FC<{ item: OutputItem }> = ({ item }) => 
         </>
       );
 
-    case "moods-median":
+    case "moods-median": {
+      const moodsGroups = (p.groups as any[] ?? []);
       return (
-        <>
+        <div className="unified-report-plate" data-export-plate="true">
+          {ui.showPlots !== false && moodsGroups.some((g) => g.ci_low != null && g.ci_high != null) && (
+            <GroupIntervalPlotSvg
+              title="Mood's Median Test — Individual 95% Median CIs"
+              yLabel="Median"
+              referenceValue={p.overall_median != null ? Number(p.overall_median) : null}
+              referenceLabel="Overall Median"
+              items={moodsGroups
+                .filter((g) => g.ci_low != null && g.ci_high != null)
+                .map((g) => ({
+                  label: String(g.label),
+                  estimate: Number(g.median),
+                  ciLow: Number(g.ci_low),
+                  ciHigh: Number(g.ci_high),
+                }))}
+            />
+          )}
           <table className="mt-table">
-            <thead><tr><th>Group</th><th className="num">N</th><th className="num">Median</th><th className="num">IQR</th><th className="num">N &lt;= Overall</th><th className="num">N &gt; Overall</th></tr></thead>
+            <thead><tr><th>Group</th><th className="num">N</th><th className="num">Median</th><th className="num">IQR</th><th className="num">95% Median CI</th><th className="num">N &lt;= Overall</th><th className="num">N &gt; Overall</th></tr></thead>
             <tbody>
-              {(p.groups as any[] ?? []).map((g, i) => (
-                <tr key={i}><td>{g.label}</td><td className="num">{g.n}</td><td className="num">{fmt(g.median)}</td><td className="num">{fmt(g.iqr)}</td><td className="num">{g.n_le_overall}</td><td className="num">{g.n_gt_overall}</td></tr>
+              {moodsGroups.map((g, i) => (
+                <tr key={i}>
+                  <td>{g.label}</td>
+                  <td className="num">{g.n}</td>
+                  <td className="num">{fmt(g.median)}</td>
+                  <td className="num">{fmt(g.iqr)}</td>
+                  <td className="num">{g.ci_low != null ? `(${fmt(g.ci_low)}, ${fmt(g.ci_high)})` : "*"}</td>
+                  <td className="num">{g.n_le_overall}</td>
+                  <td className="num">{g.n_gt_overall}</td>
+                </tr>
               ))}
             </tbody>
           </table>
           <div style={{ marginTop: 6, fontSize: 12 }}>Overall Median = {fmt(p.overall_median)} &nbsp;|&nbsp; Chi-Square = {fmt(p.chi_square, 2)} (DF = {p.df})</div>
           <HypothesisFooter p={p} />
-        </>
+        </div>
       );
+    }
 
     case "friedman":
       return (
@@ -515,7 +969,10 @@ export const ExpandedOutputView: React.FC<{ item: OutputItem }> = ({ item }) => 
 
     case "chi-square-gof":
       return (
-        <>
+        <div className="unified-report-plate" data-export-plate="true">
+          {ui.showPlots !== false && Array.isArray(p.rows) && p.rows.length > 0 && (
+            <ChiSquareGofBarSvg title={`Chi-Square Goodness-of-Fit (${p.variable})`} rows={p.rows} />
+          )}
           <table className="mt-table">
             <thead><tr><th>Category</th><th className="num">Observed</th><th className="num">Test Prop</th><th className="num">Expected</th><th className="num">Contribution</th></tr></thead>
             <tbody>
@@ -526,14 +983,26 @@ export const ExpandedOutputView: React.FC<{ item: OutputItem }> = ({ item }) => 
           </table>
           <div style={{ marginTop: 6, fontSize: 12 }}>Chi-Sq = {fmt(p.chi_square, 2)}, DF = {p.df}, P-Value = {fmt(p.p_value, 4)} ({p.assumption_status})</div>
           <HypothesisFooter p={p} />
-        </>
+        </div>
       );
 
     case "equiv-1sample":
     case "equiv-2sample":
     case "equiv-paired":
       return (
-        <>
+        <div className="unified-report-plate" data-export-plate="true">
+          {ui.showPlots !== false && p.estimate != null && p.ci_low != null && p.ci_high != null && (
+            <EquivalenceIntervalSvg
+              title={`${p.test ?? "Equivalence Test (TOST)"} — Interval Plot`}
+              estimate={Number(p.estimate)}
+              ciLow={Number(p.ci_low)}
+              ciHigh={Number(p.ci_high)}
+              lowerBound={Number(p.lower_bound)}
+              upperBound={Number(p.upper_bound)}
+              ciLevel={Number(p.ci_level ?? 0.9)}
+              equivalent={Boolean(p.equivalent)}
+            />
+          )}
           <table className="mt-table">
             <thead><tr><th className="num">Estimate</th><th className="num">SE</th><th className="num">{((p.ci_level ?? 0.9) * 100).toFixed(0)}% CI</th><th className="num">Bounds</th><th className="num">P (Lower)</th><th className="num">P (Upper)</th><th className="num">Overall P</th></tr></thead>
             <tbody>
@@ -546,7 +1015,7 @@ export const ExpandedOutputView: React.FC<{ item: OutputItem }> = ({ item }) => 
             </tbody>
           </table>
           <HypothesisFooter p={p} />
-        </>
+        </div>
       );
 
     case "ts-trend":
@@ -555,17 +1024,19 @@ export const ExpandedOutputView: React.FC<{ item: OutputItem }> = ({ item }) => 
     case "ts-double-exp":
       return (
         <div className="unified-report-plate" data-export-plate="true">
-          <TimeSeriesOverlaySvg
-            title={`${p.test} — ${p.variable}`}
-            time={p.time}
-            actual={p.actual}
-            fitted={p.fitted ?? p.ma_series}
-            forecastTime={p.forecast_time}
-            forecasts={p.forecasts}
-            mape={p.accuracy?.mape}
-            mad={p.accuracy?.mad}
-            yLabel={p.variable}
-          />
+          {ui.showPlots !== false && (
+            <TimeSeriesOverlaySvg
+              title={`${p.test} — ${p.variable}`}
+              time={p.time}
+              actual={p.actual}
+              fitted={p.fitted ?? p.ma_series}
+              forecastTime={p.forecast_time}
+              forecasts={p.forecasts}
+              mape={p.accuracy?.mape}
+              mad={p.accuracy?.mad}
+              yLabel={p.variable}
+            />
+          )}
           <div className="plate-summary-strip">
             {p.equation && <span><strong>Equation:</strong> {p.equation} &nbsp;|&nbsp; </span>}
             <strong>MAPE:</strong> {p.accuracy?.mape != null ? `${fmt(p.accuracy.mape, 2)}%` : "*"} &nbsp;|&nbsp;
@@ -629,7 +1100,9 @@ export const ExpandedOutputView: React.FC<{ item: OutputItem }> = ({ item }) => 
     case "mv-pca":
       return (
         <div className="unified-report-plate" data-export-plate="true">
-          <ScatterGroupSvg title="PCA Score Plot (PC1 vs PC2)" xLabel="PC1" yLabel="PC2" xs={p.scores_pc1 ?? []} ys={p.scores_pc2 ?? []} />
+          {ui.showPlots !== false && (
+            <ScatterGroupSvg title="PCA Score Plot (PC1 vs PC2)" xLabel="PC1" yLabel="PC2" xs={p.scores_pc1 ?? []} ys={p.scores_pc2 ?? []} />
+          )}
           <div className="plate-bottom-table-wrap">
             <div className="plate-bottom-table-hdr">Eigenanalysis of the Correlation/Covariance Matrix</div>
             <table className="mt-table plate-bottom-table">
@@ -647,7 +1120,9 @@ export const ExpandedOutputView: React.FC<{ item: OutputItem }> = ({ item }) => 
     case "mv-kmeans":
       return (
         <div className="unified-report-plate" data-export-plate="true">
-          <ScatterGroupSvg title={`K-Means Clusters (${p.n_clusters} Clusters)`} xLabel={p.plot_x_label} yLabel={p.plot_y_label} xs={p.plot_x ?? []} ys={p.plot_y ?? []} groups={p.assignments} />
+          {ui.showPlots !== false && (
+            <ScatterGroupSvg title={`K-Means Clusters (${p.n_clusters} Clusters)`} xLabel={p.plot_x_label} yLabel={p.plot_y_label} xs={p.plot_x ?? []} ys={p.plot_y ?? []} groups={p.assignments} />
+          )}
           <div className="plate-bottom-table-wrap">
             <div className="plate-bottom-table-hdr">Cluster Summary</div>
             <table className="mt-table plate-bottom-table">
@@ -665,7 +1140,9 @@ export const ExpandedOutputView: React.FC<{ item: OutputItem }> = ({ item }) => 
     case "rel-weibull":
       return (
         <div className="unified-report-plate" data-export-plate="true">
-          <WeibullSurvivalSvg kmCurve={p.km_curve ?? []} weibullCurve={p.weibull_curve ?? []} variable={p.variable} />
+          {ui.showPlots !== false && (
+            <WeibullSurvivalSvg kmCurve={p.km_curve ?? []} weibullCurve={p.weibull_curve ?? []} variable={p.variable} />
+          )}
           <div className="plate-bottom-table-wrap">
             <div className="plate-bottom-table-hdr">Weibull Distribution Estimates &amp; Percentiles</div>
             <table className="mt-table plate-bottom-table">
@@ -691,7 +1168,9 @@ export const ExpandedOutputView: React.FC<{ item: OutputItem }> = ({ item }) => 
     case "power-calculate":
       return (
         <div className="unified-report-plate" data-export-plate="true">
-          <PowerCurveSvg title={`Power Curve (n = ${p.curve_sample_size})`} curve={p.curve ?? []} alpha={p.alpha} />
+          {ui.showPlots !== false && (
+            <PowerCurveSvg title={`Power Curve (n = ${p.curve_sample_size})`} curve={p.curve ?? []} alpha={p.alpha} />
+          )}
           <div className="plate-bottom-table-wrap">
             <div className="plate-bottom-table-hdr">Power &amp; Sample Size Table</div>
             <table className="mt-table plate-bottom-table">
@@ -706,7 +1185,8 @@ export const ExpandedOutputView: React.FC<{ item: OutputItem }> = ({ item }) => 
         </div>
       );
 
-    case "glm":
+    case "glm": {
+      const confPct = p.confidence ? `${Math.round(Number(p.confidence) * 100)}%` : "95%";
       return (
         <>
           <table className="mt-table">
@@ -722,15 +1202,32 @@ export const ExpandedOutputView: React.FC<{ item: OutputItem }> = ({ item }) => 
             <strong>R-Sq(adj):</strong> {fmt(p.model_summary?.r_sq_adj, 2)}% &nbsp;|&nbsp; <strong>R-Sq(pred):</strong> {p.model_summary?.r_sq_pred != null ? `${fmt(p.model_summary.r_sq_pred, 2)}%` : "*"}
           </div>
           <table className="mt-table">
-            <thead><tr><th>Term</th><th className="num">Coef</th><th className="num">SE Coef</th><th className="num">T-Value</th><th className="num">P-Value</th><th className="num">VIF</th></tr></thead>
+            <thead><tr><th>Term</th><th className="num">Coef</th><th className="num">SE Coef</th><th className="num">{confPct} CI</th><th className="num">T-Value</th><th className="num">P-Value</th><th className="num">VIF</th></tr></thead>
             <tbody>
               {(p.coefficients as any[] ?? []).map((c, i) => (
-                <tr key={i}><td>{c.term}</td><td className="num">{fmt(c.coef)}</td><td className="num">{fmt(c.se_coef)}</td><td className="num">{fmt(c.t_value, 2)}</td><PCell p={c.p_value} /><td className="num">{fmt(c.vif, 2)}</td></tr>
+                <tr key={i}>
+                  <td>{c.term}</td>
+                  <td className="num">{fmt(c.coef)}</td>
+                  <td className="num">{fmt(c.se_coef)}</td>
+                  <td className="num">{c.ci_low != null ? `(${fmt(c.ci_low)}, ${fmt(c.ci_high)})` : "*"}</td>
+                  <td className="num">{fmt(c.t_value, 2)}</td>
+                  <PCell p={c.p_value} />
+                  <td className="num">{fmt(c.vif, 2)}</td>
+                </tr>
               ))}
             </tbody>
           </table>
+          {ui.showPlots !== false && p.diagnostics && (
+            <ResidualPlotsPanel
+              title={`Residual Plots for ${p.response}`}
+              fitted={p.diagnostics.fitted}
+              residuals={p.diagnostics.residuals}
+              stdResiduals={p.diagnostics.std_residuals}
+            />
+          )}
         </>
       );
+    }
 
     case "nested-anova":
       return (
@@ -751,6 +1248,14 @@ export const ExpandedOutputView: React.FC<{ item: OutputItem }> = ({ item }) => 
               ))}
             </tbody>
           </table>
+          {ui.showPlots !== false && p.diagnostics && (
+            <ResidualPlotsPanel
+              title={`Residual Plots for ${p.response}`}
+              fitted={p.diagnostics.fitted}
+              residuals={p.diagnostics.residuals}
+              stdResiduals={p.diagnostics.std_residuals}
+            />
+          )}
         </>
       );
 
@@ -776,14 +1281,19 @@ export const ExpandedOutputView: React.FC<{ item: OutputItem }> = ({ item }) => 
         </>
       );
 
-    case "ordinal-logistic":
+    case "ordinal-logistic": {
+      const confPct = p.confidence ? `${Math.round(Number(p.confidence) * 100)}%` : "95%";
       return (
         <>
           <div style={{ fontSize: 12, marginBottom: 6 }}>
-            <strong>Levels (Ordered):</strong> {(p.levels as string[] ?? []).join(" < ")} &nbsp;|&nbsp; <strong>Log-Likelihood:</strong> {fmt(p.log_likelihood, 3)} &nbsp;|&nbsp; <strong>McFadden R-Sq:</strong> {fmt(p.mcfadden_r_sq, 2)}% &nbsp;|&nbsp; <strong>Somers' D:</strong> {fmt(p.somers_d, 3)}
+            <strong>Levels (Ordered):</strong> {(p.levels as string[] ?? []).join(" < ")} &nbsp;|&nbsp;{" "}
+            <strong>Log-Likelihood:</strong> {fmt(p.log_likelihood, 3)} &nbsp;|&nbsp;{" "}
+            <strong>McFadden R-Sq:</strong> {fmt(p.mcfadden_r_sq, 2)}% &nbsp;|&nbsp;{" "}
+            <strong>Somers&apos; D:</strong> {fmt(p.somers_d, 3)}
+            {p.accuracy_pct !== undefined && <> &nbsp;|&nbsp; <strong>Accuracy:</strong> {fmt(p.accuracy_pct, 1)}%</>}
           </div>
           <table className="mt-table">
-            <thead><tr><th>Predictor / Threshold</th><th className="num">Coef</th><th className="num">SE Coef</th><th className="num">Z-Value</th><th className="num">P-Value</th><th className="num">Odds Ratio</th><th className="num">95% OR CI</th></tr></thead>
+            <thead><tr><th>Predictor / Threshold</th><th className="num">Coef</th><th className="num">SE Coef</th><th className="num">Z-Value</th><th className="num">P-Value</th><th className="num">Odds Ratio</th><th className="num">{confPct} OR CI</th></tr></thead>
             <tbody>
               {(p.coefficients as any[] ?? []).map((c, i) => (
                 <tr key={i}>
@@ -797,18 +1307,24 @@ export const ExpandedOutputView: React.FC<{ item: OutputItem }> = ({ item }) => 
           </table>
         </>
       );
+    }
 
-    case "nominal-logistic":
+    case "nominal-logistic": {
+      const confPct = p.confidence ? `${Math.round(Number(p.confidence) * 100)}%` : "95%";
       return (
         <>
           <div style={{ fontSize: 12, marginBottom: 6 }}>
-            <strong>Reference Level:</strong> {p.reference_level} &nbsp;|&nbsp; <strong>Log-Likelihood:</strong> {fmt(p.log_likelihood, 3)} &nbsp;|&nbsp; <strong>G (All Slopes=0):</strong> {fmt(p.llr_g, 2)} (DF={p.llr_df}, P={fmt(p.llr_p_value, 4)}) &nbsp;|&nbsp; <strong>AIC:</strong> {fmt(p.aic, 2)}
+            <strong>Reference Level:</strong> {p.reference_level} &nbsp;|&nbsp;{" "}
+            <strong>Log-Likelihood:</strong> {fmt(p.log_likelihood, 3)} &nbsp;|&nbsp;{" "}
+            <strong>G (All Slopes=0):</strong> {fmt(p.llr_g, 2)} (DF={p.llr_df}, P={fmt(p.llr_p_value, 4)}) &nbsp;|&nbsp;{" "}
+            <strong>AIC:</strong> {fmt(p.aic, 2)}
+            {p.accuracy_pct !== undefined && <> &nbsp;|&nbsp; <strong>Accuracy:</strong> {fmt(p.accuracy_pct, 1)}%</>}
           </div>
           {(p.logits as any[] ?? []).map((lg, li) => (
             <div key={li} style={{ marginBottom: 10 }}>
               <div style={{ fontWeight: 700, fontSize: 12, marginBottom: 4 }}>{lg.logit_label}</div>
               <table className="mt-table">
-                <thead><tr><th>Predictor</th><th className="num">Coef</th><th className="num">SE Coef</th><th className="num">Z-Value</th><th className="num">P-Value</th><th className="num">Odds Ratio</th><th className="num">95% OR CI</th></tr></thead>
+                <thead><tr><th>Predictor</th><th className="num">Coef</th><th className="num">SE Coef</th><th className="num">Z-Value</th><th className="num">P-Value</th><th className="num">Odds Ratio</th><th className="num">{confPct} OR CI</th></tr></thead>
                 <tbody>
                   {(lg.coefficients as any[] ?? []).map((c, ci) => (
                     <tr key={ci}>
@@ -824,6 +1340,7 @@ export const ExpandedOutputView: React.FC<{ item: OutputItem }> = ({ item }) => 
           ))}
         </>
       );
+    }
 
     case "orthogonal-regression":
       return (
@@ -842,6 +1359,13 @@ export const ExpandedOutputView: React.FC<{ item: OutputItem }> = ({ item }) => 
               </tbody>
             </table>
           </div>
+          {ui.showPlots !== false && p.diagnostics && (
+            <ResidualPlotsPanel
+              title={`Residual Plots for ${p.y_name}`}
+              fitted={p.diagnostics.fitted}
+              residuals={p.diagnostics.residuals}
+            />
+          )}
         </div>
       );
 
@@ -877,21 +1401,30 @@ export const ExpandedOutputView: React.FC<{ item: OutputItem }> = ({ item }) => 
               </tbody>
             </table>
           </div>
+          {ui.showPlots !== false && p.diagnostics && (
+            <ResidualPlotsPanel
+              title={`Residual Plots for ${p.response}`}
+              fitted={p.diagnostics.fitted}
+              residuals={p.diagnostics.residuals}
+            />
+          )}
         </div>
       );
 
     case "ts-arima":
       return (
         <div className="unified-report-plate" data-export-plate="true">
-          <TimeSeriesOverlaySvg
-            title={`${p.test} — ${p.variable}`}
-            time={p.time}
-            actual={p.actual}
-            fitted={p.fitted}
-            forecastTime={p.forecast_time}
-            forecasts={p.forecasts}
-            yLabel={p.variable}
-          />
+          {ui.showPlots !== false && (
+            <TimeSeriesOverlaySvg
+              title={`${p.test} — ${p.variable}`}
+              time={p.time}
+              actual={p.actual}
+              fitted={p.fitted}
+              forecastTime={p.forecast_time}
+              forecasts={p.forecasts}
+              yLabel={p.variable}
+            />
+          )}
           <div className="plate-summary-strip">
             <strong>MS (Error):</strong> {fmt(p.ms_resid)} (DF = {p.df_resid}) &nbsp;|&nbsp; <strong>Log-Likelihood:</strong> {fmt(p.log_likelihood, 2)} &nbsp;|&nbsp; <strong>AIC:</strong> {fmt(p.aic, 2)} &nbsp;|&nbsp; <strong>BIC:</strong> {fmt(p.bic, 2)}
           </div>
@@ -938,15 +1471,17 @@ export const ExpandedOutputView: React.FC<{ item: OutputItem }> = ({ item }) => 
     case "ts-winters":
       return (
         <div className="unified-report-plate" data-export-plate="true">
-          <TimeSeriesOverlaySvg
-            title={`${p.test} — ${p.variable}`}
-            time={p.time}
-            actual={p.actual}
-            fitted={p.fitted}
-            forecastTime={p.forecast_time}
-            forecasts={p.forecasts}
-            yLabel={p.variable}
-          />
+          {ui.showPlots !== false && (
+            <TimeSeriesOverlaySvg
+              title={`${p.test} — ${p.variable}`}
+              time={p.time}
+              actual={p.actual}
+              fitted={p.fitted}
+              forecastTime={p.forecast_time}
+              forecasts={p.forecasts}
+              yLabel={p.variable}
+            />
+          )}
           <div className="plate-summary-strip">
             <strong>Weights:</strong> α = {fmt(p.level_weight, 3)}, γ = {fmt(p.trend_weight, 3)}, δ = {fmt(p.seasonal_weight, 3)} &nbsp;|&nbsp;
             <strong>MAPE:</strong> {p.accuracy?.mape != null ? `${fmt(p.accuracy.mape, 2)}%` : "*"} &nbsp;|&nbsp;
@@ -971,10 +1506,12 @@ export const ExpandedOutputView: React.FC<{ item: OutputItem }> = ({ item }) => 
     case "ts-decomposition":
       return (
         <div className="unified-report-plate" data-export-plate="true">
-          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
-            <TimeSeriesOverlaySvg title={`Original vs Trend (${p.variable})`} time={p.time} actual={p.actual} fitted={p.trend} yLabel={p.variable} />
-            <TimeSeriesOverlaySvg title={`Original vs Seasonally Adjusted`} time={p.time} actual={p.actual} fitted={p.seasonally_adjusted} yLabel={p.variable} />
-          </div>
+          {ui.showPlots !== false && (
+            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
+              <TimeSeriesOverlaySvg title={`Original vs Trend (${p.variable})`} time={p.time} actual={p.actual} fitted={p.trend} yLabel={p.variable} />
+              <TimeSeriesOverlaySvg title={`Original vs Seasonally Adjusted`} time={p.time} actual={p.actual} fitted={p.seasonally_adjusted} yLabel={p.variable} />
+            </div>
+          )}
           <div className="plate-summary-strip">
             <strong>MAPE:</strong> {p.accuracy?.mape != null ? `${fmt(p.accuracy.mape, 2)}%` : "*"} &nbsp;|&nbsp;
             <strong>MAD:</strong> {fmt(p.accuracy?.mad)} &nbsp;|&nbsp; <strong>MSD:</strong> {fmt(p.accuracy?.msd)}
@@ -1059,7 +1596,19 @@ export const ExpandedOutputView: React.FC<{ item: OutputItem }> = ({ item }) => 
 
     case "equiv-crossover-2x2":
       return (
-        <>
+        <div className="unified-report-plate" data-export-plate="true">
+          {ui.showPlots !== false && p.estimate != null && p.ci_low != null && p.ci_high != null && (
+            <EquivalenceIntervalSvg
+              title={`2x2 Crossover Equivalence (${p.test_treatment} - ${p.reference_treatment})`}
+              estimate={Number(p.estimate)}
+              ciLow={Number(p.ci_low)}
+              ciHigh={Number(p.ci_high)}
+              lowerBound={Number(p.lower_bound)}
+              upperBound={Number(p.upper_bound)}
+              ciLevel={Number(p.ci_level ?? 0.9)}
+              equivalent={Boolean(p.equivalent)}
+            />
+          )}
           <table className="mt-table">
             <thead><tr><th>Effect Tested</th><th className="num">Estimate</th><th className="num">SE</th><th className="num">{((p.ci_level ?? 0.9) * 100).toFixed(0)}% CI</th><th className="num">T / DF</th><th className="num">P-Value</th></tr></thead>
             <tbody>
@@ -1084,13 +1633,15 @@ export const ExpandedOutputView: React.FC<{ item: OutputItem }> = ({ item }) => 
             </tbody>
           </table>
           <HypothesisFooter p={p} />
-        </>
+        </div>
       );
 
     case "mv-factor":
       return (
         <div className="unified-report-plate" data-export-plate="true">
-          <ScatterGroupSvg title="Factor Score Plot (Factor 1 vs Factor 2)" xLabel="Factor 1" yLabel="Factor 2" xs={p.scores_f1 ?? []} ys={p.scores_f2 ?? []} />
+          {ui.showPlots !== false && (
+            <ScatterGroupSvg title="Factor Score Plot (Factor 1 vs Factor 2)" xLabel="Factor 1" yLabel="Factor 2" xs={p.scores_f1 ?? []} ys={p.scores_f2 ?? []} />
+          )}
           <div className="plate-bottom-table-wrap">
             <div className="plate-bottom-table-hdr">Factor Loadings &amp; Communalities</div>
             <table className="mt-table plate-bottom-table">
@@ -1165,7 +1716,9 @@ export const ExpandedOutputView: React.FC<{ item: OutputItem }> = ({ item }) => 
     case "mv-correspondence":
       return (
         <div className="unified-report-plate" data-export-plate="true">
-          <CorrespondenceBiplotSvg title={`Correspondence Map (${p.rows_name} vs ${p.cols_name})`} rows={p.row_profiles ?? []} cols={p.col_profiles ?? []} />
+          {ui.showPlots !== false && (
+            <CorrespondenceBiplotSvg title={`Correspondence Map (${p.rows_name} vs ${p.cols_name})`} rows={p.row_profiles ?? []} cols={p.col_profiles ?? []} />
+          )}
           <div className="plate-summary-strip">
             <strong>Total Inertia:</strong> {fmt(p.total_inertia, 4)} &nbsp;|&nbsp; <strong>Chi-Square:</strong> {fmt(p.chi_square, 2)} (DF = {p.df}, P = {fmt(p.p_value, 4)})
           </div>
@@ -1186,7 +1739,9 @@ export const ExpandedOutputView: React.FC<{ item: OutputItem }> = ({ item }) => 
     case "mv-var-cluster":
       return (
         <div className="unified-report-plate" data-export-plate="true">
-          <DendrogramSvg title={`Variable Clustering Dendrogram (${p.linkage}, ${p.distance})`} ivl={p.dendrogram?.ivl ?? []} icoord={p.dendrogram?.icoord ?? []} dcoord={p.dendrogram?.dcoord ?? []} />
+          {ui.showPlots !== false && (
+            <DendrogramSvg title={`Variable Clustering Dendrogram (${p.linkage}, ${p.distance})`} ivl={p.dendrogram?.ivl ?? []} icoord={p.dendrogram?.icoord ?? []} dcoord={p.dendrogram?.dcoord ?? []} />
+          )}
           <div className="plate-bottom-table-wrap">
             <div className="plate-bottom-table-hdr">Amalgamation Steps</div>
             <table className="mt-table plate-bottom-table">
@@ -1237,9 +1792,19 @@ export const ExpandedOutputView: React.FC<{ item: OutputItem }> = ({ item }) => 
         </>
       );
 
-    case "rel-probit":
+    case "rel-probit": {
+      const dr = (p.dose_response as any[] ?? []);
       return (
-        <>
+        <div className="unified-report-plate" data-export-plate="true">
+          {ui.showPlots !== false && dr.length > 0 && (
+            <FittedLineChartSvg
+              title={`Probit Dose-Response Curve (${p.stress_name})`}
+              xName={String(p.stress_name ?? "Stress")}
+              yName="Event Probability (%)"
+              points={{ x: dr.map((d) => Number(d.stress)), y: dr.map((d) => Number(d.observed_pct)) }}
+              curve={{ x: dr.map((d) => Number(d.stress)), fit: dr.map((d) => Number(d.fitted_pct)) }}
+            />
+          )}
           <div style={{ fontSize: 12, marginBottom: 6 }}>
             <strong>Events / Trials:</strong> {p.n_events} / {p.n_total_trials} &nbsp;|&nbsp;
             <strong>Mean Tolerance (LD50):</strong> {fmt(p.mean_tolerance, 4)} &nbsp;|&nbsp;
@@ -1262,11 +1827,13 @@ export const ExpandedOutputView: React.FC<{ item: OutputItem }> = ({ item }) => 
               ))}
             </tbody>
           </table>
-        </>
+        </div>
       );
+    }
 
     case "rel-life-regression":
-    case "rel-alt":
+    case "rel-alt": {
+      const confPct = p.confidence ? `${Math.round(Number(p.confidence) * 100)}%` : "95%";
       return (
         <>
           <div style={{ fontSize: 12, marginBottom: 6 }}>
@@ -1276,7 +1843,7 @@ export const ExpandedOutputView: React.FC<{ item: OutputItem }> = ({ item }) => 
             {p.weibull_shape != null && <> &nbsp;|&nbsp; <strong>Shape (β):</strong> {fmt(p.weibull_shape, 4)}</>}
           </div>
           <table className="mt-table">
-            <thead><tr><th>Predictor</th><th className="num">Coef</th><th className="num">SE Coef</th><th className="num">Z-Value</th><th className="num">P-Value</th><th className="num">95% CI</th></tr></thead>
+            <thead><tr><th>Predictor</th><th className="num">Coef</th><th className="num">SE Coef</th><th className="num">Z-Value</th><th className="num">P-Value</th><th className="num">{confPct} CI</th></tr></thead>
             <tbody>
               {(p.coefficients as any[] ?? []).map((c, i) => (
                 <tr key={i}><td>{c.term}</td><td className="num">{fmt(c.coef)}</td><td className="num">{fmt(c.se_coef)}</td><td className="num">{fmt(c.z_value, 2)}</td><PCell p={c.p_value} /><td className="num">({fmt(c.ci_low)}, {fmt(c.ci_high)})</td></tr>
@@ -1295,10 +1862,21 @@ export const ExpandedOutputView: React.FC<{ item: OutputItem }> = ({ item }) => 
           )}
         </>
       );
+    }
 
-    case "rel-warranty":
+    case "rel-warranty": {
+      const confPct = p.confidence ? `${Math.round(Number(p.confidence) * 100)}%` : "95%";
+      const preds = (p.predictions as any[] ?? []);
       return (
-        <>
+        <div className="unified-report-plate" data-export-plate="true">
+          {ui.showPlots !== false && preds.length > 0 && (
+            <TimeSeriesOverlaySvg
+              title={`Warranty Cumulative Failure Forecast (${p.distribution})`}
+              time={preds.map((r) => Number(r.period))}
+              actual={preds.map((r) => Number(r.expected_cumulative_failures))}
+              yLabel="Expected Cumulative Failures"
+            />
+          )}
           <div style={{ fontSize: 12, marginBottom: 6 }}>
             <strong>Fleet At Risk:</strong> {p.units_at_risk} &nbsp;|&nbsp;
             <strong>B10 Life:</strong> {fmt(p.b10_life, 3)} &nbsp;|&nbsp;
@@ -1309,12 +1887,12 @@ export const ExpandedOutputView: React.FC<{ item: OutputItem }> = ({ item }) => 
             <thead>
               <tr>
                 <th className="num">Period</th><th className="num">Cum Fail %</th><th className="num">New Failures</th>
-                <th className="num">Cum Failures</th><th className="num">95% Prediction CI</th>
+                <th className="num">Cum Failures</th><th className="num">{confPct} Prediction CI</th>
                 {p.cost_per_failure != null && <th className="num">Expected Cum Cost</th>}
               </tr>
             </thead>
             <tbody>
-              {(p.predictions as any[] ?? []).map((r, i) => (
+              {preds.map((r, i) => (
                 <tr key={i}>
                   <td className="num">{r.period}</td><td className="num">{fmt(r.cum_fail_pct, 2)}%</td>
                   <td className="num">{fmt(r.expected_incremental_failures, 2)}</td>
@@ -1325,10 +1903,12 @@ export const ExpandedOutputView: React.FC<{ item: OutputItem }> = ({ item }) => 
               ))}
             </tbody>
           </table>
-        </>
+        </div>
       );
+    }
 
-    case "doe-analyze-mixture":
+    case "doe-analyze-mixture": {
+      const confPct = p.confidence ? `${Math.round(Number(p.confidence) * 100)}%` : "95%";
       return (
         <>
           <table className="mt-table">
@@ -1344,10 +1924,19 @@ export const ExpandedOutputView: React.FC<{ item: OutputItem }> = ({ item }) => 
             <strong>R-Sq(adj):</strong> {fmt(p.model_summary?.r_sq_adj, 2)}% &nbsp;|&nbsp; <strong>R-Sq(pred):</strong> {p.model_summary?.r_sq_pred != null ? `${fmt(p.model_summary.r_sq_pred, 2)}%` : "*"}
           </div>
           <table className="mt-table">
-            <thead><tr><th>Term</th><th>Order</th><th className="num">Coef</th><th className="num">SE Coef</th><th className="num">T-Value</th><th className="num">P-Value</th></tr></thead>
+            <thead>
+              <tr>
+                <th>Term</th><th>Order</th><th className="num">Coef</th><th className="num">SE Coef</th>
+                <th className="num">{confPct} CI</th><th className="num">T-Value</th><th className="num">P-Value</th>
+              </tr>
+            </thead>
             <tbody>
               {(p.coefficients as any[] ?? []).map((c, i) => (
-                <tr key={i}><td>{c.term}</td><td>{c.order}</td><td className="num">{fmt(c.coef)}</td><td className="num">{fmt(c.se_coef)}</td><td className="num">{fmt(c.t_value, 2)}</td><PCell p={c.p_value} /></tr>
+                <tr key={i}>
+                  <td>{c.term}</td><td>{c.order}</td><td className="num">{fmt(c.coef)}</td><td className="num">{fmt(c.se_coef)}</td>
+                  <td className="num">{c.ci_low != null ? `(${fmt(c.ci_low)}, ${fmt(c.ci_high)})` : "*"}</td>
+                  <td className="num">{fmt(c.t_value, 2)}</td><PCell p={c.p_value} />
+                </tr>
               ))}
             </tbody>
           </table>
@@ -1358,8 +1947,17 @@ export const ExpandedOutputView: React.FC<{ item: OutputItem }> = ({ item }) => 
               <strong>Predicted {p.response}:</strong> {fmt(p.optimizer.predicted_response, 4)}
             </div>
           )}
+          {ui.showPlots !== false && p.diagnostics && (
+            <ResidualPlotsPanel
+              title={`Residual Plots for ${p.response ?? "Mixture Response"}`}
+              fitted={p.diagnostics.fitted ?? []}
+              residuals={p.diagnostics.residuals ?? []}
+              stdResiduals={p.diagnostics.std_residuals ?? []}
+            />
+          )}
         </>
       );
+    }
 
     case "calc-output": {
       if (p.kind === "column-statistics") {
@@ -1382,10 +1980,14 @@ export const ExpandedOutputView: React.FC<{ item: OutputItem }> = ({ item }) => 
       }
 
       if (p.kind === "prob-calc") {
-        const colHeader = p.func_mode === "invcdf" ? "P(X ≤ x)" : "x";
+        const dec = typeof p.precision === "number" ? p.precision : 7;
+        const isDiscInv = p.func_mode === "invcdf" && Boolean(p.is_discrete);
+        const colHeader = p.func_mode === "invcdf" ? "Requested P(X ≤ x)" : "x";
         const resHeader =
           p.func_mode === "invcdf"
-            ? "Quantile (x)"
+            ? isDiscInv
+              ? "Upper x (P ≥ p)"
+              : "Quantile (x)"
             : p.func_mode === "cdf"
               ? "P(X ≤ x)"
               : p.is_discrete
@@ -1398,13 +2000,32 @@ export const ExpandedOutputView: React.FC<{ item: OutputItem }> = ({ item }) => 
             </div>
             <table className="mt-table">
               <thead>
-                <tr><th className="num">{colHeader}</th><th className="num">{resHeader}</th></tr>
+                <tr>
+                  <th className="num">{colHeader}</th>
+                  {isDiscInv && <th className="num">Lower x (P ≤ p)</th>}
+                  {isDiscInv && <th className="num">Attainable P(X ≤ x<sub>L</sub>)</th>}
+                  <th className="num">{resHeader}</th>
+                  {isDiscInv && <th className="num">Attainable P(X ≤ x<sub>U</sub>)</th>}
+                </tr>
               </thead>
               <tbody>
                 {(p.rows as any[] ?? []).slice(0, 100).map((r, i) => (
                   <tr key={i}>
-                    <td className="num">{fmt(r.x, 7)}</td>
-                    <td className="num" style={{ fontWeight: 600 }}>{fmt(r.result, 7)}</td>
+                    <td className="num">{fmt(r.x, dec)}</td>
+                    {isDiscInv && (
+                      <td className="num">{r.lower_x != null ? fmt(r.lower_x, 0) : "—"}</td>
+                    )}
+                    {isDiscInv && (
+                      <td className="num">{r.lower_cdf != null ? fmt(r.lower_cdf, dec) : "—"}</td>
+                    )}
+                    <td className="num" style={{ fontWeight: 600 }}>
+                      {fmt(r.result, isDiscInv ? 0 : dec)}
+                    </td>
+                    {isDiscInv && (
+                      <td className="num" style={{ fontWeight: 600 }}>
+                        {r.actual_cdf != null ? fmt(r.actual_cdf, dec) : "—"}
+                      </td>
+                    )}
                   </tr>
                 ))}
               </tbody>

@@ -100,7 +100,7 @@ export const WorksheetToolDialog: React.FC<Props> = ({
   const [rsmKind, setRsmKind] = useState<"CCD" | "Box-Behnken">("CCD");
   const [alphaMode, setAlphaMode] = useState<"rotatable" | "face-centered">("rotatable");
   const [randomize, setRandomize] = useState(true);
-  const [taguchiArray, setTaguchiArray] = useState<"L4" | "L8" | "L9" | "L16">("L9");
+  const [taguchiArray, setTaguchiArray] = useState<"L4" | "L8" | "L9" | "L12" | "L16" | "L18" | "L27" | "L32">("L9");
   const [mixKind, setMixKind] = useState<"simplex-centroid" | "simplex-lattice">("simplex-centroid");
   const [mixDegree, setMixDegree] = useState("2");
   const [mixTotal, setMixTotal] = useState("1.0");
@@ -711,11 +711,15 @@ export const WorksheetToolDialog: React.FC<Props> = ({
                 <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
                   <div className="field-row">
                     <label>Orthogonal Array:</label>
-                    <select className="mt-select" value={taguchiArray} onChange={(e) => setTaguchiArray(e.target.value as "L4" | "L8" | "L9" | "L16")}>
+                    <select className="mt-select" value={taguchiArray} onChange={(e) => setTaguchiArray(e.target.value as "L4" | "L8" | "L9" | "L12" | "L16" | "L18" | "L27" | "L32")}>
                       <option value="L4">L4 (2-level, up to 3 factors)</option>
                       <option value="L8">L8 (2-level, up to 7 factors)</option>
                       <option value="L9">L9 (3-level, up to 4 factors)</option>
+                      <option value="L12">L12 (2-level Plackett-Burman, up to 11 factors)</option>
                       <option value="L16">L16 (2-level, up to 15 factors)</option>
+                      <option value="L18">L18 (Mixed 2^1 x 3^7, up to 8 factors)</option>
+                      <option value="L27">L27 (3-level, up to 13 factors)</option>
+                      <option value="L32">L32 (2-level, up to 31 factors)</option>
                     </select>
                   </div>
                   <div className="field-row">

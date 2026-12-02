@@ -17,11 +17,11 @@ def _safe_exp(val: float) -> float | None:
     return float(math.exp(val))
 
 
-def _clean_rows(
+def _clean_rows_indexed(
     numeric_cols: Sequence[tuple[str, Sequence[Any]]],
     cat_cols: Sequence[tuple[str, Sequence[Any]]] = (),
-) -> tuple[dict[str, np.ndarray], dict[str, list[str]], int]:
-    """Listwise complete filtering without silent coercion of non-numeric entries."""
+) -> tuple[dict[str, np.ndarray], dict[str, list[str]], int, list[int], int]:
+    """Listwise complete filtering returning original valid row indices and raw row count."""
     lengths = [len(vals) for _, vals in numeric_cols] + [len(vals) for _, vals in cat_cols]
     if not lengths:
         raise ValidationError("At least one column is required.")
@@ -31,6 +31,7 @@ def _clean_rows(
 
     num_out: dict[str, list[float]] = {name: [] for name, _ in numeric_cols}
     cat_out: dict[str, list[str]] = {name: [] for name, _ in cat_cols}
+    valid_indices: list[int] = []
     n_missing = 0
 
     for r in range(n_raw):
@@ -58,8 +59,28 @@ def _clean_rows(
             num_out[name].append(fv)
         for name, cv in raw_cats:
             cat_out[name].append(str(cv).strip())
+        valid_indices.append(r)
 
-    return {k: np.asarray(v, dtype=np.float64) for k, v in num_out.items()}, cat_out, n_missing
+    return {k: np.asarray(v, dtype=np.float64) for k, v in num_out.items()}, cat_out, n_missing, valid_indices, n_raw
+
+
+def _clean_rows(
+    numeric_cols: Sequence[tuple[str, Sequence[Any]]],
+    cat_cols: Sequence[tuple[str, Sequence[Any]]] = (),
+) -> tuple[dict[str, np.ndarray], dict[str, list[str]], int]:
+    """Listwise complete filtering without silent coercion of non-numeric entries."""
+    num_res, cat_res, n_missing, _, _ = _clean_rows_indexed(numeric_cols, cat_cols)
+    return num_res, cat_res, n_missing
+
+
+def _align_raw(vals: Sequence[Any] | np.ndarray, valid_indices: list[int], n_raw: int, as_text: bool = False) -> list[Any]:
+    if len(valid_indices) == n_raw:
+        return [str(v) if as_text else float(v) for v in vals]
+    out: list[Any] = [None] * n_raw
+    for pos, r_i in enumerate(valid_indices):
+        v = vals[pos]
+        out[r_i] = str(v) if as_text else float(v)
+    return out
 
 
 # ---------------------------------------------------------------------------
@@ -75,8 +96,11 @@ def glm_anova(
     covariate_columns: Sequence[Sequence[Any]] = (),
     covariate_names: Sequence[str] = (),
     include_interactions: bool = False,
+    confidence: float = 0.95,
 ) -> dict[str, Any]:
     """Minitab General Linear Model using Sum contrasts and Type III Adjusted SS."""
+    if not (0.5 <= confidence < 1.0):
+        raise ValidationError("Confidence must be in [0.5, 1.0).")
     if not factor_columns or len(factor_columns) != len(factor_names):
         raise ValidationError("At least 1 categorical factor column (matching factor_names) is required.")
     if len(covariate_columns) != len(covariate_names):
@@ -84,7 +108,7 @@ def glm_anova(
 
     num_inputs = [(f"cov_{i}", col) for i, col in enumerate(covariate_columns)]
     cat_inputs = [(f"fac_{i}", col) for i, col in enumerate(factor_columns)]
-    num_clean, cat_clean, n_missing = _clean_rows([("resp", response), *num_inputs], cat_inputs)
+    num_clean, cat_clean, n_missing, valid_indices, n_raw = _clean_rows_indexed([("resp", response)], cat_inputs) if not num_inputs else _clean_rows_indexed([("resp", response), *num_inputs], cat_inputs)
 
     y = num_clean["resp"]
     n = int(y.size)
@@ -192,6 +216,10 @@ def glm_anova(
         press = float(np.sum((resid / (1.0 - h)) ** 2))
         r_sq_pred = max(0.0, (1.0 - press / ss_tot) * 100.0) if ss_tot > 0 else 0.0
 
+    t_crit = float(stats.t.ppf(1.0 - (1.0 - confidence) / 2.0, df_err))
+    s_glm = math.sqrt(ms_err) if ms_err > 0 else 0.0
+    std_resid = resid / (s_glm * np.sqrt(np.maximum(1.0 - h, 1e-12))) if s_glm > 0 else np.zeros_like(resid)
+    fitted_vals = np.asarray(fit.fittedvalues, dtype=np.float64)
     coefs = []
     for idx, name in enumerate(fit.params.index):
         vif_val = None
@@ -206,11 +234,15 @@ def glm_anova(
             clean_name = clean_name.replace(f"C(fac_{i}, Sum)[S.", f"{fname} (").replace("]", ")")
         for i, cname in enumerate(covariate_names):
             clean_name = clean_name.replace(f"cov_{i}", cname)
+        b_c = float(fit.params.iloc[idx])
+        se_c = float(fit.bse.iloc[idx])
         coefs.append(
             {
                 "term": "Constant" if name == "Intercept" else clean_name,
-                "coef": float(fit.params.iloc[idx]),
-                "se_coef": float(fit.bse.iloc[idx]),
+                "coef": b_c,
+                "se_coef": se_c,
+                "ci_low": b_c - t_crit * se_c,
+                "ci_high": b_c + t_crit * se_c,
                 "t_value": float(fit.tvalues.iloc[idx]),
                 "p_value": float(fit.pvalues.iloc[idx]),
                 "vif": vif_val,
@@ -222,6 +254,7 @@ def glm_anova(
         "response": response_name,
         "factors": list(factor_names),
         "covariates": list(covariate_names),
+        "confidence": confidence,
         "n": n,
         "n_missing": n_missing,
         "model_summary": {
@@ -232,6 +265,14 @@ def glm_anova(
         },
         "anova_table": anova_rows,
         "coefficients": coefs,
+        "diagnostics": {
+            "fitted": fitted_vals.tolist(),
+            "residuals": resid.tolist(),
+            "std_residuals": std_resid.tolist(),
+            "raw_fitted": _align_raw(fitted_vals, valid_indices, n_raw),
+            "raw_residuals": _align_raw(resid, valid_indices, n_raw),
+            "raw_std_residuals": _align_raw(std_resid, valid_indices, n_raw),
+        },
     }
 
 
@@ -252,7 +293,7 @@ def nested_anova(
         raise ValidationError("Nested ANOVA requires at least 2 hierarchical factors (e.g., A and B nested in A).")
 
     cat_inputs = [(f"f_{i}", col) for i, col in enumerate(factor_columns)]
-    num_clean, cat_clean, n_missing = _clean_rows([("resp", response)], cat_inputs)
+    num_clean, cat_clean, n_missing, valid_indices, n_raw = _clean_rows_indexed([("resp", response)], cat_inputs)
     y = num_clean["resp"]
     n = int(y.size)
     if n < 4:
@@ -393,6 +434,13 @@ def nested_anova(
     )
     vc_rows.append({"source": "Total", "var_comp": total_vc, "pct_total": 100.0, "stdev": math.sqrt(total_vc)})
 
+    infl_n = fit.get_influence()
+    h_n = np.asarray(infl_n.hat_matrix_diag, dtype=np.float64)
+    fit_n = np.asarray(fit.fittedvalues, dtype=np.float64)
+    res_n = np.asarray(fit.resid, dtype=np.float64)
+    s_n = math.sqrt(ms_err) if ms_err > 0 else 0.0
+    sres_n = res_n / (s_n * np.sqrt(np.maximum(1.0 - h_n, 1e-12))) if s_n > 0 else np.zeros_like(res_n)
+
     return {
         "test": "Fully Nested ANOVA (Type III SS & Variance Components)",
         "response": response_name,
@@ -401,6 +449,14 @@ def nested_anova(
         "n_missing": n_missing,
         "anova_table": anova_table,
         "variance_components": vc_rows,
+        "diagnostics": {
+            "fitted": fit_n.tolist(),
+            "residuals": res_n.tolist(),
+            "std_residuals": sres_n.tolist(),
+            "raw_fitted": _align_raw(fit_n, valid_indices, n_raw),
+            "raw_residuals": _align_raw(res_n, valid_indices, n_raw),
+            "raw_std_residuals": _align_raw(sres_n, valid_indices, n_raw),
+        },
     }
 
 
@@ -426,7 +482,7 @@ def manova_analysis(
 
     num_inputs = [(f"y_{i}", col) for i, col in enumerate(response_columns)]
     cat_inputs = [(f"f_{i}", col) for i, col in enumerate(factor_columns)]
-    num_clean, cat_clean, n_missing = _clean_rows(num_inputs, cat_inputs)
+    num_clean, cat_clean, n_missing, valid_indices, n_raw = _clean_rows_indexed(num_inputs, cat_inputs)
 
     n = int(num_clean["y_0"].size)
     if n < p_resp + 3:
@@ -514,6 +570,11 @@ def manova_analysis(
     if not tests_by_term:
         raise ValidationError("MANOVA produced no estimable factor tests.")
 
+    import statsmodels.formula.api as smf
+    fit_y0 = smf.ols("y_0 ~ " + " + ".join(rhs_terms), data=df).fit()
+    resid_y0 = np.asarray(fit_y0.resid, dtype=np.float64)
+    fitted_y0 = np.asarray(fit_y0.fittedvalues, dtype=np.float64)
+
     return {
         "test": "General MANOVA",
         "responses": list(response_names),
@@ -521,6 +582,13 @@ def manova_analysis(
         "n": n,
         "n_missing": n_missing,
         "terms": tests_by_term,
+        "residuals": resid_y0.tolist(),
+        "diagnostics": {
+            "fitted": fitted_y0.tolist(),
+            "residuals": resid_y0.tolist(),
+            "raw_fitted": _align_raw(fitted_y0, valid_indices, n_raw),
+            "raw_residuals": _align_raw(resid_y0, valid_indices, n_raw),
+        },
     }
 
 
@@ -535,8 +603,11 @@ def ordinal_logistic_regression(
     response_name: str = "Response",
     predictor_names: Sequence[str] | None = None,
     link: Literal["logit", "probit", "cloglog"] = "logit",
+    confidence: float = 0.95,
 ) -> dict[str, Any]:
     """Minitab Ordinal Logistic Regression via statsmodels OrderedModel."""
+    if not (0.5 <= confidence < 1.0):
+        raise ValidationError("Confidence must be in [0.5, 1.0).")
     k = len(predictors)
     if k < 1:
         raise ValidationError("Select at least 1 continuous predictor.")
@@ -544,7 +615,7 @@ def ordinal_logistic_regression(
         predictor_names = [f"X{i + 1}" for i in range(k)]
 
     num_inputs = [(f"x_{i}", col) for i, col in enumerate(predictors)]
-    num_clean, cat_clean, n_missing = _clean_rows(num_inputs, [("y", response)])
+    num_clean, cat_clean, n_missing, valid_indices, n_raw = _clean_rows_indexed(num_inputs, [("y", response)])
 
     y_vals = cat_clean["y"]
     n = len(y_vals)
@@ -606,6 +677,7 @@ def ordinal_logistic_regression(
             "Ordinal Logistic model encountered complete or quasi-complete separation across ordered classes."
         )
 
+    z_crit = float(stats.norm.ppf(1.0 - (1.0 - confidence) / 2.0))
     coefs = []
     for idx, raw_name in enumerate(fit.params.index):
         b = float(fit.params.iloc[idx])
@@ -623,8 +695,8 @@ def ordinal_logistic_regression(
                 "z_value": z,
                 "p_value": p,
                 "odds_ratio": _safe_exp(b) if is_pred else None,
-                "or_ci_low": _safe_exp(b - 1.96 * se) if is_pred else None,
-                "or_ci_high": _safe_exp(b + 1.96 * se) if is_pred else None,
+                "or_ci_low": _safe_exp(b - z_crit * se) if is_pred else None,
+                "or_ci_high": _safe_exp(b + z_crit * se) if is_pred else None,
             }
         )
 
@@ -650,10 +722,14 @@ def ordinal_logistic_regression(
                 tied += 1
     total_pairs = concordant + discordant + tied
     somers_d = (concordant - discordant) / total_pairs if total_pairs > 0 else 0.0
+    max_probs = np.max(probs, axis=1)
+    pred_codes = np.argmax(probs, axis=1)
+    class_acc = float(np.mean(pred_codes == y_codes) * 100.0)
 
     return {
         "model": f"Ordinal Logistic Regression ({link})",
         "response": response_name,
+        "confidence": confidence,
         "levels": sorted_levels,
         "n": n,
         "n_missing": n_missing,
@@ -663,7 +739,10 @@ def ordinal_logistic_regression(
         "concordant_pct": (100.0 * concordant / total_pairs) if total_pairs > 0 else 0.0,
         "discordant_pct": (100.0 * discordant / total_pairs) if total_pairs > 0 else 0.0,
         "somers_d": somers_d,
+        "accuracy_pct": class_acc,
         "coefficients": coefs,
+        "cum_prob": max_probs.tolist(),
+        "raw_cum_prob": _align_raw(max_probs, valid_indices, n_raw),
     }
 
 
@@ -678,8 +757,11 @@ def nominal_logistic_regression(
     response_name: str = "Response",
     predictor_names: Sequence[str] | None = None,
     reference_level: str | None = None,
+    confidence: float = 0.95,
 ) -> dict[str, Any]:
     """Minitab Nominal Logistic Regression via statsmodels MNLogit."""
+    if not (0.5 <= confidence < 1.0):
+        raise ValidationError("Confidence must be in [0.5, 1.0).")
     k = len(predictors)
     if k < 1:
         raise ValidationError("Select at least 1 continuous predictor.")
@@ -687,7 +769,7 @@ def nominal_logistic_regression(
         predictor_names = [f"X{i + 1}" for i in range(k)]
 
     num_inputs = [(f"x_{i}", col) for i, col in enumerate(predictors)]
-    num_clean, cat_clean, n_missing = _clean_rows(num_inputs, [("y", response)])
+    num_clean, cat_clean, n_missing, valid_indices, n_raw = _clean_rows_indexed(num_inputs, [("y", response)])
 
     y_vals = cat_clean["y"]
     n = len(y_vals)
@@ -746,6 +828,7 @@ def nominal_logistic_regression(
             "Nominal Logistic model failed to converge or encountered complete separation across classes."
         )
 
+    z_crit = float(stats.norm.ppf(1.0 - (1.0 - confidence) / 2.0))
     terms = ["Constant", *predictor_names]
     logits: list[dict[str, Any]] = []
     for j, target_lvl in enumerate(other_levels):
@@ -763,15 +846,21 @@ def nominal_logistic_regression(
                     "z_value": z,
                     "p_value": pv,
                     "odds_ratio": _safe_exp(b) if t_idx > 0 else None,
-                    "or_ci_low": _safe_exp(b - 1.96 * se) if t_idx > 0 else None,
-                    "or_ci_high": _safe_exp(b + 1.96 * se) if t_idx > 0 else None,
+                    "or_ci_low": _safe_exp(b - z_crit * se) if t_idx > 0 else None,
+                    "or_ci_high": _safe_exp(b + z_crit * se) if t_idx > 0 else None,
                 }
             )
         logits.append({"logit_label": f"Logit({target_lvl} / {ref})", "coefficients": rows})
 
+    probs = np.asarray(fit.predict(x_mat), dtype=np.float64)
+    pred_indices = np.argmax(probs, axis=1)
+    pred_labels = [level_order[int(pi)] for pi in pred_indices]
+    accuracy_pct = float(np.mean(pred_indices == y_codes) * 100.0)
+
     return {
         "model": "Nominal Logistic Regression",
         "response": response_name,
+        "confidence": confidence,
         "reference_level": ref,
         "levels": level_order,
         "n": n,
@@ -782,7 +871,10 @@ def nominal_logistic_regression(
         "llr_df": int(fit.df_model),
         "llr_p_value": float(fit.llr_pvalue),
         "aic": float(fit.aic),
+        "accuracy_pct": accuracy_pct,
         "logits": logits,
+        "pred_class": pred_labels,
+        "raw_pred_class": _align_raw(pred_labels, valid_indices, n_raw, as_text=True),
     }
 
 
@@ -806,6 +898,7 @@ def orthogonal_regression(
         raise ValidationError("Confidence must be in [0.5, 1.0).")
 
     x, y, n_missing = parse_paired_series(x_vals, y_vals, x_label=x_name, y_label=y_name, min_valid=3)
+    valid_indices = [idx for idx, (rx, ry) in enumerate(zip(x_vals, y_vals)) if not (is_missing(rx) or is_missing(ry))]
     if float(np.ptp(x)) == 0.0 or float(np.ptp(y)) == 0.0:
         raise ValidationError("Both X and Y must have nonzero variance for Orthogonal Regression.")
 
@@ -831,7 +924,8 @@ def orthogonal_regression(
     intercept = y_bar - slope * x_bar
 
     denom = error_variance_ratio + slope * slope
-    resid = y - (slope * x + intercept)
+    fitted_pts = slope * x + intercept
+    resid = y - fitted_pts
     res_var = float(np.sum((resid * resid) / denom) / (n - 2.0))
 
     # Gauss-Newton ODR distance residual Jacobian: d_i = (y_i - (b0 + b1*x_i)) / sqrt(delta + b1^2)
@@ -880,6 +974,12 @@ def orthogonal_regression(
         "residual_variance": float(res_var),
         "points": {"x": x.tolist(), "y": y.tolist()},
         "curve": {"x": x_grid.tolist(), "fit": y_grid.tolist()},
+        "diagnostics": {
+            "fitted": fitted_pts.tolist(),
+            "residuals": resid.tolist(),
+            "raw_fitted": _align_raw(fitted_pts, valid_indices, len(x_vals)),
+            "raw_residuals": _align_raw(resid, valid_indices, len(x_vals)),
+        },
     }
 
 
@@ -904,7 +1004,7 @@ def pls_regression(
         predictor_names = [f"X{i + 1}" for i in range(k)]
 
     num_inputs = [("y", response)] + [(f"x_{i}", col) for i, col in enumerate(predictors)]
-    num_clean, _, n_missing = _clean_rows(num_inputs)
+    num_clean, _, n_missing, valid_indices, n_raw = _clean_rows_indexed(num_inputs)
 
     y = num_clean["y"]
     n = int(y.size)
@@ -988,6 +1088,9 @@ def pls_regression(
     loadings = np.asarray(final_pls.x_loadings_, dtype=np.float64)
     scores = np.asarray(final_pls.x_scores_, dtype=np.float64)
 
+    resid_pls = y - y_fitted
+    t1_scores = scores[:, 0]
+
     return {
         "model": "Partial Least Squares (PLS) Regression",
         "response": response_name,
@@ -1005,7 +1108,15 @@ def pls_regression(
             for j, pname in enumerate(predictor_names)
         ],
         "fitted": y_fitted.tolist(),
+        "residuals": resid_pls.tolist(),
         "actual": y.tolist(),
-        "scores_t1": scores[:, 0].tolist(),
+        "scores_t1": t1_scores.tolist(),
         "scores_t2": scores[:, 1].tolist() if chosen_m >= 2 else [0.0] * n,
+        "raw_x_scores": _align_raw(t1_scores, valid_indices, n_raw),
+        "diagnostics": {
+            "fitted": y_fitted.tolist(),
+            "residuals": resid_pls.tolist(),
+            "raw_fitted": _align_raw(y_fitted, valid_indices, n_raw),
+            "raw_residuals": _align_raw(resid_pls, valid_indices, n_raw),
+        },
     }

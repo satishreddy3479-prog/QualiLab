@@ -196,15 +196,17 @@ export const SubDialogModal: React.FC<Props> = ({
               </div>
             </div>
           )}
-          <label className="subdialog-check">
-            <input
-              type="radio"
-              name="tx-mode"
-              checked={tx === "johnson"}
-              onChange={() => setField("transform", "johnson")}
-            />
-            <span>Johnson transformation (SB / SL / SU — handles zero &amp; negative values)</span>
-          </label>
+          {!toolId.endsWith("-chart") && (
+            <label className="subdialog-check">
+              <input
+                type="radio"
+                name="tx-mode"
+                checked={tx === "johnson"}
+                onChange={() => setField("transform", "johnson")}
+              />
+              <span>Johnson transformation (SB / SL / SU — handles zero &amp; negative values)</span>
+            </label>
+          )}
         </div>
       </div>
     );
@@ -600,7 +602,12 @@ export const SubDialogModal: React.FC<Props> = ({
   const renderTestsTab = () => {
     const enabled: number[] = Array.isArray(draft.enabledTests) ? draft.enabledTests : [...NELSON_RULES_DEFAULT];
     const kMap: Record<number, number> = { ...NELSON_K_DEFAULTS, ...(draft.nelsonK ?? {}) };
-    const isAttr = toolId === "p-chart" || toolId === "np-chart" || toolId === "c-chart" || toolId === "u-chart";
+    const isAttr =
+      toolId === "p-chart" ||
+      toolId === "np-chart" ||
+      toolId === "c-chart" ||
+      toolId === "u-chart" ||
+      toolId === "laney-attribute";
     const visibleRules = isAttr ? NELSON_RULE_LABELS.slice(0, 4) : NELSON_RULE_LABELS;
 
     return (
@@ -728,6 +735,7 @@ export const SubDialogModal: React.FC<Props> = ({
       toggles.push(
         { key: "graphHistogram", label: "Histogram of data" },
         { key: "graphHistNormal", label: "Histogram with normal curve" },
+        { key: "graphIndividual", label: "Individual value plot" },
         { key: "graphBoxplot", label: "Boxplot of data" }
       );
     } else if (
@@ -755,6 +763,12 @@ export const SubDialogModal: React.FC<Props> = ({
       );
     } else if (toolId === "regression") {
       toggles.push({ key: "showResidualPlots", label: "Display Residual Diagnostic Plots (4-in-1)" });
+    } else if (toolId === "fitted-line") {
+      toggles.push(
+        { key: "showCI", label: "Display confidence interval" },
+        { key: "showPI", label: "Display prediction interval" },
+        { key: "showResidualPlots", label: "Display Residual Diagnostic Plots (4-in-1)" }
+      );
     } else if (toolId === "doe-analyze") {
       toggles.push(
         { key: "showPareto", label: "Pareto Chart of Standardized Effects" },
@@ -930,17 +944,175 @@ export const SubDialogModal: React.FC<Props> = ({
         )}
 
         {toolId === "correlation" && (
+          <div style={{ marginTop: 8, display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
+            <div className="field-row">
+              <label>Method:</label>
+              <select
+                className="mt-select"
+                value={draft.corrMethod ?? "pearson"}
+                onChange={(e) => setField("corrMethod", e.target.value)}
+              >
+                <option value="pearson">Pearson product moment</option>
+                <option value="spearman">Spearman rank correlation</option>
+                <option value="covariance">Covariance matrix (unstandardized)</option>
+              </select>
+            </div>
+            <div className="field-row">
+              <label>Missing Values:</label>
+              <select
+                className="mt-select"
+                value={draft.missingMode ?? "listwise"}
+                onChange={(e) => setField("missingMode", e.target.value)}
+              >
+                <option value="listwise">Listwise exclusion (all cols complete)</option>
+                <option value="pairwise">Pairwise exclusion (per variable pair)</option>
+              </select>
+            </div>
+          </div>
+        )}
+
+        {(toolId === "poisson-rate-1sample" || toolId === "poisson-rate-2sample") && (
           <div className="field-row" style={{ marginTop: 8 }}>
-            <label>Correlation Method:</label>
+            <label>Test &amp; CI Method:</label>
             <select
               className="mt-select"
-              value={draft.corrMethod ?? "pearson"}
-              onChange={(e) => setField("corrMethod", e.target.value)}
+              value={draft.rateMethod ?? "exact"}
+              onChange={(e) => setField("rateMethod", e.target.value)}
             >
-              <option value="pearson">Pearson product moment</option>
-              <option value="spearman">Spearman rank correlation</option>
+              <option value="exact">Exact Poisson / Conditional Binomial (default)</option>
+              <option value="normal">Normal approximation</option>
             </select>
           </div>
+        )}
+
+        {toolId === "grubbs-outlier" && (
+          <div className="field-row" style={{ marginTop: 8 }}>
+            <label>What do you want to determine?</label>
+            <select
+              className="mt-select"
+              value={draft.grubbsAlt ?? "two-sided"}
+              onChange={(e) => setField("grubbsAlt", e.target.value)}
+            >
+              <option value="two-sided">Whether smallest or largest value is an outlier</option>
+              <option value="min">Whether smallest data value is an outlier</option>
+              <option value="max">Whether largest data value is an outlier</option>
+            </select>
+          </div>
+        )}
+
+        {toolId === "fitted-line" && (
+          <div className="field-row" style={{ marginTop: 8 }}>
+            <label>Type of Regression Model:</label>
+            <select
+              className="mt-select"
+              value={draft.degree ?? "1"}
+              onChange={(e) => setField("degree", e.target.value)}
+            >
+              <option value="1">Linear</option>
+              <option value="2">Quadratic</option>
+              <option value="3">Cubic</option>
+            </select>
+          </div>
+        )}
+
+        {toolId === "binary-logistic" && (
+          <div style={{ marginTop: 8, display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
+            <div className="field-row">
+              <label>Link Function:</label>
+              <select
+                className="mt-select"
+                value={draft.binLink ?? "logit"}
+                onChange={(e) => setField("binLink", e.target.value)}
+              >
+                <option value="logit">Logit (default)</option>
+                <option value="probit">Normit / Probit</option>
+                <option value="cloglog">Gompit / Complementary Log-Log</option>
+              </select>
+            </div>
+            <div className="field-row">
+              <label>Response Event Level (optional):</label>
+              <input
+                className="mt-input"
+                value={draft.eventLevel ?? ""}
+                placeholder="Blank = auto (1 / 2nd level)"
+                onChange={(e) => setField("eventLevel", e.target.value)}
+              />
+            </div>
+          </div>
+        )}
+
+        {toolId === "ordinal-logistic" && (
+          <div className="field-row" style={{ marginTop: 8 }}>
+            <label>Link Function:</label>
+            <select
+              className="mt-select"
+              value={draft.ordLink ?? "logit"}
+              onChange={(e) => setField("ordLink", e.target.value)}
+            >
+              <option value="logit">Logit (default)</option>
+              <option value="probit">Normit / Probit</option>
+              <option value="cloglog">Gompit / Complementary Log-Log</option>
+            </select>
+          </div>
+        )}
+
+        {toolId === "nominal-logistic" && (
+          <div className="field-row" style={{ marginTop: 8 }}>
+            <label>Reference Event Level (blank = first level):</label>
+            <input
+              className="mt-input"
+              value={draft.refLevel ?? ""}
+              placeholder="Blank = lowest/first level"
+              onChange={(e) => setField("refLevel", e.target.value)}
+            />
+          </div>
+        )}
+
+        {toolId === "orthogonal-regression" && (
+          <div className="field-row" style={{ marginTop: 8 }}>
+            <label>Error Variance Ratio (Var(Y) / Var(X)):</label>
+            <input
+              className="mt-input"
+              value={draft.errVarRatio ?? "1.0"}
+              onChange={(e) => setField("errVarRatio", e.target.value)}
+            />
+          </div>
+        )}
+
+        {toolId === "pls-regression" && (
+          <div style={{ marginTop: 8, display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
+            <div className="field-row">
+              <label>Components to Extract (blank = CV optimal):</label>
+              <input
+                className="mt-input"
+                value={draft.plsComponents ?? ""}
+                placeholder="Blank = CV optimal"
+                onChange={(e) => setField("plsComponents", e.target.value)}
+              />
+            </div>
+            <div className="field-row">
+              <label>Standardize Predictors:</label>
+              <select
+                className="mt-select"
+                value={draft.standardize ?? "yes"}
+                onChange={(e) => setField("standardize", e.target.value)}
+              >
+                <option value="yes">Yes (Scale to unit variance)</option>
+                <option value="no">No (Raw scale)</option>
+              </select>
+            </div>
+          </div>
+        )}
+
+        {toolId === "two-way-anova" && (
+          <label className="subdialog-check" style={{ marginTop: 8 }}>
+            <input
+              type="checkbox"
+              checked={draft.twoWayInter !== false}
+              onChange={(e) => setField("twoWayInter", e.target.checked)}
+            />
+            <span>Fit interaction term (Factor A * Factor B) — uncheck for additive model</span>
+          </label>
         )}
 
         {toolId === "regression" && (
@@ -1149,13 +1321,394 @@ export const SubDialogModal: React.FC<Props> = ({
         )}
 
         {(toolId === "gage-rr" || toolId === "gage-rr-nested" || toolId === "type1-gage") && (
+          <div style={{ marginTop: 8, display: "grid", gridTemplateColumns: toolId === "type1-gage" ? "1fr 1fr" : "1fr", gap: 10 }}>
+            <div className="field-row">
+              <label>Study Variation Multiplier (Number of σ):</label>
+              <input
+                className="mt-input"
+                value={draft.studyVarMult ?? "6.0"}
+                onChange={(e) => setField("studyVarMult", e.target.value)}
+              />
+            </div>
+            {toolId === "type1-gage" && (
+              <div className="field-row">
+                <label>% of Tolerance (k):</label>
+                <input
+                  className="mt-input"
+                  value={draft.kPercent ?? "20"}
+                  onChange={(e) => setField("kPercent", e.target.value)}
+                />
+              </div>
+            )}
+          </div>
+        )}
+
+        {toolId === "laney-attribute" && (
+          <div style={{ marginTop: 8, display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
+            <div className="field-row">
+              <label>Chart Type:</label>
+              <select
+                className="mt-select"
+                value={draft.laneyKind ?? "Laney-P"}
+                onChange={(e) => setField("laneyKind", e.target.value)}
+              >
+                <option value="Laney-P">Laney P&apos; (Proportion)</option>
+                <option value="Laney-U">Laney U&apos; (Rate/unit)</option>
+              </select>
+            </div>
+            <div className="field-row">
+              <label>Historical P / U (optional):</label>
+              <input
+                className="mt-input"
+                value={draft.historicalParam ?? ""}
+                placeholder="Blank = estimate from data"
+                onChange={(e) => setField("historicalParam", e.target.value)}
+              />
+            </div>
+          </div>
+        )}
+
+        {toolId === "rare-event-chart" && (
+          <div style={{ marginTop: 8, display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
+            <div className="field-row">
+              <label>Chart Type:</label>
+              <select
+                className="mt-select"
+                value={draft.rareKind ?? "G"}
+                onChange={(e) => setField("rareKind", e.target.value)}
+              >
+                <option value="G">G Chart (Opportunities between events)</option>
+                <option value="T">T Chart (Time between events)</option>
+              </select>
+            </div>
+            <div className="field-row">
+              <label>Historical Mean / Benchmark (optional):</label>
+              <input
+                className="mt-input"
+                value={draft.historicalParam ?? ""}
+                placeholder="Blank = estimate from data"
+                onChange={(e) => setField("historicalParam", e.target.value)}
+              />
+            </div>
+          </div>
+        )}
+
+        {toolId === "hotelling-t2" && (
           <div className="field-row" style={{ marginTop: 8 }}>
-            <label>Study Variation Multiplier (Number of σ):</label>
+            <label>Phase I Alpha (False Alarm Probability):</label>
             <input
               className="mt-input"
-              value={draft.studyVarMult ?? "6.0"}
-              onChange={(e) => setField("studyVarMult", e.target.value)}
+              value={draft.t2Alpha ?? "0.0027"}
+              onChange={(e) => setField("t2Alpha", e.target.value)}
             />
+          </div>
+        )}
+
+        {toolId === "run-chart" && (
+          <div className="field-row" style={{ marginTop: 8 }}>
+            <label>Subgroup size (1 = individual):</label>
+            <input
+              className="mt-input"
+              value={draft.subgroupSize ?? "1"}
+              onChange={(e) => setField("subgroupSize", e.target.value)}
+            />
+          </div>
+        )}
+
+        {toolId === "tolerance-interval" && (
+          <div style={{ marginTop: 8, display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
+            <div className="field-row">
+              <label>Minimum % of Population to Cover:</label>
+              <input
+                className="mt-input"
+                value={draft.popPercent ?? "95"}
+                onChange={(e) => setField("popPercent", e.target.value)}
+              />
+            </div>
+            <div className="field-row">
+              <label>Interval Type:</label>
+              <select
+                className="mt-select"
+                value={draft.tolSide ?? "two-sided"}
+                onChange={(e) => setField("tolSide", e.target.value)}
+              >
+                <option value="two-sided">Two-sided</option>
+                <option value="lower">Lower bound</option>
+                <option value="upper">Upper bound</option>
+              </select>
+            </div>
+          </div>
+        )}
+
+        {toolId === "acceptance-sampling" && (
+          <div style={{ marginTop: 8, display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
+            <div className="field-row">
+              <label>Acceptable Quality Level (AQL %):</label>
+              <input
+                className="mt-input"
+                value={draft.aqlPct ?? "1.0"}
+                onChange={(e) => setField("aqlPct", e.target.value)}
+              />
+            </div>
+            <div className="field-row">
+              <label>Rejectable Quality Level (RQL %):</label>
+              <input
+                className="mt-input"
+                value={draft.rqlPct ?? "5.0"}
+                onChange={(e) => setField("rqlPct", e.target.value)}
+              />
+            </div>
+          </div>
+        )}
+
+        {toolId === "taguchi-analyze" && (
+          <div className="field-row" style={{ marginTop: 8 }}>
+            <label>Signal-to-Noise Formula:</label>
+            <select
+              className="mt-select"
+              value={draft.taguchiGoal ?? "larger_is_better"}
+              onChange={(e) => setField("taguchiGoal", e.target.value)}
+            >
+              <option value="larger_is_better">Larger is better (-10*log10(mean(1/y^2)))</option>
+              <option value="smaller_is_better">Smaller is better (-10*log10(mean(y^2)))</option>
+              <option value="nominal_is_best">Nominal is best (requires 2+ replicate responses)</option>
+            </select>
+          </div>
+        )}
+
+        {toolId === "doe-analyze-mixture" && (
+          <div style={{ marginTop: 8, display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
+            <div className="field-row">
+              <label>Simplex Response Optimizer Goal:</label>
+              <select
+                className="mt-select"
+                value={draft.mixGoal ?? "maximize"}
+                onChange={(e) => setField("mixGoal", e.target.value)}
+              >
+                <option value="maximize">Maximize Response</option>
+                <option value="minimize">Minimize Response</option>
+                <option value="target">Match Target Response</option>
+                <option value="none">None (Fit Model Only)</option>
+              </select>
+            </div>
+            {(draft.mixGoal ?? "maximize") === "target" && (
+              <div className="field-row">
+                <label>Target Response Value:</label>
+                <input
+                  className="mt-input"
+                  value={draft.mixTarget ?? ""}
+                  placeholder="Required for target"
+                  onChange={(e) => setField("mixTarget", e.target.value)}
+                />
+              </div>
+            )}
+          </div>
+        )}
+
+        {toolId === "equiv-2sample" && (
+          <div style={{ marginTop: 8 }}>
+            <label className="subdialog-check">
+              <input
+                type="checkbox"
+                checked={Boolean(draft.equivEqualVar)}
+                onChange={(e) => setField("equivEqualVar", e.target.checked)}
+              />
+              <span>Assume equal variances (pooled variance TOST)</span>
+            </label>
+          </div>
+        )}
+
+        {toolId === "chi-square-gof" && (
+          <div style={{ marginTop: 8, display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
+            <div className="field-row">
+              <label>Data Input Format:</label>
+              <select
+                className="mt-select"
+                value={draft.gofRaw ?? "counts"}
+                onChange={(e) => setField("gofRaw", e.target.value)}
+              >
+                <option value="counts">Observed counts column</option>
+                <option value="raw">Raw categorical column</option>
+              </select>
+            </div>
+            <div className="field-row">
+              <label>Test Proportions (csv, blank=equal):</label>
+              <input
+                className="mt-input"
+                value={draft.expectedProps ?? ""}
+                placeholder="e.g. 0.25, 0.25, 0.5"
+                onChange={(e) => setField("expectedProps", e.target.value)}
+              />
+            </div>
+          </div>
+        )}
+
+        {(toolId === "ts-trend" || toolId === "ts-moving-avg" || toolId === "ts-single-exp" || toolId === "ts-double-exp" || toolId === "ts-winters" || toolId === "ts-decomposition" || toolId === "ts-acf-pacf" || toolId === "ts-ccf" || toolId === "ts-adf" || toolId === "ts-arima") && (
+          <div style={{ marginTop: 8, display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
+            {toolId === "ts-trend" && (
+              <div className="field-row">
+                <label>Trend Model Type:</label>
+                <select className="mt-select" value={draft.trendModel ?? "linear"} onChange={(e) => setField("trendModel", e.target.value)}>
+                  <option value="linear">Linear</option>
+                  <option value="quadratic">Quadratic</option>
+                  <option value="exponential">Exponential Growth</option>
+                </select>
+              </div>
+            )}
+            {toolId === "ts-moving-avg" && (
+              <>
+                <div className="field-row">
+                  <label>MA Length:</label>
+                  <input className="mt-input" value={draft.maWindow ?? "3"} onChange={(e) => setField("maWindow", e.target.value)} />
+                </div>
+                <div className="field-row">
+                  <label>Center Moving Averages:</label>
+                  <select className="mt-select" value={draft.maCentered ?? "no"} onChange={(e) => setField("maCentered", e.target.value)}>
+                    <option value="no">No (trailing)</option>
+                    <option value="yes">Yes (centered)</option>
+                  </select>
+                </div>
+              </>
+            )}
+            {(toolId === "ts-single-exp" || toolId === "ts-double-exp" || toolId === "ts-winters") && (
+              <div className="field-row">
+                <label>Level Weight (α, blank=Optimal):</label>
+                <input className="mt-input" value={draft.tsWeight ?? ""} placeholder="ARIMA/Opt" onChange={(e) => setField("tsWeight", e.target.value)} />
+              </div>
+            )}
+            {(toolId === "ts-double-exp" || toolId === "ts-winters") && (
+              <div className="field-row">
+                <label>Trend Weight (γ, blank=Optimal):</label>
+                <input className="mt-input" value={draft.tsTrendWeight ?? ""} placeholder="Opt" onChange={(e) => setField("tsTrendWeight", e.target.value)} />
+              </div>
+            )}
+            {toolId === "ts-winters" && (
+              <>
+                <div className="field-row">
+                  <label>Seasonal Type:</label>
+                  <select className="mt-select" value={draft.wintersType ?? "add"} onChange={(e) => setField("wintersType", e.target.value)}>
+                    <option value="add">Additive</option>
+                    <option value="mul">Multiplicative</option>
+                  </select>
+                </div>
+                <div className="field-row">
+                  <label>Seasonal Weight (δ, blank=Opt):</label>
+                  <input className="mt-input" value={draft.tsSeasWeight ?? ""} placeholder="Opt" onChange={(e) => setField("tsSeasWeight", e.target.value)} />
+                </div>
+              </>
+            )}
+            {toolId === "ts-decomposition" && (
+              <div className="field-row">
+                <label>Decomposition Model:</label>
+                <select className="mt-select" value={draft.decompModel ?? "additive"} onChange={(e) => setField("decompModel", e.target.value)}>
+                  <option value="additive">Additive</option>
+                  <option value="multiplicative">Multiplicative</option>
+                </select>
+              </div>
+            )}
+            {(toolId === "ts-acf-pacf" || toolId === "ts-ccf") && (
+              <div className="field-row">
+                <label>Maximum Lags (blank=Default):</label>
+                <input className="mt-input" value={draft.maxLag ?? ""} placeholder="Auto" onChange={(e) => setField("maxLag", e.target.value)} />
+              </div>
+            )}
+            {toolId === "ts-adf" && (
+              <div className="field-row">
+                <label>ADF Regression Terms:</label>
+                <select className="mt-select" value={draft.adfReg ?? "c"} onChange={(e) => setField("adfReg", e.target.value)}>
+                  <option value="c">Constant</option>
+                  <option value="ct">Constant + Trend</option>
+                  <option value="n">No Constant</option>
+                </select>
+              </div>
+            )}
+            {toolId === "ts-arima" && (
+              <div className="field-row">
+                <label>Constant Term:</label>
+                <select className="mt-select" value={draft.arimaConst ?? "yes"} onChange={(e) => setField("arimaConst", e.target.value)}>
+                  <option value="yes">Include Constant</option>
+                  <option value="no">No Constant</option>
+                </select>
+              </div>
+            )}
+            {(toolId === "ts-trend" || toolId === "ts-moving-avg" || toolId === "ts-single-exp" || toolId === "ts-double-exp" || toolId === "ts-winters" || toolId === "ts-arima") && (
+              <div className="field-row">
+                <label>Forecast Horizon (Periods):</label>
+                <input className="mt-input" value={draft.horizon ?? "0"} onChange={(e) => setField("horizon", e.target.value)} />
+              </div>
+            )}
+          </div>
+        )}
+
+        {(toolId === "mv-pca" || toolId === "mv-kmeans" || toolId === "mv-factor" || toolId === "mv-var-cluster" || toolId === "mv-discriminant") && (
+          <div style={{ marginTop: 8, display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
+            {(toolId === "mv-pca" || toolId === "mv-kmeans") && (
+              <div className="field-row">
+                <label>Matrix / Scaling:</label>
+                <select className="mt-select" value={draft.standardize ?? "yes"} onChange={(e) => setField("standardize", e.target.value)}>
+                  <option value="yes">Correlation (Standardized)</option>
+                  <option value="no">Covariance (Unstandardized)</option>
+                </select>
+              </div>
+            )}
+            {(toolId === "mv-kmeans" || toolId === "mv-var-cluster") && (
+              <div className="field-row">
+                <label>Number of Clusters:</label>
+                <input className="mt-input" value={draft.nClusters ?? (toolId === "mv-kmeans" ? "3" : "2")} onChange={(e) => setField("nClusters", e.target.value)} />
+              </div>
+            )}
+            {toolId === "mv-factor" && (
+              <>
+                <div className="field-row">
+                  <label>Extraction Method:</label>
+                  <select className="mt-select" value={draft.faMethod ?? "pc"} onChange={(e) => setField("faMethod", e.target.value)}>
+                    <option value="pc">Principal Components (PC)</option>
+                    <option value="ml">Maximum Likelihood (ML)</option>
+                  </select>
+                </div>
+                <div className="field-row">
+                  <label>Factor Rotation:</label>
+                  <select className="mt-select" value={draft.faRot ?? "varimax"} onChange={(e) => setField("faRot", e.target.value)}>
+                    <option value="varimax">Varimax</option>
+                    <option value="quartimax">Quartimax</option>
+                    <option value="none">None</option>
+                  </select>
+                </div>
+                <div className="field-row">
+                  <label>Factors to Extract (blank=Kaiser):</label>
+                  <input className="mt-input" value={draft.nFactors ?? ""} placeholder="Auto" onChange={(e) => setField("nFactors", e.target.value)} />
+                </div>
+              </>
+            )}
+            {toolId === "mv-var-cluster" && (
+              <>
+                <div className="field-row">
+                  <label>Similarity / Distance:</label>
+                  <select className="mt-select" value={draft.vcDist ?? "abs_corr"} onChange={(e) => setField("vcDist", e.target.value)}>
+                    <option value="abs_corr">Absolute Correlation</option>
+                    <option value="corr">Correlation (Signed)</option>
+                  </select>
+                </div>
+                <div className="field-row">
+                  <label>Linkage Method:</label>
+                  <select className="mt-select" value={draft.vcLink ?? "average"} onChange={(e) => setField("vcLink", e.target.value)}>
+                    <option value="average">Average</option>
+                    <option value="complete">Complete</option>
+                    <option value="single">Single</option>
+                    <option value="ward">Ward</option>
+                  </select>
+                </div>
+              </>
+            )}
+            {toolId === "mv-discriminant" && (
+              <div className="field-row">
+                <label>Discriminant Function:</label>
+                <select className="mt-select" value={draft.daMethod ?? "linear"} onChange={(e) => setField("daMethod", e.target.value)}>
+                  <option value="linear">Linear (LDA)</option>
+                  <option value="quadratic">Quadratic (QDA)</option>
+                </select>
+              </div>
+            )}
           </div>
         )}
 

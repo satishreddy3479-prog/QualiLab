@@ -184,16 +184,30 @@ def compute_stem_and_leaf(
     }
 
 
+ProbPlotDist = Literal[
+    "normal",
+    "weibull",
+    "weibull_3p",
+    "lognormal",
+    "exponential",
+    "gamma",
+    "logistic",
+    "loglogistic",
+    "smallest_extreme_value",
+    "largest_extreme_value",
+]
+
+
 def compute_multi_probability_plot(
     values: Sequence[Any],
     variable_name: str = "Data",
-    distribution: Literal["normal", "weibull", "lognormal", "exponential"] = "normal",
+    distribution: ProbPlotDist = "normal",
     confidence: float = 0.95,
 ) -> dict[str, Any]:
-    """Compute Minitab-style Probability Plot for Normal, Weibull, Lognormal, or Exponential.
+    """Compute Minitab-style Probability Plot for 10 distributions (incl. 3-P Weibull & SEV/LEV).
 
-    Uses exact Benard median ranks (i - 0.3)/(n + 0.4), Beta order-statistic 95% confidence bands,
-    and verified stat_engine Anderson-Darling metrics.
+    Uses exact Benard median ranks (i - 0.3)/(n + 0.4), Beta order-statistic confidence bands,
+    and verified stat_engine Anderson-Darling / Kolmogorov-Smirnov metrics.
     """
     arr, n_missing = parse_numeric_series(
         values,
@@ -225,28 +239,46 @@ def compute_multi_probability_plot(
         ad_stat = ad_res.a2_adjusted
         p_val = ad_res.p_value
         params = {"mean": mu, "stdev": sigma}
-        z_fit = np.linspace(float(stats.norm.ppf(p_line_lo)), float(stats.norm.ppf(p_line_hi)), 120)
-        x_fit = dist.ppf(stats.norm.cdf(z_fit))
-        band_x_low = dist.ppf(p_low)
-        band_x_high = dist.ppf(p_high)
-    else:
+    elif distribution in ("weibull", "lognormal", "exponential", "gamma", "logistic", "loglogistic"):
         fit = _fit_single_dist(arr, distribution)
         params = fit["params"]
         ad_stat = float(fit["ad"])
         p_val = fit["ks_p_value"]
-        if distribution == "weibull":
-            dist = stats.weibull_min(c=params["shape"], loc=0, scale=params["scale"])
-        elif distribution == "lognormal":
-            dist = stats.lognorm(s=params["scale_sigma"], loc=0, scale=math.exp(params["location_mu"]))
-        elif distribution == "exponential":
-            dist = stats.expon(loc=0, scale=params["scale_mean"])
-        else:
-            raise ValidationError(f"Unsupported distribution '{distribution}'.")
+        dist = fit["dist_obj"]
+    elif distribution == "weibull_3p":
+        try:
+            shape_3p, loc_3p, scale_3p = stats.weibull_min.fit(arr, loc=float(np.min(arr)) - 0.05 * float(np.ptp(arr)))
+            if not (math.isfinite(shape_3p) and math.isfinite(scale_3p) and scale_3p > 0 and loc_3p < float(np.min(arr))):
+                raise ValueError("Invalid 3P Weibull MLE")
+        except Exception:
+            loc_3p = float(np.min(arr)) - 0.01 * float(np.ptp(arr))
+            shape_3p, _l, scale_3p = stats.weibull_min.fit(arr, floc=loc_3p)
+        dist = stats.weibull_min(c=float(shape_3p), loc=float(loc_3p), scale=float(scale_3p))
+        ad_stat = _anderson_darling_from_cdf(dist.cdf(x_sorted))
+        _ks_stat, ks_p = stats.kstest(x_sorted, dist.cdf)
+        p_val = float(ks_p)
+        params = {"shape": float(shape_3p), "scale": float(scale_3p), "threshold": float(loc_3p)}
+    elif distribution == "smallest_extreme_value":
+        loc_sev, scale_sev = stats.gumbel_l.fit(arr)
+        dist = stats.gumbel_l(loc=float(loc_sev), scale=float(scale_sev))
+        ad_stat = _anderson_darling_from_cdf(dist.cdf(x_sorted))
+        _ks_stat, ks_p = stats.kstest(x_sorted, dist.cdf)
+        p_val = float(ks_p)
+        params = {"location": float(loc_sev), "scale": float(scale_sev)}
+    elif distribution == "largest_extreme_value":
+        loc_lev, scale_lev = stats.gumbel_r.fit(arr)
+        dist = stats.gumbel_r(loc=float(loc_lev), scale=float(scale_lev))
+        ad_stat = _anderson_darling_from_cdf(dist.cdf(x_sorted))
+        _ks_stat, ks_p = stats.kstest(x_sorted, dist.cdf)
+        p_val = float(ks_p)
+        params = {"location": float(loc_lev), "scale": float(scale_lev)}
+    else:
+        raise ValidationError(f"Unsupported distribution '{distribution}'.")
 
-        z_fit = np.linspace(float(stats.norm.ppf(p_line_lo)), float(stats.norm.ppf(p_line_hi)), 120)
-        x_fit = dist.ppf(stats.norm.cdf(z_fit))
-        band_x_low = dist.ppf(p_low)
-        band_x_high = dist.ppf(p_high)
+    z_fit = np.linspace(float(stats.norm.ppf(p_line_lo)), float(stats.norm.ppf(p_line_hi)), 120)
+    x_fit = dist.ppf(stats.norm.cdf(z_fit))
+    band_x_low = dist.ppf(p_low)
+    band_x_high = dist.ppf(p_high)
 
     return {
         "variable": variable_name,
@@ -384,10 +416,21 @@ def compute_probability_distribution_plot(
     compare_params: list[dict[str, Any]] | None = None,
     second_distribution: str | None = None,
     second_params: dict[str, Any] | None = None,
+    curve_mode: Literal["pdf", "cdf"] = "pdf",
+    x_min_override: float | None = None,
+    x_max_override: float | None = None,
 ) -> dict[str, Any]:
-    """Compute exact PDF/PMF curves/bars and optional shaded probabilities using scipy.stats."""
+    """Compute exact PDF/PMF or CDF curves/bars and optional shaded probabilities using scipy.stats."""
+    if x_min_override is not None and not math.isfinite(x_min_override):
+        raise ValidationError("Manual X Min must be finite.")
+    if x_max_override is not None and not math.isfinite(x_max_override):
+        raise ValidationError("Manual X Max must be finite.")
+    if x_min_override is not None and x_max_override is not None and x_max_override <= x_min_override:
+        raise ValidationError("Manual X Max must be strictly greater than X Min.")
+
     dist, is_discrete, x_min, x_max, subtitle, min_supp, max_supp, lower_thresh = _resolve_plot_dist(distribution, params)
     mean_v, sd_v = _safe_mean_sd(dist)
+    is_cdf = curve_mode == "cdf"
 
     # Multi-curve overlay modes: Vary Parameters or Two Distributions
     if view_mode in ("vary_params", "two_distributions"):
@@ -403,8 +446,10 @@ def compute_probability_distribution_plot(
             specs.append((d2, *_resolve_plot_dist(d2, p2)))
 
         all_discrete = all(s[2] for s in specs)
-        g_min = min(s[3] for s in specs)
-        g_max = max(s[4] for s in specs)
+        g_min = float(x_min_override) if x_min_override is not None else min(s[3] for s in specs)
+        g_max = float(x_max_override) if x_max_override is not None else max(s[4] for s in specs)
+        if g_max <= g_min:
+            raise ValidationError("X-axis upper bound must be strictly greater than lower bound.")
 
         if all_discrete:
             lo_i = int(math.floor(g_min))
@@ -420,13 +465,14 @@ def compute_probability_distribution_plot(
                     "distribution": s[0],
                     "is_discrete": True,
                     "xs": ks.tolist(),
-                    "ys": np.nan_to_num(s[1].pmf(ks), nan=0.0, posinf=0.0, neginf=0.0).tolist(),
+                    "ys": np.nan_to_num(s[1].cdf(ks) if is_cdf else s[1].pmf(ks), nan=0.0, posinf=0.0, neginf=0.0).tolist(),
                 }
                 for s in specs
             ]
             return {
                 "distribution": distribution,
                 "view_mode": view_mode,
+                "curve_mode": curve_mode,
                 "subtitle": " vs ".join(s[5] for s in specs),
                 "is_discrete": True,
                 "tail": tail,
@@ -444,7 +490,9 @@ def compute_probability_distribution_plot(
         series_out = []
         for s in specs:
             d_name, d_obj, d_disc, *_rest, s_thresh = s
-            if d_disc:
+            if is_cdf:
+                ys_arr = np.nan_to_num(d_obj.cdf(xs), nan=0.0, posinf=1.0, neginf=0.0)
+            elif d_disc:
                 ks_f = np.round(xs).astype(int)
                 ys_arr = np.where(np.abs(xs - ks_f) < (g_max - g_min) / 240.0, d_obj.pmf(ks_f), 0.0)
             else:
@@ -469,6 +517,7 @@ def compute_probability_distribution_plot(
         return {
             "distribution": distribution,
             "view_mode": view_mode,
+            "curve_mode": curve_mode,
             "subtitle": " vs ".join(s[5] for s in specs),
             "is_discrete": False,
             "tail": tail,
@@ -537,20 +586,22 @@ def compute_probability_distribution_plot(
                     shaded_prob = float(dist.cdf(c_high) - dist.cdf(c_low))
 
     if is_discrete:
-        lo_k = int(x_min)
-        hi_k = int(x_max)
-        if c_low is not None:
+        lo_k = int(math.floor(x_min_override)) if x_min_override is not None else int(x_min)
+        hi_k = int(math.ceil(x_max_override)) if x_max_override is not None else int(x_max)
+        if x_min_override is None and c_low is not None:
             cand = int(math.floor(c_low)) - 1
             if min_supp is not None:
                 cand = max(min_supp, cand)
             if hi_k - cand <= 160:
                 lo_k = min(lo_k, cand)
-        if c_high is not None:
+        if x_max_override is None and c_high is not None:
             cand = int(math.ceil(c_high)) + 1
             if max_supp is not None:
                 cand = min(max_supp, cand)
             if cand - lo_k <= 160:
                 hi_k = max(hi_k, cand)
+        if hi_k <= lo_k:
+            hi_k = lo_k + 1
         if hi_k - lo_k > 180:
             # Cap extreme span cleanly around mean / cutoffs
             center = int(round(mean_v)) if mean_v is not None else (lo_k + hi_k) // 2
@@ -558,7 +609,7 @@ def compute_probability_distribution_plot(
             hi_k = min(max_supp if max_supp is not None else hi_k, center + 80)
 
         ks = np.arange(lo_k, hi_k + 1, dtype=int)
-        pmf_vals = np.nan_to_num(dist.pmf(ks), nan=0.0, posinf=0.0, neginf=0.0)
+        pmf_vals = np.nan_to_num(dist.cdf(ks) if is_cdf else dist.pmf(ks), nan=0.0, posinf=0.0, neginf=0.0)
         shaded_flags: list[bool] = []
         if view_mode == "probability":
             for k in ks:
@@ -578,6 +629,7 @@ def compute_probability_distribution_plot(
         return {
             "distribution": distribution,
             "view_mode": view_mode,
+            "curve_mode": curve_mode,
             "subtitle": subtitle,
             "is_discrete": True,
             "tail": tail,
@@ -591,26 +643,36 @@ def compute_probability_distribution_plot(
             "shaded_mask": shaded_flags,
         }
 
-    # Expand viewing window if user X-cutoff lies outside default range
-    if c_low is not None:
-        x_min = min(x_min, c_low - 0.25 * max(abs(x_max - x_min), 1.0))
-    if c_high is not None:
+    # Expand viewing window if user X-cutoff lies outside default range (unless manual bounds specified)
+    if x_min_override is not None:
+        x_min = float(x_min_override)
+    else:
+        if c_low is not None:
+            x_min = min(x_min, c_low - 0.25 * max(abs(x_max - x_min), 1.0))
+        if lower_thresh is not None:
+            x_min = max(lower_thresh, x_min)
+    if x_max_override is not None:
+        x_max = float(x_max_override)
+    elif c_high is not None:
         x_max = max(x_max, c_high + 0.25 * max(abs(x_max - x_min), 1.0))
-    if lower_thresh is not None:
-        x_min = max(lower_thresh, x_min)
+    if x_max <= x_min:
+        raise ValidationError("X-axis upper bound must be strictly greater than lower bound.")
 
     xs = np.linspace(x_min, x_max, 240)
-    # Guard singularity at threshold/origin for lower-bounded distributions
-    if lower_thresh is not None:
-        xs_eval = np.where(xs <= lower_thresh, lower_thresh + 1e-6, xs)
+    if is_cdf:
+        ys = np.nan_to_num(dist.cdf(xs), nan=0.0, posinf=1.0, neginf=0.0)
     else:
-        xs_eval = xs
-    ys = np.nan_to_num(dist.pdf(xs_eval), nan=0.0, posinf=0.0, neginf=0.0)
-    finite_y = ys[np.isfinite(ys)]
-    if finite_y.size > 0:
-        cap = float(np.percentile(finite_y, 98)) * 2.5
-        if cap > 0:
-            ys = np.minimum(ys, cap)
+        # Guard singularity at threshold/origin for lower-bounded distributions
+        if lower_thresh is not None:
+            xs_eval = np.where(xs <= lower_thresh, lower_thresh + 1e-6, xs)
+        else:
+            xs_eval = xs
+        ys = np.nan_to_num(dist.pdf(xs_eval), nan=0.0, posinf=0.0, neginf=0.0)
+        finite_y = ys[np.isfinite(ys)]
+        if finite_y.size > 0:
+            cap = float(np.percentile(finite_y, 98)) * 2.5
+            if cap > 0:
+                ys = np.minimum(ys, cap)
 
     shaded_ys: list[float | None] = []
     if view_mode == "probability":
@@ -631,6 +693,7 @@ def compute_probability_distribution_plot(
     return {
         "distribution": distribution,
         "view_mode": view_mode,
+        "curve_mode": curve_mode,
         "subtitle": subtitle,
         "is_discrete": False,
         "tail": tail,

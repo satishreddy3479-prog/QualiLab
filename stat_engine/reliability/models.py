@@ -583,8 +583,11 @@ def warranty_analysis(
     distribution: Literal["weibull", "lognormal", "exponential"] = "weibull",
     cost_per_failure: float | None = None,
     time_name: str = "Age / Cycles",
+    confidence: float = 0.95,
 ) -> dict[str, Any]:
     """Minitab Warranty Analysis: Pre-Process fit + Post-Process failure & cost forecast table."""
+    if not (0.5 <= confidence < 1.0):
+        raise ValidationError("Confidence level must be in [0.50, 1.0).")
     if units_at_risk < 1:
         raise ValidationError("Units at risk must be >= 1.")
     if not (1 <= warranty_periods <= 120):
@@ -597,9 +600,10 @@ def warranty_analysis(
     if t_arr.size < 3 or n_fail < 2:
         raise ValidationError("Warranty Analysis requires at least 3 total units and 2 observed failures.")
 
-    mle = _parametric_life_mle(t_arr, e_arr, None, distribution, [], 0.95)
+    mle = _parametric_life_mle(t_arr, e_arr, None, distribution, [], confidence)
     mu = float(mle["beta"][0])
     sigma = float(mle["sigma"])
+    z_crit = float(stats.norm.ppf(0.5 + confidence / 2.0))
 
     def _cdf(t: float) -> float:
         z = (math.log(t) - mu) / sigma
@@ -621,8 +625,8 @@ def warranty_analysis(
                 "cum_fail_pct": cdf_val * 100.0,
                 "expected_incremental_failures": exp_inc,
                 "expected_cumulative_failures": exp_cum,
-                "ci_low": max(0.0, exp_cum - 1.96 * sd_cum),
-                "ci_high": min(float(units_at_risk), exp_cum + 1.96 * sd_cum),
+                "ci_low": max(0.0, exp_cum - z_crit * sd_cum),
+                "ci_high": min(float(units_at_risk), exp_cum + z_crit * sd_cum),
                 "expected_cumulative_cost": (exp_cum * cost_per_failure) if cost_per_failure is not None else None,
             }
         )
@@ -635,6 +639,7 @@ def warranty_analysis(
         "model": f"Warranty Analysis ({distribution.title()})",
         "time_name": time_name,
         "distribution": distribution,
+        "confidence": confidence,
         "n_total_input": int(t_arr.size),
         "n_failed_input": n_fail,
         "n_censored_input": int(t_arr.size - n_fail),

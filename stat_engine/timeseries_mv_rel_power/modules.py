@@ -1071,12 +1071,59 @@ _TAGUCHI_ARRAYS: dict[str, dict[str, Any]] = {
             [3, 3, 2, 1],
         ],
     },
+    "L12": {
+        "levels": 2,
+        "max_factors": 11,
+        "matrix": [],
+    },
     "L16": {
         "levels": 2,
         "max_factors": 15,
         "matrix": [],
     },
+    "L18": {
+        "levels": "mixed (2^1, 3^7)",
+        "max_factors": 8,
+        "matrix": [
+            [1, 1, 1, 1, 1, 1, 1, 1],
+            [1, 1, 2, 2, 2, 2, 2, 2],
+            [1, 1, 3, 3, 3, 3, 3, 3],
+            [1, 2, 1, 1, 2, 2, 3, 3],
+            [1, 2, 2, 2, 3, 3, 1, 1],
+            [1, 2, 3, 3, 1, 1, 2, 2],
+            [1, 3, 1, 2, 1, 3, 2, 3],
+            [1, 3, 2, 3, 2, 1, 3, 1],
+            [1, 3, 3, 1, 3, 2, 1, 2],
+            [2, 1, 1, 3, 3, 2, 2, 1],
+            [2, 1, 2, 1, 1, 3, 3, 2],
+            [2, 1, 3, 2, 2, 1, 1, 3],
+            [2, 2, 1, 2, 3, 1, 3, 2],
+            [2, 2, 2, 3, 1, 2, 1, 3],
+            [2, 2, 3, 1, 2, 3, 2, 1],
+            [2, 3, 1, 3, 2, 3, 1, 2],
+            [2, 3, 2, 1, 3, 1, 2, 3],
+            [2, 3, 3, 2, 1, 2, 3, 1],
+        ],
+    },
+    "L27": {
+        "levels": 3,
+        "max_factors": 13,
+        "matrix": [],
+    },
+    "L32": {
+        "levels": 2,
+        "max_factors": 31,
+        "matrix": [],
+    },
 }
+
+# Build exact Taguchi L12 (2^11) Plackett-Burman cyclic orthogonal array
+def _build_l12_matrix() -> list[list[int]]:
+    gen11 = [2, 2, 1, 2, 2, 2, 1, 1, 1, 2, 1]
+    rows = [[gen11[(j - i) % 11] for j in range(11)] for i in range(11)]
+    rows.append([1] * 11)
+    return rows
+
 
 # Build exact Taguchi L16 (2^15) orthogonal array using standard Yates / generator columns {1,2,4,8}
 def _build_l16_matrix() -> list[list[int]]:
@@ -1112,17 +1159,55 @@ def _build_l16_matrix() -> list[list[int]]:
     return rows
 
 
+# Build exact Taguchi L27 (3^13) orthogonal array over GF(3)^3 projective directions PG(2,3)
+def _build_l27_matrix() -> list[list[int]]:
+    dirs = [
+        (u, v, w)
+        for u in range(3)
+        for v in range(3)
+        for w in range(3)
+        if (u, v, w) != (0, 0, 0) and next(x for x in (u, v, w) if x != 0) == 1
+    ]
+    rows: list[list[int]] = []
+    for a in range(3):
+        for b in range(3):
+            for c in range(3):
+                rows.append([((u * a + v * b + w * c) % 3) + 1 for (u, v, w) in dirs])
+    return rows
+
+
+# Build exact Taguchi L32 (2^31) orthogonal array over GF(2)^5 non-empty XOR masks
+def _build_l32_matrix() -> list[list[int]]:
+    rows: list[list[int]] = []
+    for row_idx in range(32):
+        bits = [(row_idx >> shift) & 1 for shift in range(4, -1, -1)]
+        row = []
+        for mask in range(1, 32):
+            val = 0
+            for b_i in range(5):
+                if (mask >> b_i) & 1:
+                    val ^= bits[b_i]
+            row.append(val + 1)
+        rows.append(row)
+    return rows
+
+
+_TAGUCHI_ARRAYS["L12"]["matrix"] = _build_l12_matrix()
 _TAGUCHI_ARRAYS["L16"]["matrix"] = _build_l16_matrix()
+_TAGUCHI_ARRAYS["L27"]["matrix"] = _build_l27_matrix()
+_TAGUCHI_ARRAYS["L32"]["matrix"] = _build_l32_matrix()
 
 
 def create_taguchi_design(
-    array_name: Literal["L4", "L8", "L9", "L16"],
+    array_name: Literal["L4", "L8", "L9", "L12", "L16", "L18", "L27", "L32"],
     factor_names: Sequence[str] | None = None,
     n_factors: int | None = None,
 ) -> dict[str, Any]:
-    """Generate a standard Taguchi Orthogonal Array (L4, L8, L9, or L16)."""
+    """Generate a standard Taguchi Orthogonal Array (L4, L8, L9, L12, L16, L18, L27, or L32)."""
     if array_name not in _TAGUCHI_ARRAYS:
-        raise ValidationError(f"Unsupported Taguchi array '{array_name}'. Choose from L4, L8, L9, L16.")
+        raise ValidationError(
+            f"Unsupported Taguchi array '{array_name}'. Choose from L4, L8, L9, L12, L16, L18, L27, L32."
+        )
     spec = _TAGUCHI_ARRAYS[array_name]
     max_f = int(spec["max_factors"])
     k = len(factor_names) if factor_names else (n_factors or max_f)
@@ -1132,9 +1217,11 @@ def create_taguchi_design(
     names = [factor_names[i] if factor_names and i < len(factor_names) else f"Factor_{chr(65 + i)}" for i in range(k)]
     full_matrix = spec["matrix"]
     columns = {names[j]: [full_matrix[r][j] for r in range(len(full_matrix))] for j in range(k)}
+    factor_levels = [len(set(columns[name])) for name in names]
     return {
         "design_type": f"Taguchi {array_name}",
         "levels_per_factor": spec["levels"],
+        "factor_levels": factor_levels,
         "n_runs": len(full_matrix),
         "n_factors": k,
         "factor_names": names,
@@ -1223,20 +1310,39 @@ def analyze_taguchi_snr(
             }
         )
 
-    # Assign ranks by delta_snr descending
-    ranked = sorted(factor_tables, key=lambda x: x["delta_snr"], reverse=True)
-    for r_i, item in enumerate(ranked, start=1):
+    # Assign ranks by delta_snr descending and delta_mean descending
+    ranked_snr = sorted(factor_tables, key=lambda x: x["delta_snr"], reverse=True)
+    for r_i, item in enumerate(ranked_snr, start=1):
         item["rank_snr"] = r_i
+    ranked_mean = sorted(factor_tables, key=lambda x: x["delta_mean"], reverse=True)
+    for r_i, item in enumerate(ranked_mean, start=1):
+        item["rank_mean"] = r_i
+
+    # Additive Taguchi prediction at optimal S/N factor settings
+    grand_mean_snr = float(np.mean(snr_vals))
+    grand_mean_resp = float(np.mean(mean_vals))
+    pred_snr = grand_mean_snr
+    pred_mean = grand_mean_resp
+    for ft in factor_tables:
+        best_row = next(lv for lv in ft["levels"] if lv["level"] == ft["optimal_level"])
+        pred_snr += float(best_row["mean_snr"]) - grand_mean_snr
+        pred_mean += float(best_row["mean_response"]) - grand_mean_resp
 
     return {
         "test": "Taguchi Design Analysis",
         "goal": goal,
         "n_runs": n_runs,
         "n_replicates": len(response_columns),
+        "grand_mean_snr": grand_mean_snr,
+        "grand_mean_response": grand_mean_resp,
         "run_snr": snr_vals.tolist(),
         "run_means": mean_vals.tolist(),
         "response_table": factor_tables,
         "optimal_settings": {ft["factor"]: ft["optimal_level"] for ft in factor_tables},
+        "optimal_prediction": {
+            "predicted_snr": float(pred_snr),
+            "predicted_mean": float(pred_mean),
+        },
     }
 
 

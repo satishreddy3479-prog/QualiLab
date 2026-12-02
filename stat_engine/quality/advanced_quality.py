@@ -9,6 +9,7 @@ import numpy as np
 from scipy import integrate, stats
 
 from stat_engine.minitab_constants import d2
+from stat_engine.core.histogram import compute_pretty_histogram
 from stat_engine.core.validation import (
     ValidationError,
     consecutive_moving_ranges,
@@ -233,6 +234,11 @@ def tolerance_interval(
         np_low = float(x_sorted[0]) if side == "lower" else None
         np_high = float(x_sorted[-1]) if side == "upper" else None
 
+    counts_h, bin_edges_h, _ = compute_pretty_histogram(arr)
+    x_curve = np.linspace(float(bin_edges_h[0]), float(bin_edges_h[-1]), 80)
+    bw = float(bin_edges_h[1] - bin_edges_h[0]) if bin_edges_h.size > 1 else 1.0
+    y_curve = n * bw * stats.norm.pdf(x_curve, loc=mean, scale=stdev)
+
     return {
         "variable": variable_name,
         "n": n,
@@ -246,6 +252,12 @@ def tolerance_interval(
         "normal_interval": [norm_low, norm_high],
         "nonparametric_interval": [np_low, np_high],
         "nonparametric_achieved_confidence": min(max(achieved_conf, 0.0), 1.0),
+        "histogram": {
+            "bin_edges": bin_edges_h.tolist(),
+            "counts": counts_h.tolist(),
+            "normal_curve_x": x_curve.tolist(),
+            "normal_curve_y": y_curve.tolist(),
+        },
     }
 
 
@@ -304,17 +316,19 @@ def rare_event_chart(
     values: Sequence[Any],
     variable_name: str,
     chart_kind: Literal["G", "T"] = "G",
+    historical_param: float | None = None,
 ) -> dict[str, Any]:
     """Rare Event Charts: G Chart (Geometric opportunities) & T Chart (Exponential time-between)."""
     arr, rows, n_missing = parse_numeric_rows(values, column_label=variable_name, min_valid=2)
+    if historical_param is not None and historical_param <= 0.0:
+        raise ValidationError("Historical parameter must be > 0.")
     if chart_kind == "G":
         if np.any(arr < 0) or not np.all(np.isclose(arr, np.round(arr), atol=1e-9)):
             raise ValidationError("G Chart requires non-negative integer counts between rare events.")
-        g_bar = float(np.mean(arr))
+        g_bar = float(historical_param) if historical_param is not None else float(np.mean(arr))
         if g_bar <= 0.0:
             raise ValidationError("Mean count in G Chart must be > 0.")
         p_hat = 1.0 / (g_bar + 1.0)
-        # Exact theoretical quantiles (Benneyan / Minitab: 0.00135, 0.5, 0.99865)
         cl = float(stats.geom.ppf(0.5, p_hat) - 1)
         ucl = float(stats.geom.ppf(0.99865, p_hat) - 1)
         lcl = float(max(0, stats.geom.ppf(0.00135, p_hat) - 1))
@@ -322,9 +336,8 @@ def rare_event_chart(
     else:
         if np.any(arr <= 0):
             raise ValidationError("T Chart requires strictly positive times (> 0) between events.")
-        # Minitab transforms T^(1/3.6) ~ Normal for control limits, then back-transforms
         y = arr ** (1.0 / 3.6)
-        y_bar = float(np.mean(y))
+        y_bar = float(historical_param ** (1.0 / 3.6)) if historical_param is not None else float(np.mean(y))
         mr = consecutive_moving_ranges(y, rows, 2)
         mr = mr[~np.isnan(mr)]
         if mr.size == 0:
@@ -362,6 +375,9 @@ def laney_attribute_chart(
     chart_kind: Literal["Laney-P", "Laney-U"],
     sample_size: int | None = None,
     sample_sizes_col: Sequence[Any] | None = None,
+    historical_param: float | None = None,
+    enabled_tests: Sequence[int] = (1, 2, 3, 4),
+    nelson_k: dict[int, float] | None = None,
 ) -> dict[str, Any]:
     """Laney P' and Laney U' control charts accounting for over/under-dispersion (Laney 2002)."""
     if sample_sizes_col is not None:
@@ -391,13 +407,13 @@ def laney_attribute_chart(
     if chart_kind == "Laney-P":
         if np.any(c_arr > n_arr):
             raise ValidationError("Defectives cannot exceed sample size.")
-        center = float(np.sum(c_arr) / np.sum(n_arr))
+        center = float(historical_param) if historical_param is not None else float(np.sum(c_arr) / np.sum(n_arr))
         if center <= 0.0 or center >= 1.0:
             raise ValidationError("Average proportion must be strictly in (0, 1).")
         plotted = c_arr / n_arr
         sig_i = np.sqrt(center * (1.0 - center) / n_arr)
     else:
-        center = float(np.sum(c_arr) / np.sum(n_arr))
+        center = float(historical_param) if historical_param is not None else float(np.sum(c_arr) / np.sum(n_arr))
         if center <= 0.0:
             raise ValidationError("Average defects per unit must be > 0.")
         plotted = c_arr / n_arr
@@ -413,11 +429,12 @@ def laney_attribute_chart(
         for s in sig_i
     ]
     lcl = [max(0.0, center - 3.0 * float(s) * sigma_z) for s in sig_i]
-    violations = [
-        {"index": i, "point": i + 1, "tests": [1], "descriptions": ["Point outside Laney 3-sigma limits"]}
-        for i, (v, u, l) in enumerate(zip(plotted, ucl, lcl))
-        if v > u or v < l
-    ]
+
+    from stat_engine.spc.charts import evaluate_nelson_rules
+
+    eff_sigmas = [float(s) * sigma_z for s in sig_i]
+    attr_tests = [int(t) for t in enabled_tests if int(t) in (1, 2, 3, 4)]
+    violations = evaluate_nelson_rules(plotted.tolist(), center, eff_sigmas, attr_tests, nelson_k=nelson_k)
 
     return {
         "chart_type": chart_kind,

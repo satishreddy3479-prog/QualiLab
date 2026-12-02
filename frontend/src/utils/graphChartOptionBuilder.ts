@@ -984,8 +984,10 @@ export function buildGraphChartOption(
     const pd = spec.probDistData;
     if (!pd) return { title: { text: "Computing Distribution...", left: "center", top: "middle" } };
     const mode = pd.view_mode ?? "probability";
+    const isCdf = pd.curve_mode === "cdf";
     const isSingle = mode === "single";
     const isMulti = (mode === "vary_params" || mode === "two_distributions") && Array.isArray(pd.extra_series) && pd.extra_series.length > 0;
+    const yAxisTitle = isCdf ? "Cumulative Probability" : pd.is_discrete ? "Probability" : "Density";
 
     const pPct = (pd.shaded_prob * 100).toFixed(2);
     const cutoffTxt = [
@@ -1034,7 +1036,8 @@ export function buildGraphChartOption(
           yAxis: {
             type: "value",
             min: 0,
-            name: "Probability",
+            ...(isCdf ? { max: 1.05 } : {}),
+            name: yAxisTitle,
             nameLocation: "middle",
             nameGap: 40,
             splitLine: { lineStyle: { color: pal.grid } },
@@ -1042,9 +1045,12 @@ export function buildGraphChartOption(
           },
           series: multi.map((s, sIdx) => ({
             name: s.label,
-            type: "bar",
+            type: isCdf ? "line" : "bar",
+            ...(isCdf ? { step: "end", symbol: "circle", symbolSize: 4 } : {}),
             data: s.ys,
-            itemStyle: { color: palette[sIdx % palette.length], opacity: 0.85, borderRadius: [2, 2, 0, 0] },
+            ...(isCdf
+              ? { lineStyle: { color: palette[sIdx % palette.length], width: 2.2 }, itemStyle: { color: palette[sIdx % palette.length] } }
+              : { itemStyle: { color: palette[sIdx % palette.length], opacity: 0.85, borderRadius: [2, 2, 0, 0] } }),
           })),
         };
       }
@@ -1073,8 +1079,8 @@ export function buildGraphChartOption(
         yAxis: {
           type: "value",
           min: 0,
-          max: Number((maxMultiY * 1.18).toPrecision(4)),
-          name: "Density",
+          max: isCdf ? 1.05 : Number((maxMultiY * 1.18).toPrecision(4)),
+          name: yAxisTitle,
           nameLocation: "middle",
           nameGap: 40,
           splitLine: { lineStyle: { color: pal.grid } },
@@ -1107,7 +1113,7 @@ export function buildGraphChartOption(
             if (prob == null || !Number.isFinite(prob)) return "";
             const inShaded = !isSingle && Boolean(pd.shaded_mask?.[idx]);
             const rows: { label: string; value: string; color?: string; bold?: boolean }[] = [
-              { label: "P(X = x)", value: `${formatTooltipVal(prob, 6)} (${(prob * 100).toFixed(2)}%)`, color: inShaded ? pal.danger : pal.bar, bold: true },
+              { label: isCdf ? "P(X ≤ x)" : "P(X = x)", value: `${formatTooltipVal(prob, 6)} (${(prob * 100).toFixed(2)}%)`, color: inShaded ? pal.danger : pal.bar, bold: true },
             ];
             if (!isSingle) {
               rows.push({ label: "Region", value: inShaded ? "Shaded" : "Unshaded" });
@@ -1126,8 +1132,8 @@ export function buildGraphChartOption(
         yAxis: {
           type: "value",
           min: 0,
-          max: Number((maxDiscreteY * 1.15).toPrecision(3)),
-          name: "Probability",
+          max: isCdf ? 1.05 : Number((maxDiscreteY * 1.15).toPrecision(3)),
+          name: yAxisTitle,
           nameLocation: "middle",
           nameGap: 40,
           splitLine: { lineStyle: { color: pal.grid } },
@@ -1135,7 +1141,7 @@ export function buildGraphChartOption(
         },
         series: [
           {
-            name: "Probability",
+            name: yAxisTitle,
             type: "bar",
             barCategoryGap: "0%",
             barGap: "0%",
@@ -1195,8 +1201,8 @@ export function buildGraphChartOption(
       yAxis: {
         type: "value",
         min: 0,
-        max: Number((maxPdfY * 1.2).toPrecision(4)),
-        name: "Density",
+        max: isCdf ? 1.05 : Number((maxPdfY * 1.2).toPrecision(4)),
+        name: yAxisTitle,
         nameLocation: "middle",
         nameGap: 40,
         splitLine: { lineStyle: { color: pal.grid } },
@@ -1217,7 +1223,7 @@ export function buildGraphChartOption(
             ]
           : []),
         {
-          name: "Density",
+          name: yAxisTitle,
           type: "line",
           smooth: true,
           symbol: "none",

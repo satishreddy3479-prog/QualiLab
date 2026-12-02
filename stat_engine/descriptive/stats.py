@@ -216,22 +216,79 @@ def compute_descriptive_by_group(
     return results
 
 
-def compute_graphical_summary(
-    values: Sequence[Any],
-    variable_name: str,
-    confidence: float = 0.95,
-) -> dict[str, Any]:
-    """Compute complete payload for Minitab's 4-in-1 Graphical Summary."""
-    if not (0.5 <= confidence < 1.0):
-        raise ValidationError(f"Confidence level must be in [0.5, 1.0); got {confidence}.")
+def _build_hist_boxplot(arr: np.ndarray, desc: DescriptiveStatsResult) -> tuple[dict[str, Any], dict[str, Any]]:
+    """Build Minitab-style histogram + normal curve + Tukey 1.5*IQR boxplot payloads."""
+    counts, bin_edges, bin_width = compute_pretty_histogram(arr)
+    bin_centers = 0.5 * (bin_edges[:-1] + bin_edges[1:])
+    n = int(arr.size)
+    if desc.stdev > 0.0:
+        curve_min = min(float(bin_edges[0]), desc.mean - 4.0 * desc.stdev)
+        curve_max = max(float(bin_edges[-1]), desc.mean + 4.0 * desc.stdev)
+        x_grid = np.linspace(curve_min, curve_max, 160)
+        y_counts = stats.norm.pdf(x_grid, loc=desc.mean, scale=desc.stdev) * n * bin_width
+        x_curve, y_curve = x_grid.tolist(), y_counts.tolist()
+    else:
+        x_curve, y_curve = [], []
 
-    arr, n_missing = parse_numeric_series(
-        values,
-        column_label=variable_name,
-        min_valid=4,
-        require_nonzero_variance=True,
+    lower_fence = desc.q1 - 1.5 * desc.iqr
+    upper_fence = desc.q3 + 1.5 * desc.iqr
+    inliers = arr[(arr >= lower_fence) & (arr <= upper_fence)]
+    outliers = arr[(arr < lower_fence) | (arr > upper_fence)]
+    whisker_low = float(np.min(inliers)) if inliers.size > 0 else desc.minimum
+    whisker_high = float(np.max(inliers)) if inliers.size > 0 else desc.maximum
+
+    hist_payload = {
+        "counts": counts.tolist(),
+        "bin_edges": bin_edges.tolist(),
+        "bin_centers": bin_centers.tolist(),
+        "normal_curve_x": x_curve,
+        "normal_curve_y": y_curve,
+    }
+    box_payload = {
+        "q1": desc.q1,
+        "median": desc.median,
+        "q3": desc.q3,
+        "whisker_low": whisker_low,
+        "whisker_high": whisker_high,
+        "outliers": outliers.tolist(),
+        "mean": desc.mean,
+    }
+    return hist_payload, box_payload
+
+
+def compute_descriptive_plots(
+    values: Sequence[Any],
+    groups: Sequence[Any] | None,
+    variable_name: str,
+    group_col_name: str | None = None,
+) -> list[dict[str, Any]]:
+    """Compute optional Histogram & Boxplot payloads aligned with Descriptive Statistics rows."""
+    out: list[dict[str, Any]] = []
+    if groups is None:
+        arr, _ = parse_numeric_series(values, column_label=variable_name, min_valid=1)
+        desc = compute_descriptive_stats(arr.tolist(), variable_name)
+        h, bp = _build_hist_boxplot(arr, desc)
+        out.append({"variable": variable_name, "group": None, "values": arr.tolist(), "histogram": h, "boxplot": bp})
+        return out
+
+    grouped, _ = parse_grouped_series(
+        values, groups, val_label=variable_name, grp_label=group_col_name or "By", min_per_group=1
     )
-    desc = compute_descriptive_stats(arr.tolist(), variable_name)
+    for grp_val, grp_arr in grouped.items():
+        desc = compute_descriptive_stats(grp_arr.tolist(), variable_name, group_name=grp_val)
+        h, bp = _build_hist_boxplot(grp_arr, desc)
+        out.append({"variable": variable_name, "group": grp_val, "values": grp_arr.tolist(), "histogram": h, "boxplot": bp})
+    return out
+
+
+def _single_graphical_summary(
+    arr: np.ndarray,
+    n_missing: int,
+    variable_name: str,
+    confidence: float,
+    group_val: str | None = None,
+) -> dict[str, Any]:
+    desc = compute_descriptive_stats(arr.tolist(), variable_name, group_name=group_val)
     desc_dict = asdict(desc)
     desc_dict["n_missing"] = n_missing
 
@@ -240,11 +297,9 @@ def compute_graphical_summary(
     n = int(arr.size)
     df = n - 1
 
-    # Mean CI (Student's t)
     t_crit = float(stats.t.ppf(1.0 - alpha / 2.0, df))
     mean_ci = [desc.mean - t_crit * desc.se_mean, desc.mean + t_crit * desc.se_mean]
 
-    # StDev CI (Chi-square)
     chi2_upper = float(stats.chi2.ppf(1.0 - alpha / 2.0, df))
     chi2_lower = float(stats.chi2.ppf(alpha / 2.0, df))
     stdev_ci = [
@@ -252,31 +307,13 @@ def compute_graphical_summary(
         desc.stdev * math.sqrt(df / chi2_lower),
     ]
 
-    # Median CI (Sign / Binomial)
     x_sorted = np.sort(arr)
     med_low, med_high, med_conf = _median_sign_ci(x_sorted, confidence)
-
-    # Histogram bins (Minitab-style round bin edges)
-    counts, bin_edges, bin_width = compute_pretty_histogram(arr)
-    bin_centers = 0.5 * (bin_edges[:-1] + bin_edges[1:])
-
-    # Normal curve evaluated across range extended smoothly to full ±4σ tails
-    curve_min = min(float(bin_edges[0]), desc.mean - 4.0 * desc.stdev)
-    curve_max = max(float(bin_edges[-1]), desc.mean + 4.0 * desc.stdev)
-    x_grid = np.linspace(curve_min, curve_max, 160)
-    y_pdf = stats.norm.pdf(x_grid, loc=desc.mean, scale=desc.stdev)
-    y_counts = y_pdf * n * bin_width
-
-    # Boxplot whiskers (Tukey 1.5 * IQR fences) & outliers
-    lower_fence = desc.q1 - 1.5 * desc.iqr
-    upper_fence = desc.q3 + 1.5 * desc.iqr
-    inliers = arr[(arr >= lower_fence) & (arr <= upper_fence)]
-    outliers = arr[(arr < lower_fence) | (arr > upper_fence)]
-    whisker_low = float(np.min(inliers)) if inliers.size > 0 else desc.minimum
-    whisker_high = float(np.max(inliers)) if inliers.size > 0 else desc.maximum
+    hist_payload, box_payload = _build_hist_boxplot(arr, desc)
 
     return {
-        "variable": variable_name,
+        "variable": variable_name if group_val is None else f"{variable_name} ({group_val})",
+        "group": group_val,
         "confidence": confidence,
         "descriptive": desc_dict,
         "anderson_darling": asdict(ad),
@@ -286,23 +323,51 @@ def compute_graphical_summary(
             "median_achieved_confidence": med_conf,
             "stdev": stdev_ci,
         },
-        "histogram": {
-            "counts": counts.tolist(),
-            "bin_edges": bin_edges.tolist(),
-            "bin_centers": bin_centers.tolist(),
-            "normal_curve_x": x_grid.tolist(),
-            "normal_curve_y": y_counts.tolist(),
-        },
-        "boxplot": {
-            "q1": desc.q1,
-            "median": desc.median,
-            "q3": desc.q3,
-            "whisker_low": whisker_low,
-            "whisker_high": whisker_high,
-            "outliers": outliers.tolist(),
-            "mean": desc.mean,
-        },
+        "histogram": hist_payload,
+        "boxplot": box_payload,
     }
+
+
+def compute_graphical_summary(
+    values: Sequence[Any],
+    variable_name: str,
+    confidence: float = 0.95,
+    group_values: Sequence[Any] | None = None,
+    group_name: str | None = None,
+) -> dict[str, Any]:
+    """Compute complete payload for Minitab's 4-in-1 Graphical Summary (single or BY groups)."""
+    if not (0.5 <= confidence < 1.0):
+        raise ValidationError(f"Confidence level must be in [0.5, 1.0); got {confidence}.")
+
+    if group_values is not None:
+        grouped, n_miss_total = parse_grouped_series(
+            values,
+            group_values,
+            val_label=variable_name,
+            grp_label=group_name or "By",
+            min_per_group=4,
+        )
+        panels: list[dict[str, Any]] = []
+        for grp_val, grp_arr in grouped.items():
+            if float(np.ptp(grp_arr)) == 0.0:
+                raise ValidationError(f"Group '{grp_val}' of '{variable_name}' has zero variance.")
+            panels.append(_single_graphical_summary(grp_arr, 0, variable_name, confidence, group_val=grp_val))
+        return {
+            "is_multi": True,
+            "variable": variable_name,
+            "by_name": group_name or "By",
+            "confidence": confidence,
+            "n_missing": n_miss_total,
+            "panels": panels,
+        }
+
+    arr, n_missing = parse_numeric_series(
+        values,
+        column_label=variable_name,
+        min_valid=4,
+        require_nonzero_variance=True,
+    )
+    return _single_graphical_summary(arr, n_missing, variable_name, confidence)
 
 
 def _hartigan_dip_stat(x_sorted: np.ndarray) -> float:

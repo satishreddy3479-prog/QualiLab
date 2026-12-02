@@ -100,7 +100,17 @@ export interface GraphSummaryInputSpec {
   binMode?: "midpoint" | "cutpoint";
   histScale?: "frequency" | "percent" | "density";
   fitDist?: "none" | "normal" | "lognormal" | "weibull";
-  probDistType?: "normal" | "weibull" | "lognormal" | "exponential";
+  probDistType?:
+    | "normal"
+    | "weibull"
+    | "weibull_3p"
+    | "lognormal"
+    | "exponential"
+    | "gamma"
+    | "logistic"
+    | "loglogistic"
+    | "smallest_extreme_value"
+    | "largest_extreme_value";
   parallelNormalize?: boolean;
   summaryFn?: "count" | "mean" | "median" | "sum";
   barMode?: "simple" | "clustered" | "stacked" | "stacked100";
@@ -118,6 +128,7 @@ export interface GraphSummaryInputSpec {
   probDistData?: {
     distribution: string;
     view_mode?: "single" | "probability" | "vary_params" | "two_distributions";
+    curve_mode?: "pdf" | "cdf";
     subtitle?: string;
     mean?: number | null;
     stdev?: number | null;
@@ -1583,8 +1594,12 @@ export function computeGraphBottomTable(
       if (pd.extra_series && pd.extra_series.length > 0) {
         return {
           heading: "Probability Distribution Comparison",
-          headers: ["Curve", "Distribution", "Support Type"],
-          rows: pd.extra_series.map((s) => [s.label, s.distribution, s.is_discrete ? "Discrete (PMF)" : "Continuous (PDF)"]),
+          headers: ["Curve", "Distribution", "Support / Function"],
+          rows: pd.extra_series.map((s) => [
+            s.label,
+            s.distribution,
+            `${s.is_discrete ? "Discrete" : "Continuous"} (${pd.curve_mode === "cdf" ? "CDF" : s.is_discrete ? "PMF" : "PDF"})`,
+          ]),
         };
       }
       return {

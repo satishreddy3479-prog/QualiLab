@@ -124,9 +124,21 @@ export interface StemAndLeafResponse {
   text_lines: string[];
 }
 
+export type ProbPlotDistType =
+  | "normal"
+  | "weibull"
+  | "weibull_3p"
+  | "lognormal"
+  | "exponential"
+  | "gamma"
+  | "logistic"
+  | "loglogistic"
+  | "smallest_extreme_value"
+  | "largest_extreme_value";
+
 export interface ProbPlotSuiteResponse {
   variable: string;
-  distribution: "normal" | "weibull" | "lognormal" | "exponential";
+  distribution: ProbPlotDistType;
   n: number;
   n_missing: number;
   params: Record<string, number>;
@@ -147,6 +159,7 @@ export interface ProbDistPlotSeries {
 export interface ProbDistPlotResponse {
   distribution: string;
   view_mode?: "single" | "probability" | "vary_params" | "two_distributions";
+  curve_mode?: "pdf" | "cdf";
   subtitle?: string;
   is_discrete: boolean;
   tail: "left" | "right" | "both" | "middle";
@@ -189,7 +202,7 @@ export const fetchStemAndLeaf = (values: unknown[], variableName: string, increm
 export const fetchProbPlotSuite = (
   values: unknown[],
   variableName: string,
-  distribution: "normal" | "weibull" | "lognormal" | "exponential" = "normal",
+  distribution: ProbPlotDistType = "normal",
   confidence = 0.95
 ) =>
   postStat<ProbPlotSuiteResponse>("/api/graph/probability-plot-suite", {
@@ -211,6 +224,9 @@ export const fetchProbDistPlot = (body: {
   compare_params?: Record<string, unknown>[];
   second_distribution?: string | null;
   second_params?: Record<string, unknown> | null;
+  curve_mode?: "pdf" | "cdf";
+  x_min?: number | null;
+  x_max?: number | null;
 }) => postStat<ProbDistPlotResponse>("/api/graph/probability-distribution", body);
 
 export const fetchContourGrid = (

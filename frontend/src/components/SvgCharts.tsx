@@ -2366,6 +2366,131 @@ export const DoeMainEffectsSvg: React.FC<{
   return <EChartBox buildOption={buildOption} height={360} filename="doe-main-effects" zoomable={false} summaryStats={mainEffectsSummary} />;
 };
 
+export const TaguchiMainEffectsSvg: React.FC<{
+  title?: string;
+  yAxisName?: string;
+  metric: "mean_snr" | "mean_response";
+  grandMean?: number | null;
+  responseTable: {
+    factor: string;
+    delta_snr?: number;
+    delta_mean?: number;
+    levels: { level: string; mean_snr: number; mean_response: number }[];
+  }[];
+}> = ({ title, yAxisName, metric, grandMean, responseTable }) => {
+  const valid = useMemo(
+    () => (responseTable ?? []).filter((f) => Array.isArray(f.levels) && f.levels.length >= 2),
+    [responseTable]
+  );
+  if (valid.length === 0) return null;
+
+  const buildOption = useCallback(
+    (pal: ChartThemePalette, containerWidth: number): EChartsOption => {
+      const colors = [pal.accent, pal.success, pal.amber, pal.danger, "#8b5cf6", "#06b6d4", "#ec4899"];
+      const xLabels: string[] = [];
+      const offsets: number[] = [];
+      valid.forEach((f) => {
+        offsets.push(xLabels.length);
+        f.levels.forEach((lv) => {
+          xLabels.push(`${f.factor}:${lv.level}`);
+        });
+      });
+      const axisCfg = computeSmartCategoryAxis(xLabels, containerWidth);
+      const allVals = valid.flatMap((f) => f.levels.map((lv) => lv[metric]));
+      const seriesList = valid.map((f, idx) => {
+        const arr: (number | null)[] = Array(xLabels.length).fill(null);
+        const start = offsets[idx];
+        f.levels.forEach((lv, li) => {
+          arr[start + li] = lv[metric];
+        });
+        return {
+          name: f.factor,
+          type: "line" as const,
+          data: arr,
+          symbolSize: 8,
+          connectNulls: true,
+          lineStyle: { color: colors[idx % colors.length], width: 2 },
+          itemStyle: { color: colors[idx % colors.length] },
+          ...(idx === 0 && grandMean != null && Number.isFinite(grandMean)
+            ? {
+                markLine: {
+                  silent: true,
+                  symbol: ["none", "none"],
+                  lineStyle: { type: "dashed" as const, color: pal.muted, width: 1.3 },
+                  label: { formatter: `Mean: ${fmtNum(grandMean, 2)}`, color: pal.muted, fontSize: 10 },
+                  data: [{ yAxis: grandMean }],
+                },
+              }
+            : {}),
+        };
+      });
+
+      return {
+        title: {
+          text: title ?? (metric === "mean_snr" ? "Main Effects Plot for SN Ratios" : "Main Effects Plot for Means"),
+          left: 10,
+          top: 6,
+          textStyle: { fontSize: 12.5, fontWeight: 600, color: pal.text },
+        },
+        grid: { left: 16, right: 20, top: 38, bottom: axisCfg.bottomMargin, containLabel: true },
+        legend: { top: 6, right: 12, textStyle: { color: pal.muted, fontSize: 10 } },
+        tooltip: {
+          trigger: "axis",
+          formatter: (par: any) =>
+            formatAxisSeriesTooltip(par, {
+              header: (f) => f.axisValueLabel || f.name,
+            }),
+        },
+        xAxis: {
+          type: "category",
+          data: xLabels,
+          axisLabel: { color: pal.muted, fontSize: 9.5, rotate: axisCfg.rotate, interval: axisCfg.interval, hideOverlap: true },
+        },
+        yAxis: {
+          type: "value",
+          name: yAxisName ?? (metric === "mean_snr" ? "Mean S/N (dB)" : "Mean Response"),
+          nameTextStyle: { color: pal.muted, fontSize: 10 },
+          scale: true,
+          ...computeTightBounds(allVals, 0.14),
+          splitLine: { lineStyle: { color: pal.grid } },
+          axisLabel: { color: pal.muted, fontSize: 11 },
+        },
+        series: seriesList,
+      };
+    },
+    [valid, metric, title, yAxisName, grandMean]
+  );
+
+  const summary = useMemo<SummaryStatsSpec>(() => {
+    const isSnr = metric === "mean_snr";
+    const deltas = valid.map((f) => ({
+      factor: f.factor,
+      delta: isSnr ? (f.delta_snr ?? 0) : (f.delta_mean ?? 0),
+    }));
+    deltas.sort((a, b) => b.delta - a.delta);
+    const topF = deltas[0]?.factor ?? "*";
+    return {
+      heading: isSnr ? "S/N Main Effects" : "Means Main Effects",
+      rows: [
+        { label: "Factors", value: String(valid.length) },
+        ...(grandMean != null && Number.isFinite(grandMean) ? [{ label: "Grand Mean", value: fmtNum(grandMean, 3) }] : []),
+        { label: "Rank 1", value: topF.length > 10 ? `${topF.slice(0, 9)}…` : topF },
+        { label: "Max Delta", value: fmtNum(deltas[0]?.delta ?? 0, 3) },
+      ],
+    };
+  }, [valid, metric, grandMean]);
+
+  return (
+    <EChartBox
+      buildOption={buildOption}
+      height={320}
+      filename={metric === "mean_snr" ? "taguchi-main-effects-snr" : "taguchi-main-effects-means"}
+      zoomable={false}
+      summaryStats={summary}
+    />
+  );
+};
+
 /* ============================================================================
  * 9. EXPANDED STAT MENU CHARTS (FITTED LINE, TIME SERIES, CCF/ACF, OC, WEIBULL, MV)
  * ==========================================================================*/
@@ -3136,4 +3261,363 @@ export const CorrespondenceBiplotSvg: React.FC<{
   }, [rows, cols]);
 
   return <EChartBox buildOption={buildOption} height={height} filename={title} summaryStats={biplotSummary} />;
+};
+
+export const ChiSquareGofBarSvg: React.FC<{
+  title?: string;
+  rows: { category: string; observed: number; expected: number; contribution_to_chi2?: number }[];
+}> = ({ title = "Chart of Observed and Expected Values", rows }) => {
+  const valid = useMemo(() => (rows ?? []).filter((r) => Number.isFinite(r.observed) && Number.isFinite(r.expected)), [rows]);
+  if (valid.length === 0) return null;
+
+  const buildOption = useCallback(
+    (pal: ChartThemePalette, containerWidth: number): EChartsOption => {
+      const cats = valid.map((r) => String(r.category));
+      const axisCfg = computeSmartCategoryAxis(cats, containerWidth);
+      const allVals = valid.flatMap((r) => [r.observed, r.expected]);
+      return {
+        title: { text: title, left: 10, top: 6, textStyle: { fontSize: 12.5, fontWeight: 600, color: pal.text } },
+        grid: { left: 16, right: 16, top: 40, bottom: axisCfg.bottomMargin, containLabel: true },
+        legend: { top: 6, right: 12, textStyle: { color: pal.muted, fontSize: 10 } },
+        tooltip: {
+          trigger: "axis",
+          formatter: (par: any) => {
+            const first = Array.isArray(par) ? par[0] : par;
+            const idx = first?.dataIndex ?? 0;
+            const r = valid[idx];
+            return formatAxisSeriesTooltip(par, {
+              header: (f) => f.axisValueLabel || f.name,
+              extraRows: () =>
+                r?.contribution_to_chi2 != null
+                  ? [{ label: "Contribution to Chi-Sq", value: formatTooltipVal(r.contribution_to_chi2, 4) }]
+                  : [],
+            });
+          },
+        },
+        xAxis: {
+          type: "category",
+          data: cats,
+          axisLabel: { color: pal.muted, fontSize: 10, rotate: axisCfg.rotate, interval: axisCfg.interval, hideOverlap: true },
+        },
+        yAxis: {
+          type: "value",
+          name: "Count",
+          nameTextStyle: { color: pal.muted, fontSize: 10 },
+          min: 0,
+          ...computeTightBounds([0, ...allVals], 0.12),
+          splitLine: { lineStyle: { color: pal.grid } },
+          axisLabel: { color: pal.muted, fontSize: 10.5 },
+        },
+        series: [
+          { name: "Observed", type: "bar", data: valid.map((r) => r.observed), itemStyle: { color: pal.accent }, barMaxWidth: 28 },
+          { name: "Expected", type: "bar", data: valid.map((r) => r.expected), itemStyle: { color: pal.amber }, barMaxWidth: 28 },
+        ],
+      };
+    },
+    [valid, title]
+  );
+
+  const summary = useMemo<SummaryStatsSpec>(() => {
+    const totalObs = valid.reduce((a, r) => a + r.observed, 0);
+    const totalChi = valid.reduce((a, r) => a + (r.contribution_to_chi2 ?? 0), 0);
+    return {
+      heading: "Goodness-of-Fit",
+      rows: [
+        { label: "Categories", value: String(valid.length) },
+        { label: "Total N", value: fmtNum(totalObs, 0) },
+        { label: "Chi-Sq", value: fmtNum(totalChi, 3) },
+      ],
+    };
+  }, [valid]);
+
+  return <EChartBox buildOption={buildOption} height={290} filename="chi-square-gof" summaryStats={summary} />;
+};
+
+export const EquivalenceIntervalSvg: React.FC<{
+  title?: string;
+  estimate: number;
+  ciLow: number;
+  ciHigh: number;
+  lowerBound: number;
+  upperBound: number;
+  ciLevel?: number;
+  equivalent?: boolean;
+}> = ({
+  title = "Equivalence Plot (CI vs Equivalence Limits)",
+  estimate,
+  ciLow,
+  ciHigh,
+  lowerBound,
+  upperBound,
+  ciLevel = 0.9,
+  equivalent,
+}) => {
+  const buildOption = useCallback(
+    (pal: ChartThemePalette): EChartsOption => {
+      const vals = [ciLow, ciHigh, lowerBound, upperBound, estimate];
+      const span = Math.max(1e-6, Math.max(...vals) - Math.min(...vals));
+      const pad = span * 0.2;
+      const xMin = Math.min(...vals) - pad;
+      const xMax = Math.max(...vals) + pad;
+      const ciPct = `${Math.round(ciLevel * 100)}% CI`;
+      const col = equivalent ? pal.success : pal.danger;
+      return {
+        title: { text: title, left: 10, top: 6, textStyle: { fontSize: 12.5, fontWeight: 600, color: pal.text } },
+        grid: { left: 16, right: 20, top: 40, bottom: 34, containLabel: true },
+        tooltip: {
+          trigger: "item",
+          formatter: () =>
+            `Estimate: ${fmtNum(estimate, 4)}<br/>${ciPct}: (${fmtNum(ciLow, 4)}, ${fmtNum(ciHigh, 4)})<br/>Bounds: (${fmtNum(lowerBound, 4)}, ${fmtNum(upperBound, 4)})`,
+        },
+        xAxis: {
+          type: "value",
+          min: xMin,
+          max: xMax,
+          splitLine: { lineStyle: { color: pal.grid } },
+          axisLabel: { color: pal.muted, fontSize: 10.5 },
+        },
+        yAxis: {
+          type: "category",
+          data: [ciPct],
+          axisLabel: { color: pal.text, fontSize: 11, fontWeight: 600 },
+        },
+        series: [
+          {
+            name: ciPct,
+            type: "custom",
+            renderItem: (_params: any, api: any) => {
+              const y = api.coord([0, 0])[1];
+              const pLo = api.coord([ciLow, 0])[0];
+              const pHi = api.coord([ciHigh, 0])[0];
+              const pEst = api.coord([estimate, 0])[0];
+              const zLo = api.coord([lowerBound, 0])[0];
+              const zHi = api.coord([upperBound, 0])[0];
+              return {
+                type: "group",
+                children: [
+                  {
+                    type: "rect",
+                    shape: { x: zLo, y: 38, width: Math.max(1, zHi - zLo), height: Math.max(20, api.getHeight() - 74) },
+                    style: { fill: "rgba(34, 197, 94, 0.10)" },
+                  },
+                  { type: "line", shape: { x1: pLo, y1: y, x2: pHi, y2: y }, style: { stroke: col, lineWidth: 3 } },
+                  { type: "line", shape: { x1: pLo, y1: y - 9, x2: pLo, y2: y + 9 }, style: { stroke: col, lineWidth: 2.5 } },
+                  { type: "line", shape: { x1: pHi, y1: y - 9, x2: pHi, y2: y + 9 }, style: { stroke: col, lineWidth: 2.5 } },
+                  { type: "circle", shape: { cx: pEst, cy: y, r: 5 }, style: { fill: col } },
+                ],
+              };
+            },
+            data: [[estimate, 0]],
+            markLine: {
+              silent: true,
+              symbol: ["none", "none"],
+              lineStyle: { type: "dashed", color: pal.amber, width: 1.5 },
+              data: [
+                { xAxis: lowerBound, label: { formatter: `LEL=${fmtNum(lowerBound, 3)}`, color: pal.amber, fontSize: 10 } },
+                { xAxis: upperBound, label: { formatter: `UEL=${fmtNum(upperBound, 3)}`, color: pal.amber, fontSize: 10 } },
+              ],
+            },
+          },
+        ],
+      };
+    },
+    [title, estimate, ciLow, ciHigh, lowerBound, upperBound, ciLevel, equivalent]
+  );
+
+  const summary = useMemo<SummaryStatsSpec>(
+    () => ({
+      heading: "TOST Interval",
+      rows: [
+        { label: "Estimate", value: fmtNum(estimate, 4) },
+        { label: `${Math.round(ciLevel * 100)}% CI`, value: `(${fmtNum(ciLow, 3)}, ${fmtNum(ciHigh, 3)})` },
+        { label: "Limits", value: `(${fmtNum(lowerBound, 3)}, ${fmtNum(upperBound, 3)})` },
+        { label: "Result", value: equivalent ? "Equivalent" : "Not Equiv" },
+      ],
+    }),
+    [estimate, ciLow, ciHigh, lowerBound, upperBound, ciLevel, equivalent]
+  );
+
+  return <EChartBox buildOption={buildOption} height={220} filename="equivalence-interval" zoomable={false} summaryStats={summary} />;
+};
+
+export const IndividualValuePlotSvg: React.FC<{
+  title?: string;
+  yLabel?: string;
+  groups: { label: string; values: number[]; mean?: number }[];
+}> = ({ title = "Individual Value Plot", yLabel = "Value", groups }) => {
+  const valid = useMemo(
+    () => (groups ?? []).filter((g) => Array.isArray(g.values) && g.values.length > 0),
+    [groups]
+  );
+  if (valid.length === 0) return null;
+
+  const buildOption = useCallback(
+    (pal: ChartThemePalette, containerWidth: number): EChartsOption => {
+      const labels = valid.map((g) => g.label);
+      const axisCfg = computeSmartCategoryAxis(labels, containerWidth);
+      const pts: [number, number][] = [];
+      const meanPts: [number, number][] = [];
+      const allY: number[] = [];
+      valid.forEach((g, gi) => {
+        const clean = g.values.filter((v) => Number.isFinite(v));
+        clean.forEach((v, vi) => {
+          const jitter = ((vi % 5) - 2) * 0.04;
+          pts.push([gi + jitter, v]);
+          allY.push(v);
+        });
+        const m = g.mean ?? clean.reduce((a, b) => a + b, 0) / Math.max(1, clean.length);
+        if (Number.isFinite(m)) meanPts.push([gi, m]);
+      });
+      return {
+        title: { text: title, left: 10, top: 6, textStyle: { fontSize: 12.5, fontWeight: 600, color: pal.text } },
+        grid: { left: 16, right: 16, top: 40, bottom: axisCfg.bottomMargin, containLabel: true },
+        legend: { top: 6, right: 12, textStyle: { color: pal.muted, fontSize: 10 } },
+        tooltip: {
+          trigger: "item",
+          formatter: (par: any) => {
+            const val = Array.isArray(par?.data) ? par.data : par?.value;
+            const gi = Math.round(Number(val?.[0] ?? 0));
+            return `${labels[gi] ?? "Group"}<br/>${par.seriesName}: <strong>${fmtNum(val?.[1], 4)}</strong>`;
+          },
+        },
+        xAxis: {
+          type: "value",
+          min: -0.5,
+          max: valid.length - 0.5,
+          interval: 1,
+          axisLabel: {
+            color: pal.muted,
+            fontSize: 10,
+            formatter: (v: number) => labels[Math.round(v)] ?? "",
+          },
+          splitLine: { show: false },
+        },
+        yAxis: {
+          type: "value",
+          name: yLabel,
+          nameTextStyle: { color: pal.muted, fontSize: 10 },
+          scale: true,
+          ...computeTightBounds(allY, 0.14),
+          splitLine: { lineStyle: { color: pal.grid } },
+          axisLabel: { color: pal.muted, fontSize: 10.5 },
+        },
+        series: [
+          { name: "Observations", type: "scatter", data: pts, symbolSize: 6, itemStyle: { color: pal.accent, opacity: 0.78 } },
+          { name: "Group Mean", type: "line", data: meanPts, symbol: "diamond", symbolSize: 9, lineStyle: { color: pal.amber, width: 1.5, type: "dashed" }, itemStyle: { color: pal.amber } },
+        ],
+      };
+    },
+    [valid, title, yLabel]
+  );
+
+  const summary = useMemo<SummaryStatsSpec>(() => {
+    const totalN = valid.reduce((a, g) => a + g.values.length, 0);
+    return {
+      heading: "Individual Plot",
+      rows: [
+        { label: "Groups", value: String(valid.length) },
+        { label: "Total N", value: String(totalN) },
+      ],
+    };
+  }, [valid]);
+
+  return <EChartBox buildOption={buildOption} height={300} filename="individual-value-plot" summaryStats={summary} />;
+};
+
+export const GroupIntervalPlotSvg: React.FC<{
+  title?: string;
+  yLabel?: string;
+  referenceValue?: number | null;
+  referenceLabel?: string;
+  items: { label: string; estimate: number; ciLow: number; ciHigh: number }[];
+}> = ({ title = "Interval Plot", yLabel = "Value", referenceValue = null, referenceLabel = "Ref", items }) => {
+  const valid = useMemo(
+    () => (items ?? []).filter((it) => Number.isFinite(it.estimate) && Number.isFinite(it.ciLow) && Number.isFinite(it.ciHigh)),
+    [items]
+  );
+  if (valid.length === 0) return null;
+
+  const buildOption = useCallback(
+    (pal: ChartThemePalette, containerWidth: number): EChartsOption => {
+      const labels = valid.map((it) => it.label);
+      const axisCfg = computeSmartCategoryAxis(labels, containerWidth);
+      const allY = valid.flatMap((it) => [it.ciLow, it.estimate, it.ciHigh]);
+      if (referenceValue != null && Number.isFinite(referenceValue)) allY.push(referenceValue);
+      return {
+        title: { text: title, left: 10, top: 6, textStyle: { fontSize: 12.5, fontWeight: 600, color: pal.text } },
+        grid: { left: 16, right: 20, top: 38, bottom: axisCfg.bottomMargin, containLabel: true },
+        tooltip: {
+          trigger: "item",
+          formatter: (par: any) => {
+            const idx = par?.dataIndex ?? 0;
+            const it = valid[idx];
+            if (!it) return "";
+            return `<strong>${it.label}</strong><br/>Estimate: ${fmtNum(it.estimate, 4)}<br/>CI: (${fmtNum(it.ciLow, 4)}, ${fmtNum(it.ciHigh, 4)})`;
+          },
+        },
+        xAxis: {
+          type: "category",
+          data: labels,
+          axisLabel: { color: pal.muted, fontSize: 10, rotate: axisCfg.rotate, interval: axisCfg.interval, hideOverlap: true },
+        },
+        yAxis: {
+          type: "value",
+          name: yLabel,
+          nameTextStyle: { color: pal.muted, fontSize: 10 },
+          scale: true,
+          ...computeTightBounds(allY, 0.16),
+          splitLine: { lineStyle: { color: pal.grid } },
+          axisLabel: { color: pal.muted, fontSize: 10.5 },
+        },
+        series: [
+          {
+            name: "CI Interval",
+            type: "custom",
+            renderItem: (_params: any, api: any) => {
+              const x = api.coord([api.value(0), 0])[0];
+              const yLo = api.coord([0, api.value(1)])[1];
+              const yEst = api.coord([0, api.value(2)])[1];
+              const yHi = api.coord([0, api.value(3)])[1];
+              return {
+                type: "group",
+                children: [
+                  { type: "line", shape: { x1: x, y1: yLo, x2: x, y2: yHi }, style: { stroke: pal.accent, lineWidth: 2.2 } },
+                  { type: "line", shape: { x1: x - 7, y1: yLo, x2: x + 7, y2: yLo }, style: { stroke: pal.accent, lineWidth: 2 } },
+                  { type: "line", shape: { x1: x - 7, y1: yHi, x2: x + 7, y2: yHi }, style: { stroke: pal.accent, lineWidth: 2 } },
+                  { type: "circle", shape: { cx: x, cy: yEst, r: 5 }, style: { fill: pal.accent } },
+                ],
+              };
+            },
+            data: valid.map((it, idx) => [idx, it.ciLow, it.estimate, it.ciHigh]),
+            ...(referenceValue != null && Number.isFinite(referenceValue)
+              ? {
+                  markLine: {
+                    silent: true,
+                    symbol: ["none", "none"],
+                    lineStyle: { type: "dashed", color: pal.amber, width: 1.4 },
+                    label: { formatter: `${referenceLabel}=${fmtNum(referenceValue, 3)}`, color: pal.amber, fontSize: 10 },
+                    data: [{ yAxis: referenceValue }],
+                  },
+                }
+              : {}),
+          },
+        ],
+      };
+    },
+    [valid, title, yLabel, referenceValue, referenceLabel]
+  );
+
+  const summary = useMemo<SummaryStatsSpec>(() => {
+    const sorted = [...valid].sort((a, b) => b.estimate - a.estimate);
+    return {
+      heading: "Intervals",
+      rows: [
+        { label: "Groups", value: String(valid.length) },
+        { label: "Highest", value: `${sorted[0]?.label ?? "*"} (${fmtNum(sorted[0]?.estimate, 2)})` },
+        { label: "Lowest", value: `${sorted[sorted.length - 1]?.label ?? "*"} (${fmtNum(sorted[sorted.length - 1]?.estimate, 2)})` },
+      ],
+    };
+  }, [valid]);
+
+  return <EChartBox buildOption={buildOption} height={300} filename="group-interval-plot" summaryStats={summary} />;
 };

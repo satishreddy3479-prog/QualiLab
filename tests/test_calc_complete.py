@@ -486,3 +486,97 @@ def test_calc_api_endpoints_e2e():
     assert client.post("/api/calc/matrix/diagonal", json={"columns": [[1, 2]]}).status_code == 200
     assert client.post("/api/calc/matrix/eigen", json={"columns": [[2, 1], [1, 3]]}).status_code == 200
     assert client.post("/api/calc/matrix/arithmetic", json={"columns_a": [[1, 2], [3, 4]], "op": "scalar_mul", "scalar": 2}).status_code == 200
+
+
+def test_prob_calc_discrete_invcdf_dual_bounds_and_precision() -> None:
+    """Minitab discrete ICDF parity: report both P(X<=x_L)<=p and P(X<=x_U)>=p, and honor precision."""
+    r = client.post(
+        "/api/calc/prob-dist",
+        json={
+            "distribution": "binomial",
+            "func_mode": "invcdf",
+            "params": {"trials": 5, "p": 0.4},
+            "input_constant": 0.5,
+            "precision": 4,
+        },
+    )
+    assert r.status_code == 200
+    payload = r.json()
+    assert payload["is_discrete"] is True
+    assert payload["precision"] == 4
+    row = payload["rows"][0]
+    assert row["lower_x"] == 1.0
+    assert math.isclose(row["lower_cdf"], 0.33696, abs_tol=1e-6)
+    assert row["upper_x"] == 2.0
+    assert row["result"] == 2.0
+    assert math.isclose(row["actual_cdf"], 0.68256, abs_tol=1e-6)
+    assert payload["values"] == ["2.0"]
+
+    # Custom Discrete non-integer values: jump between 10 (0.3) and 25 (0.8) for p=0.5
+    r_cust = client.post(
+        "/api/calc/prob-dist",
+        json={
+            "distribution": "discrete",
+            "func_mode": "invcdf",
+            "params": {"values": [10, 25, 50], "probs": [0.3, 0.5, 0.2]},
+            "input_constant": 0.5,
+        },
+    )
+    assert r_cust.status_code == 200
+    crow = r_cust.json()["rows"][0]
+    assert crow["lower_x"] == 10.0 and math.isclose(crow["lower_cdf"], 0.3, abs_tol=1e-9)
+    assert crow["upper_x"] == 25.0 and math.isclose(crow["upper_cdf"], 0.8, abs_tol=1e-9)
+
+
+def test_prob_dist_plot_cdf_mode_and_manual_x_bounds() -> None:
+    """Part 4A graph parity: CDF curve mode + manual x_min/x_max overrides + validation."""
+    r_cdf = client.post(
+        "/api/graph/probability-distribution",
+        json={
+            "distribution": "normal",
+            "params": {"mean": 0.0, "stdev": 1.0},
+            "view_mode": "single",
+            "curve_mode": "cdf",
+            "x_min": -3.0,
+            "x_max": 3.0,
+        },
+    )
+    assert r_cdf.status_code == 200
+    d = r_cdf.json()
+    assert d["curve_mode"] == "cdf"
+    assert math.isclose(d["xs"][0], -3.0, abs_tol=1e-9)
+    assert math.isclose(d["xs"][-1], 3.0, abs_tol=1e-9)
+    assert math.isclose(d["ys"][0], 0.0013499, abs_tol=1e-5)
+    assert math.isclose(d["ys"][-1], 0.9986501, abs_tol=1e-5)
+
+    r_vary_cdf = client.post(
+        "/api/graph/probability-distribution",
+        json={
+            "distribution": "poisson",
+            "params": {"mean": 4},
+            "view_mode": "vary_params",
+            "compare_params": [{"mean": 8}],
+            "curve_mode": "cdf",
+            "x_min": 0,
+            "x_max": 12,
+        },
+    )
+    assert r_vary_cdf.status_code == 200
+    vd = r_vary_cdf.json()
+    assert vd["curve_mode"] == "cdf"
+    assert vd["xs"][0] == 0 and vd["xs"][-1] == 12
+    assert len(vd["extra_series"]) == 2
+    assert vd["extra_series"][0]["ys"][-1] > 0.99
+
+    r_bad = client.post(
+        "/api/graph/probability-distribution",
+        json={
+            "distribution": "normal",
+            "params": {"mean": 0.0, "stdev": 1.0},
+            "view_mode": "single",
+            "x_min": 5.0,
+            "x_max": 1.0,
+        },
+    )
+    assert r_bad.status_code == 422
+

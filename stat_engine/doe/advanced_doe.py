@@ -173,8 +173,11 @@ def analyze_mixture_design(
     model: Literal["linear", "quadratic", "special-cubic", "full-cubic"] = "quadratic",
     optimize_goal: Literal["none", "maximize", "minimize", "target"] = "maximize",
     optimize_target: float | None = None,
+    confidence: float = 0.95,
 ) -> dict[str, Any]:
     """Analyze a Mixture DOE using Scheffe canonical polynomial regression (no intercept)."""
+    if not (0.5 <= confidence < 1.0):
+        raise ValidationError("Confidence level must be in [0.50, 1.0).")
     q = len(components)
     if q < 2 or len(component_names) != q:
         raise ValidationError("Mixture analysis requires at least 2 component columns.")
@@ -184,6 +187,7 @@ def analyze_mixture_design(
 
     y_list: list[float] = []
     x_rows: list[list[float]] = []
+    valid_indices: list[int] = []
     n_missing = 0
     for r in range(n_raw):
         ry = response[r]
@@ -202,6 +206,7 @@ def analyze_mixture_design(
             raise ValidationError(f"Row {r + 1}: mixture component proportions cannot be negative.")
         y_list.append(yf)
         x_rows.append([max(0.0, v) for v in xrow])
+        valid_indices.append(r)
 
     n = len(y_list)
     if n < q + 1:
@@ -266,6 +271,7 @@ def analyze_mixture_design(
 
     # Coefficients table (linear terms test vs 0? Minitab omits t/P for pure Scheffe linear terms or tests vs mean; keep SE + t/P for interactions & SE for linear)
     se_vec = np.sqrt(np.maximum(np.diag(xtx_inv) * ms_err, 0.0))
+    t_crit = float(stats.t.ppf(0.5 + confidence / 2.0, df_err))
     coef_rows = []
     for idx, (tname, grp) in enumerate(terms):
         b = float(beta[idx])
@@ -278,10 +284,24 @@ def analyze_mixture_design(
                 "order": grp,
                 "coef": b,
                 "se_coef": se,
+                "ci_low": float(b - t_crit * se),
+                "ci_high": float(b + t_crit * se),
                 "t_value": t_v,
                 "p_value": p_v,
             }
         )
+
+    if s_val > 0.0:
+        std_res = np.where(1.0 - h > 1e-12, resid / (s_val * np.sqrt(np.maximum(1.0 - h, 1e-12))), 0.0)
+    else:
+        std_res = np.zeros_like(resid)
+    raw_fitted: list[float | None] = [None] * n_raw
+    raw_residuals: list[float | None] = [None] * n_raw
+    raw_std_residuals: list[float | None] = [None] * n_raw
+    for i, orig_idx in enumerate(valid_indices):
+        raw_fitted[orig_idx] = float(y_hat[i])
+        raw_residuals[orig_idx] = float(resid[i])
+        raw_std_residuals[orig_idx] = float(std_res[i])
 
     # Sequential ANOVA breakdown by order group (Linear, Quadratic, Special Cubic, Full Cubic)
     anova_table: list[dict[str, Any]] = [
@@ -339,13 +359,28 @@ def analyze_mixture_design(
         bnds = [(0.0, 1.0)] * q
         from scipy import optimize
 
-        best_res = optimize.minimize(_obj, np.full(q, 1.0 / q), method="SLSQP", bounds=bnds, constraints=cons)
-        best_x = np.maximum(0.0, best_res.x)
-        best_x = best_x / np.sum(best_x)
+        starts = [np.full(q, 1.0 / q)]
+        for v_i in range(q):
+            e = np.zeros(q, dtype=np.float64)
+            e[v_i] = 1.0
+            starts.append(e)
+        best_start = min(starts + list(X_prop), key=_obj)
+        best_cand = best_start
+        best_val = _obj(best_start)
+        for x0 in (np.full(q, 1.0 / q), best_start):
+            res_opt = optimize.minimize(_obj, x0, method="SLSQP", bounds=bnds, constraints=cons)
+            cand = np.maximum(0.0, res_opt.x)
+            s_c = float(np.sum(cand))
+            if s_c > 0:
+                cand = cand / s_c
+                val = _obj(cand)
+                if val < best_val:
+                    best_val = val
+                    best_cand = cand
         optimizer = {
             "goal": optimize_goal,
-            "optimal_blend": {component_names[i]: float(best_x[i] * total_amt) for i in range(q)},
-            "predicted_response": _pred(best_x),
+            "optimal_blend": {component_names[i]: float(best_cand[i] * total_amt) for i in range(q)},
+            "predicted_response": _pred(best_cand),
         }
 
     return {
@@ -355,10 +390,19 @@ def analyze_mixture_design(
         "total_amount": total_amt,
         "n": n,
         "n_missing": n_missing,
+        "confidence": confidence,
         "model_summary": {"s": s_val, "r_sq": r_sq, "r_sq_adj": r_sq_adj, "r_sq_pred": r_sq_pred},
         "anova_table": anova_table,
         "coefficients": coef_rows,
         "optimizer": optimizer,
+        "diagnostics": {
+            "fitted": y_hat.tolist(),
+            "residuals": resid.tolist(),
+            "std_residuals": std_res.tolist(),
+            "raw_fitted": raw_fitted,
+            "raw_residuals": raw_residuals,
+            "raw_std_residuals": raw_std_residuals,
+        },
     }
 
 

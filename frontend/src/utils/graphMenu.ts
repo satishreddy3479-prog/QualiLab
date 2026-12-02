@@ -2,6 +2,7 @@ import type {
   ContourGridResponse,
   CorrelogramResponse,
   ProbDistPlotResponse,
+  ProbPlotDistType,
   ProbPlotSuiteResponse,
   StemAndLeafResponse,
 } from "./api";
@@ -61,7 +62,7 @@ export interface GraphBuilderSpec {
   showCi?: boolean;
   showDensity?: boolean;
   fitDist?: "none" | "normal" | "lognormal" | "weibull";
-  probDistType?: "normal" | "weibull" | "lognormal" | "exponential";
+  probDistType?: ProbPlotDistType;
   barMode?: "simple" | "clustered" | "stacked" | "stacked100";
   summaryFn?: "count" | "mean" | "median" | "sum";
   heatmapGradient?: "viridis" | "coolwarm" | "accent";

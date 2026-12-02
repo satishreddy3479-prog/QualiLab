@@ -230,6 +230,7 @@ export const CalcToolDialog: React.FC<Props> = ({
   const [probMode, setProbMode] = useState<"pdf" | "cdf" | "invcdf">("pdf");
   const [probInputKind, setProbInputKind] = useState<"constant" | "column">("constant");
   const [probConstant, setProbConstant] = useState<string>("1");
+  const [probPrecision, setProbPrecision] = useState<string>("6");
   const [countMode, setCountMode] = useState<"trials" | "nonevents">("trials");
   const [discInputMode, setDiscInputMode] = useState<"manual" | "columns">("manual");
   const [discValCol, setDiscValCol] = useState<string>(nonEmptyCols[0]?.id ?? "C1");
@@ -665,10 +666,12 @@ export const CalcToolDialog: React.FC<Props> = ({
         );
       } else if (toolId === "calc-prob-dist" || toolId.startsWith("calc-prob-")) {
         const params = parseDistParamsNumeric();
+        const precNum = Math.max(1, Math.min(12, Math.round(Number(probPrecision) || 6)));
         const body: Record<string, unknown> = {
           distribution: probDist,
           func_mode: probMode,
           params,
+          precision: precNum,
         };
         if (probInputKind === "constant") {
           const val = Number(probConstant);
@@ -1412,7 +1415,18 @@ export const CalcToolDialog: React.FC<Props> = ({
                 </div>
               </div>
 
-              {renderTargetColSelect("Optional storage:", storeInCol, setStoreInCol, true)}
+              <div style={{ display: "grid", gridTemplateColumns: "1fr 140px", gap: 10, alignItems: "end" }}>
+                <div>{renderTargetColSelect("Optional storage:", storeInCol, setStoreInCol, true)}</div>
+                <div className="field-row">
+                  <label>Output precision:</label>
+                  <select className="mt-select" value={probPrecision} onChange={(e) => setProbPrecision(e.target.value)}>
+                    <option value="4">4 decimals</option>
+                    <option value="6">6 decimals</option>
+                    <option value="8">8 decimals</option>
+                    <option value="10">10 decimals</option>
+                  </select>
+                </div>
+              </div>
             </div>
           )}
 
