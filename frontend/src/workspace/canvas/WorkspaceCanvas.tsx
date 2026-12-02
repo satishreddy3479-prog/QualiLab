@@ -11,17 +11,16 @@ import {
   Download,
   GitBranch,
   Grid,
+  Hand,
   ListTree,
-  Lock,
+  Map as MapIcon,
   Maximize2,
-  MessageSquare,
   MousePointer,
   PanelRight,
   Plus,
   Redo2,
   Trash2,
   Undo2,
-  Unlock,
   ZoomIn,
   ZoomOut,
 } from "lucide-react";
@@ -34,10 +33,11 @@ import {
   ConnectorRouting,
   DiagramDoc,
   PortAnchor,
-  ShapePriority,
 } from "../types";
 import { uid } from "../templates/diagramStarters";
 import { ShapeSvg } from "./ShapeSvg";
+import { CanvasInspector } from "./CanvasInspector";
+import { CanvasMinimap } from "./CanvasMinimap";
 import { calculateVsmMetricsLocal, VsmSvgTimelineLayer } from "./VsmTimelineFooter";
 
 interface PaletteItem {
@@ -165,6 +165,8 @@ interface WorkspaceCanvasProps {
   theme?: "light" | "dark";
   showInspector?: boolean;
   onToggleInspector?: () => void;
+  onOpenInspector?: () => void;
+  onCloseInspector?: () => void;
   actionSignal?: { id: number; type: string } | null;
   onChange: (next: DiagramDoc) => void;
   onPromoteToForm?: (sourceTitle: string, targetTemplateId: string, rows: Record<string, unknown>[]) => void;
@@ -178,6 +180,8 @@ export const WorkspaceCanvas: React.FC<WorkspaceCanvasProps> = ({
   theme = "light",
   showInspector: showInspectorProp,
   onToggleInspector,
+  onOpenInspector,
+  onCloseInspector,
   actionSignal,
   onChange,
   onPromoteToForm,
@@ -188,8 +192,24 @@ export const WorkspaceCanvas: React.FC<WorkspaceCanvasProps> = ({
   const [localInspector, setLocalInspector] = useState<boolean>(false);
   const showInspector = showInspectorProp ?? localInspector;
   const toggleInspector = onToggleInspector || (() => setLocalInspector((v) => !v));
+  const openInspector = useCallback(() => {
+    if (onOpenInspector) onOpenInspector();
+    else if (showInspectorProp === undefined) setLocalInspector(true);
+  }, [onOpenInspector, showInspectorProp]);
+  const closeInspector = useCallback(() => {
+    if (onCloseInspector) onCloseInspector();
+    else if (onToggleInspector && showInspectorProp) onToggleInspector();
+    else setLocalInspector(false);
+  }, [onCloseInspector, onToggleInspector, showInspectorProp]);
+
   const localSvgRef = useRef<SVGSVGElement | null>(null);
   const effectiveSvgRef = svgRef || localSvgRef;
+  const viewportRef = useRef<HTMLDivElement | null>(null);
+  const [vpSize, setVpSize] = useState<{ w: number; h: number }>({ w: 960, h: 540 });
+  const [showMinimap, setShowMinimap] = useState<boolean>(true);
+  const [spacePressed, setSpacePressed] = useState<boolean>(false);
+  const [isDraggingPan, setIsDraggingPan] = useState<boolean>(false);
+  const userMovedCameraRef = useRef<boolean>(false);
 
   const isVsm = doc.diagramKind.startsWith("vsm_");
   const isCrossFunc = doc.diagramKind === "cross_functional_map";
@@ -211,7 +231,7 @@ export const WorkspaceCanvas: React.FC<WorkspaceCanvasProps> = ({
   );
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [selectedConnectorId, setSelectedConnectorId] = useState<string | null>(null);
-  const [toolMode, setToolMode] = useState<"select" | "connect">("select");
+  const [toolMode, setToolMode] = useState<"select" | "pan" | "connect">("select");
   const [connectStart, setConnectStart] = useState<{ shapeId: string; port: PortAnchor } | null>(null);
   const [connectLineStyle, setConnectLineStyle] = useState<ConnectorLineStyle>(isVsm ? "push_striped" : "solid");
   const [connectRouting, setConnectRouting] = useState<ConnectorRouting>(isBrain ? "straight" : "elbow");
@@ -221,7 +241,6 @@ export const WorkspaceCanvas: React.FC<WorkspaceCanvasProps> = ({
   const [editingShapeId, setEditingShapeId] = useState<string | null>(null);
   const [editDraft, setEditDraft] = useState<string>("");
   const [showBrainSync, setShowBrainSync] = useState<boolean>(false);
-  const [newCommentDraft, setNewCommentDraft] = useState<string>("");
 
   // 50-step Undo / Redo
   const [undoStack, setUndoStack] = useState<DiagramDoc[]>([]);
@@ -258,9 +277,11 @@ export const WorkspaceCanvas: React.FC<WorkspaceCanvasProps> = ({
     if (!actionSignal) return;
     if (actionSignal.type === "undo") handleUndo();
     else if (actionSignal.type === "redo") handleRedo();
-    else if (actionSignal.type === "zoom_fit" || actionSignal.type === "zoom_100") {
-      setZoom(1);
-      setPan({ x: 0, y: 0 });
+    else if (actionSignal.type === "zoom_fit") {
+      userMovedCameraRef.current = false;
+      applyFitCanvas();
+    } else if (actionSignal.type === "zoom_100") {
+      applyReset100();
     } else if (actionSignal.type === "toggle_grid") {
       onChange({ ...doc, showGrid: !doc.showGrid });
     } else if (actionSignal.type === "toggle_snap") {
@@ -279,6 +300,7 @@ export const WorkspaceCanvas: React.FC<WorkspaceCanvasProps> = ({
     origPan: { x: number; y: number };
     resizeHandle?: string;
     resizeShapeId?: string;
+    pushedUndo?: boolean;
   } | null>(null);
   const [snapGuides, setSnapGuides] = useState<{ x?: number; y?: number }>({});
 
@@ -286,7 +308,44 @@ export const WorkspaceCanvas: React.FC<WorkspaceCanvasProps> = ({
     setPaletteGroup(isVsm ? "vsm" : isBrain ? "brain" : "flow");
     setSelectedIds([]);
     setSelectedConnectorId(null);
+    userMovedCameraRef.current = false;
   }, [doc.id, isVsm, isBrain]);
+
+  useEffect(() => {
+    const el = viewportRef.current;
+    if (!el || typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver((entries) => {
+      for (const entry of entries) {
+        const w = Math.max(320, Math.round(entry.contentRect.width));
+        const h = Math.max(240, Math.round(entry.contentRect.height));
+        setVpSize({ w, h });
+      }
+    });
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+
+  useEffect(() => {
+    const isTypingTarget = (t: EventTarget | null) => {
+      const tag = (t as HTMLElement | null)?.tagName;
+      return tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT";
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.code === "Space" && !isTypingTarget(e.target)) {
+        e.preventDefault();
+        setSpacePressed(true);
+      }
+    };
+    const onKeyUp = (e: KeyboardEvent) => {
+      if (e.code === "Space") setSpacePressed(false);
+    };
+    window.addEventListener("keydown", onKeyDown);
+    window.addEventListener("keyup", onKeyUp);
+    return () => {
+      window.removeEventListener("keydown", onKeyDown);
+      window.removeEventListener("keyup", onKeyUp);
+    };
+  }, []);
 
   const primarySelectedShape = useMemo(
     () => (selectedIds.length === 1 ? doc.shapes.find((s) => s.id === selectedIds[0]) || null : null),
@@ -339,19 +398,146 @@ export const WorkspaceCanvas: React.FC<WorkspaceCanvasProps> = ({
     return 150 + doc.phases.reduce((acc, p) => acc + p.width, 0);
   }, [doc.phases]);
 
-  const fitViewBox = useMemo(() => {
-    if (doc.shapes.length === 0) return { minX: 0, minY: 0, width: 1200, height: 620 };
-    const minX = Math.min(...doc.shapes.map((s) => s.x), isCrossFunc ? 0 : 40) - 40;
-    const minY = Math.min(...doc.shapes.map((s) => s.y), 12) - 32;
-    const maxX = Math.max(...doc.shapes.map((s) => s.x + s.width), isCrossFunc ? swimlaneTotalWidth + 24 : 980) + (isVsm ? 250 : 60);
-    const maxY = Math.max(...doc.shapes.map((s) => s.y + s.height), isVsm ? 510 : 420) + 45;
+  const worldBounds = useMemo(() => {
+    if (doc.shapes.length === 0) return { minX: 0, minY: 0, maxX: 960, maxY: 540 };
+    const minX = Math.min(...doc.shapes.map((s) => s.x), isCrossFunc ? 0 : 40) - 48;
+    const minY = Math.min(...doc.shapes.map((s) => s.y), 12) - 36;
+    const maxX = Math.max(...doc.shapes.map((s) => s.x + s.width), isCrossFunc ? swimlaneTotalWidth + 24 : 960) + (isVsm ? 240 : 64);
+    const maxY = Math.max(...doc.shapes.map((s) => s.y + s.height), isVsm ? 510 : 420) + 56;
     return {
       minX: Math.round(minX),
       minY: Math.round(minY),
-      width: Math.max(820, Math.round(maxX - minX)),
-      height: Math.max(460, Math.round(maxY - minY)),
+      maxX: Math.round(maxX),
+      maxY: Math.round(maxY),
     };
   }, [doc.shapes, isCrossFunc, isVsm, swimlaneTotalWidth]);
+
+  const worldBoundsRef = useRef(worldBounds);
+  worldBoundsRef.current = worldBounds;
+
+  const applyFitCanvas = useCallback(() => {
+    const b = worldBoundsRef.current;
+    const contentW = Math.max(360, b.maxX - b.minX);
+    const contentH = Math.max(240, b.maxY - b.minY);
+    const z = Math.max(0.35, Math.min(1.12, Math.min((vpSize.w - 36) / contentW, (vpSize.h - 36) / contentH)));
+    const nextZ = +z.toFixed(2);
+    const nextX = Math.round((vpSize.w - contentW * nextZ) / 2 - b.minX * nextZ);
+    const nextY = Math.round((vpSize.h - contentH * nextZ) / 2 - b.minY * nextZ);
+    setZoom(nextZ);
+    setPan({ x: nextX, y: nextY });
+  }, [vpSize.h, vpSize.w]);
+
+  const applyReset100 = useCallback(() => {
+    userMovedCameraRef.current = true;
+    const b = worldBoundsRef.current;
+    setZoom(1);
+    setPan({ x: Math.round(32 - b.minX), y: Math.round(28 - b.minY) });
+  }, []);
+
+  useEffect(() => {
+    if (!userMovedCameraRef.current) {
+      applyFitCanvas();
+    }
+  }, [applyFitCanvas, doc.id]);
+
+  const zoomRef = useRef(zoom);
+  zoomRef.current = zoom;
+  const panRef = useRef(pan);
+  panRef.current = pan;
+
+  const zoomAroundScreenPoint = useCallback((nextZoomRaw: number, sx?: number, sy?: number) => {
+    userMovedCameraRef.current = true;
+    const curZ = zoomRef.current;
+    const curP = panRef.current;
+    const nextZ = Math.max(0.25, Math.min(3.0, +nextZoomRaw.toFixed(2)));
+    const cx = sx ?? vpSize.w / 2;
+    const cy = sy ?? vpSize.h / 2;
+    const wx = (cx - curP.x) / curZ;
+    const wy = (cy - curP.y) / curZ;
+    setZoom(nextZ);
+    setPan({ x: Math.round(cx - wx * nextZ), y: Math.round(cy - wy * nextZ) });
+  }, [vpSize.h, vpSize.w]);
+
+  const centerWorldAt = useCallback((wx: number, wy: number) => {
+    userMovedCameraRef.current = true;
+    const curZ = zoomRef.current;
+    setPan({
+      x: Math.round(vpSize.w / 2 - wx * curZ),
+      y: Math.round(vpSize.h / 2 - wy * curZ),
+    });
+  }, [vpSize.h, vpSize.w]);
+
+  useEffect(() => {
+    const el = viewportRef.current;
+    if (!el) return;
+    const onWheel = (e: WheelEvent) => {
+      e.preventDefault();
+      userMovedCameraRef.current = true;
+      if (e.ctrlKey || e.metaKey) {
+        const rect = el.getBoundingClientRect();
+        const factor = e.deltaY < 0 ? 1.12 : 1 / 1.12;
+        zoomAroundScreenPoint(zoomRef.current * factor, e.clientX - rect.left, e.clientY - rect.top);
+      } else if (e.shiftKey) {
+        const curP = panRef.current;
+        setPan({ x: Math.round(curP.x - (e.deltaY || e.deltaX)), y: curP.y });
+      } else {
+        const curP = panRef.current;
+        setPan({ x: Math.round(curP.x - e.deltaX), y: Math.round(curP.y - e.deltaY) });
+      }
+    };
+    el.addEventListener("wheel", onWheel, { passive: false });
+    return () => el.removeEventListener("wheel", onWheel);
+  }, [zoomAroundScreenPoint]);
+
+  // Computed edge scrollbar geometry
+  const camMinX = -pan.x / zoom;
+  const camMinY = -pan.y / zoom;
+  const camW = vpSize.w / zoom;
+  const camH = vpSize.h / zoom;
+  const navMinX = Math.min(worldBounds.minX, camMinX);
+  const navMaxX = Math.max(worldBounds.maxX, camMinX + camW);
+  const navMinY = Math.min(worldBounds.minY, camMinY);
+  const navMaxY = Math.max(worldBounds.maxY, camMinY + camH);
+  const navW = Math.max(1, navMaxX - navMinX);
+  const navH = Math.max(1, navMaxY - navMinY);
+  const showHScroll = camW < navW - 2;
+  const showVScroll = camH < navH - 2;
+  const hThumbPct = Math.min(100, Math.max(10, (camW / navW) * 100));
+  const hLeftPct = Math.min(100 - hThumbPct, Math.max(0, ((camMinX - navMinX) / navW) * 100));
+  const vThumbPct = Math.min(100, Math.max(10, (camH / navH) * 100));
+  const vTopPct = Math.min(100 - vThumbPct, Math.max(0, ((camMinY - navMinY) / navH) * 100));
+
+  const startScrollbarDrag = (axis: "x" | "y", e: React.MouseEvent<HTMLDivElement>) => {
+    e.stopPropagation();
+    e.preventDefault();
+    userMovedCameraRef.current = true;
+    const trackEl = e.currentTarget.parentElement;
+    if (!trackEl) return;
+    const trackLen = axis === "x" ? trackEl.clientWidth : trackEl.clientHeight;
+    const startClient = axis === "x" ? e.clientX : e.clientY;
+    const startCamMin = axis === "x" ? camMinX : camMinY;
+    const totalNavSpan = axis === "x" ? navW : navH;
+    const minBound = axis === "x" ? navMinX : navMinY;
+    const maxBound = (axis === "x" ? navMaxX - camW : navMaxY - camH);
+    const curZ = zoom;
+
+    const onMove = (ev: MouseEvent) => {
+      const deltaPx = (axis === "x" ? ev.clientX : ev.clientY) - startClient;
+      const deltaWorld = (deltaPx / Math.max(40, trackLen)) * totalNavSpan;
+      const nextCamMin = Math.max(minBound, Math.min(maxBound, startCamMin + deltaWorld));
+      if (axis === "x") {
+        setPan((p) => ({ ...p, x: Math.round(-nextCamMin * curZ) }));
+      } else {
+        setPan((p) => ({ ...p, y: Math.round(-nextCamMin * curZ) }));
+      }
+    };
+    const onUp = () => {
+      window.removeEventListener("mousemove", onMove);
+      window.removeEventListener("mouseup", onUp);
+    };
+    window.addEventListener("mousemove", onMove);
+    window.addEventListener("mouseup", onUp);
+  };
 
   const toCanvasCoords = (clientX: number, clientY: number) => {
     const el = effectiveSvgRef.current;
@@ -368,15 +554,22 @@ export const WorkspaceCanvas: React.FC<WorkspaceCanvasProps> = ({
     if (!st) return;
 
     if (st.kind === "pan") {
+      userMovedCameraRef.current = true;
       setPan({
-        x: st.origPan.x + (e.clientX - st.startX),
-        y: st.origPan.y + (e.clientY - st.startY),
+        x: Math.round(st.origPan.x + (e.clientX - st.startX)),
+        y: Math.round(st.origPan.y + (e.clientY - st.startY)),
       });
       return;
     }
 
     const dx = (e.clientX - st.startX) / zoom;
     const dy = (e.clientY - st.startY) / zoom;
+
+    if (!st.pushedUndo && (Math.abs(e.clientX - st.startX) > 2 || Math.abs(e.clientY - st.startY) > 2)) {
+      st.pushedUndo = true;
+      setUndoStack((u) => [...u.slice(-49), doc]);
+      setRedoStack([]);
+    }
 
     if (st.kind === "resize" && st.resizeShapeId) {
       const orig = st.origPositions[st.resizeShapeId];
@@ -454,17 +647,20 @@ export const WorkspaceCanvas: React.FC<WorkspaceCanvasProps> = ({
 
   const handleCanvasMouseUp = () => {
     dragStateRef.current = null;
+    setIsDraggingPan(false);
     setSnapGuides({});
   };
 
-  const addShapeToCanvas = (item: PaletteItem, x = 220, y = 180) => {
+  const addShapeToCanvas = (item: PaletteItem, x?: number, y?: number) => {
     if (readOnly) return;
     const offset = (doc.shapes.length % 6) * 18;
+    const cx = x ?? Math.round((-pan.x + vpSize.w / 2) / zoom - item.w / 2);
+    const cy = y ?? Math.round((-pan.y + vpSize.h / 2) / zoom - item.h / 2);
     const newShape: CanvasShape = {
       id: uid("shp"),
       shapeType: item.kind,
-      x: x + offset,
-      y: y + offset,
+      x: cx + (x === undefined ? offset : 0),
+      y: cy + (y === undefined ? offset : 0),
       width: item.w,
       height: item.h,
       text: item.label,
@@ -477,6 +673,7 @@ export const WorkspaceCanvas: React.FC<WorkspaceCanvasProps> = ({
     commitChange((cur) => ({ ...cur, shapes: [...cur.shapes, newShape] }));
     setSelectedIds([newShape.id]);
     setSelectedConnectorId(null);
+    openInspector();
   };
 
   const deleteSelection = useCallback(() => {
@@ -598,26 +795,78 @@ export const WorkspaceCanvas: React.FC<WorkspaceCanvasProps> = ({
     }));
   };
 
+  const duplicateSelectedShape = () => {
+    if (!primarySelectedShape || readOnly) return;
+    const copy: CanvasShape = {
+      ...JSON.parse(JSON.stringify(primarySelectedShape)),
+      id: uid("shp"),
+      x: primarySelectedShape.x + 28,
+      y: primarySelectedShape.y + 28,
+      locked: false,
+    };
+    commitChange((cur) => ({ ...cur, shapes: [...cur.shapes, copy] }));
+    setSelectedIds([copy.id]);
+    setSelectedConnectorId(null);
+  };
+
+  const bringSelectedFront = () => {
+    if (!primarySelectedShape || readOnly) return;
+    commitChange((cur) => ({
+      ...cur,
+      shapes: [...cur.shapes.filter((s) => s.id !== primarySelectedShape.id), primarySelectedShape],
+    }));
+  };
+
+  const sendSelectedBack = () => {
+    if (!primarySelectedShape || readOnly) return;
+    commitChange((cur) => ({
+      ...cur,
+      shapes: [primarySelectedShape, ...cur.shapes.filter((s) => s.id !== primarySelectedShape.id)],
+    }));
+  };
+
+  const reverseSelectedConnector = () => {
+    if (!selectedConnector || readOnly) return;
+    commitChange((cur) => ({
+      ...cur,
+      connectors: cur.connectors.map((c) =>
+        c.id === selectedConnector.id
+          ? { ...c, fromShapeId: c.toShapeId, toShapeId: c.fromShapeId, fromPort: c.toPort, toPort: c.fromPort }
+          : c
+      ),
+    }));
+  };
+
   const visiblePalette = useMemo(
     () => (paletteGroup === "all" ? PALETTE_ITEMS : PALETTE_ITEMS.filter((i) => i.group === paletteGroup)),
     [paletteGroup]
   );
 
+  const shapePaletteOptions = useMemo(
+    () => PALETTE_ITEMS.map((i) => ({ kind: i.kind, label: i.label })),
+    []
+  );
+
   // Fishbone central horizontal spine when fishbone diagram is active
   const isFishbone = doc.diagramKind.startsWith("fishbone_");
+  const isPanCursor = toolMode === "pan" || spacePressed;
 
   return (
     <div className="ws-canvas-shell" tabIndex={0} onKeyDown={(e) => {
-      if (e.key === "Delete" || e.key === "Backspace") {
-        if (document.activeElement?.tagName !== "INPUT" && document.activeElement?.tagName !== "TEXTAREA") {
-          deleteSelection();
-        }
+      const tag = (document.activeElement as HTMLElement | null)?.tagName;
+      const isEditingInput = tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT";
+      if ((e.key === "Delete" || e.key === "Backspace") && !isEditingInput) {
+        deleteSelection();
       } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z") {
         e.preventDefault();
         handleUndo();
       } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "y") {
         e.preventDefault();
         handleRedo();
+      } else if (!isEditingInput && e.key.toLowerCase() === "h") {
+        setToolMode("pan");
+      } else if (!isEditingInput && e.key.toLowerCase() === "v") {
+        setToolMode("select");
       }
     }}>
       {/* Top Vector Studio Ribbon */}
@@ -625,11 +874,19 @@ export const WorkspaceCanvas: React.FC<WorkspaceCanvasProps> = ({
         <div className="ws-tb-group">
           <button
             type="button"
-            className={`ws-tb-btn ${toolMode === "select" ? "active" : ""}`}
+            className={`ws-tb-btn ${toolMode === "select" && !spacePressed ? "active" : ""}`}
             onClick={() => { setToolMode("select"); setConnectStart(null); }}
-            title="Select & Move"
+            title="Select & Move (V)"
           >
             <MousePointer size={14} /> <span>Select</span>
+          </button>
+          <button
+            type="button"
+            className={`ws-tb-btn ${isPanCursor ? "active" : ""}`}
+            onClick={() => { setToolMode((m) => (m === "pan" ? "select" : "pan")); setConnectStart(null); }}
+            title="Pan / Move Canvas (H or hold Space+Drag)"
+          >
+            <Hand size={14} /> <span>Pan</span>
           </button>
           <button
             type="button"
@@ -679,14 +936,48 @@ export const WorkspaceCanvas: React.FC<WorkspaceCanvasProps> = ({
             type="button"
             className={`ws-tb-btn ${doc.showGrid ? "active" : ""}`}
             onClick={() => onChange({ ...doc, showGrid: !doc.showGrid })}
-            title="Toggle Grid"
+            title="Toggle Dot Grid"
           >
             <Grid size={14} />
           </button>
-          <button type="button" className="ws-tb-btn" onClick={() => setZoom((z) => Math.max(0.25, +(z - 0.15).toFixed(2)))} title="Zoom Out"><ZoomOut size={14} /></button>
-          <span className="ws-zoom-pill">{Math.round(zoom * 100)}%</span>
-          <button type="button" className="ws-tb-btn" onClick={() => setZoom((z) => Math.min(2.5, +(z + 0.15).toFixed(2)))} title="Zoom In"><ZoomIn size={14} /></button>
-          <button type="button" className="ws-tb-btn" onClick={() => { setZoom(1); setPan({ x: 0, y: 0 }); }} title="Reset 100%"><Maximize2 size={14} /></button>
+          <button type="button" className="ws-tb-btn" onClick={() => zoomAroundScreenPoint(zoom - 0.15)} title="Zoom Out"><ZoomOut size={14} /></button>
+          <select
+            className="ws-tb-select ws-zoom-select"
+            aria-label="Zoom Level"
+            value={String(Math.round(zoom * 100))}
+            onChange={(e) => {
+              const v = e.target.value;
+              if (v === "fit") {
+                userMovedCameraRef.current = false;
+                applyFitCanvas();
+              } else {
+                zoomAroundScreenPoint(Number(v) / 100);
+              }
+            }}
+            title="Zoom Level"
+          >
+            {![50, 75, 100, 125, 150, 200, 250].includes(Math.round(zoom * 100)) && (
+              <option value={String(Math.round(zoom * 100))}>{Math.round(zoom * 100)}%</option>
+            )}
+            <option value="fit">Fit</option>
+            <option value="50">50%</option>
+            <option value="75">75%</option>
+            <option value="100">100%</option>
+            <option value="125">125%</option>
+            <option value="150">150%</option>
+            <option value="200">200%</option>
+            <option value="250">250%</option>
+          </select>
+          <button type="button" className="ws-tb-btn" onClick={() => zoomAroundScreenPoint(zoom + 0.15)} title="Zoom In"><ZoomIn size={14} /></button>
+          <button type="button" className="ws-tb-btn" onClick={() => { userMovedCameraRef.current = false; applyFitCanvas(); }} title="Fit Entire Diagram"><Maximize2 size={14} /></button>
+          <button
+            type="button"
+            className={`ws-tb-btn ${showMinimap ? "active" : ""}`}
+            onClick={() => setShowMinimap((m) => !m)}
+            title="Toggle Canvas Navigator Minimap"
+          >
+            <MapIcon size={14} />
+          </button>
         </div>
 
         <div className="ws-tb-group">
@@ -812,7 +1103,8 @@ export const WorkspaceCanvas: React.FC<WorkspaceCanvasProps> = ({
 
         {/* Center Interactive SVG Artboard */}
         <div
-          className="ws-svg-viewport"
+          ref={viewportRef}
+          className={`ws-svg-viewport ${isPanCursor ? (isDraggingPan ? "panning" : "pan-ready") : ""}`}
           onDragOver={(e) => e.preventDefault()}
           onDrop={(e) => {
             const raw = e.dataTransfer.getData("application/x-ws-shape");
@@ -831,16 +1123,23 @@ export const WorkspaceCanvas: React.FC<WorkspaceCanvasProps> = ({
             className="ws-svg-board"
             width="100%"
             height="100%"
-            viewBox={`${fitViewBox.minX} ${fitViewBox.minY} ${fitViewBox.width} ${fitViewBox.height}`}
-            preserveAspectRatio="xMidYMid meet"
+            viewBox={`0 0 ${vpSize.w} ${vpSize.h}`}
             onMouseMove={handleCanvasMouseMove}
             onMouseUp={handleCanvasMouseUp}
+            onMouseLeave={handleCanvasMouseUp}
             onMouseDown={(e) => {
+              if (isPanCursor || e.button === 1) {
+                e.preventDefault();
+                setIsDraggingPan(true);
+                dragStateRef.current = { kind: "pan", startX: e.clientX, startY: e.clientY, origPositions: {}, origPan: { ...pan } };
+                return;
+              }
               if (e.target === effectiveSvgRef.current || (e.target as SVGElement).classList?.contains("ws-bg-rect")) {
                 setSelectedIds([]);
                 setSelectedConnectorId(null);
                 setConnectStart(null);
-                if (e.button === 1 || e.shiftKey) {
+                if (e.shiftKey) {
+                  setIsDraggingPan(true);
                   dragStateRef.current = { kind: "pan", startX: e.clientX, startY: e.clientY, origPositions: {}, origPan: { ...pan } };
                 }
               }
@@ -858,16 +1157,15 @@ export const WorkspaceCanvas: React.FC<WorkspaceCanvasProps> = ({
               </marker>
             </defs>
 
-            <rect
-              className="ws-bg-rect"
-              x={-2000}
-              y={-2000}
-              width={8000}
-              height={6000}
-              fill={doc.showGrid ? "url(#ws-grid-pat)" : "transparent"}
-            />
-
             <g transform={`translate(${pan.x}, ${pan.y}) scale(${zoom})`}>
+              <rect
+                className="ws-bg-rect"
+                x={-3000}
+                y={-3000}
+                width={10000}
+                height={8000}
+                fill={doc.showGrid ? "url(#ws-grid-pat)" : "transparent"}
+              />
               {/* Cross-Functional Swimlanes + Phases Backdrop */}
               {isCrossFunc && doc.swimlanes && (
                 <g className="ws-swimlanes-layer">
@@ -936,10 +1234,12 @@ export const WorkspaceCanvas: React.FC<WorkspaceCanvasProps> = ({
                     key={c.id}
                     onClick={(e) => {
                       e.stopPropagation();
+                      if (isPanCursor) return;
                       setSelectedConnectorId(c.id);
                       setSelectedIds([]);
+                      openInspector();
                     }}
-                    style={{ cursor: "pointer" }}
+                    style={{ cursor: isPanCursor ? "grab" : "pointer" }}
                   >
                     <path d={d} fill="none" stroke="transparent" strokeWidth={14} />
                     <path
@@ -992,6 +1292,13 @@ export const WorkspaceCanvas: React.FC<WorkspaceCanvasProps> = ({
                     setEditingShapeId(null);
                   }}
                   onMouseDown={(e) => {
+                    if (isPanCursor || e.button === 1) {
+                      e.stopPropagation();
+                      e.preventDefault();
+                      setIsDraggingPan(true);
+                      dragStateRef.current = { kind: "pan", startX: e.clientX, startY: e.clientY, origPositions: {}, origPan: { ...pan } };
+                      return;
+                    }
                     e.stopPropagation();
                     if (toolMode === "connect") {
                       handlePortClick(s.id, "AUTO");
@@ -1006,6 +1313,7 @@ export const WorkspaceCanvas: React.FC<WorkspaceCanvasProps> = ({
                         : [s.id];
                     setSelectedIds(nextSel);
                     setSelectedConnectorId(null);
+                    openInspector();
                     if (!readOnly) {
                       const origPositions: Record<string, { x: number; y: number; w: number; h: number }> = {};
                       doc.shapes.forEach((sh) => {
@@ -1013,13 +1321,13 @@ export const WorkspaceCanvas: React.FC<WorkspaceCanvasProps> = ({
                           origPositions[sh.id] = { x: sh.x, y: sh.y, w: sh.width, h: sh.height };
                         }
                       });
-                      setUndoStack((u) => [...u.slice(-49), doc]);
                       dragStateRef.current = {
                         kind: "shape",
                         startX: e.clientX,
                         startY: e.clientY,
                         origPositions,
                         origPan: { ...pan },
+                        pushedUndo: false,
                       };
                     }
                   }}
@@ -1056,6 +1364,76 @@ export const WorkspaceCanvas: React.FC<WorkspaceCanvasProps> = ({
               )}
             </g>
           </svg>
+
+          {/* Interactive Overlay Edge Scrollbars when Zoomed / Panned */}
+          {showHScroll && (
+            <div
+              className="ws-scrollbar-h no-print"
+              onMouseDown={(e) => {
+                if (e.target !== e.currentTarget) return;
+                userMovedCameraRef.current = true;
+                const rect = e.currentTarget.getBoundingClientRect();
+                const ratio = Math.max(0, Math.min(1, (e.clientX - rect.left) / Math.max(1, rect.width)));
+                const targetWorldCenterX = navMinX + ratio * navW;
+                setPan((p) => ({ ...p, x: Math.round(vpSize.w / 2 - targetWorldCenterX * zoom) }));
+              }}
+            >
+              <div
+                className="ws-scroll-thumb-h"
+                style={{ left: `${hLeftPct}%`, width: `${hThumbPct}%` }}
+                onMouseDown={(e) => startScrollbarDrag("x", e)}
+              />
+            </div>
+          )}
+          {showVScroll && (
+            <div
+              className="ws-scrollbar-v no-print"
+              onMouseDown={(e) => {
+                if (e.target !== e.currentTarget) return;
+                userMovedCameraRef.current = true;
+                const rect = e.currentTarget.getBoundingClientRect();
+                const ratio = Math.max(0, Math.min(1, (e.clientY - rect.top) / Math.max(1, rect.height)));
+                const targetWorldCenterY = navMinY + ratio * navH;
+                setPan((p) => ({ ...p, y: Math.round(vpSize.h / 2 - targetWorldCenterY * zoom) }));
+              }}
+            >
+              <div
+                className="ws-scroll-thumb-v"
+                style={{ top: `${vTopPct}%`, height: `${vThumbPct}%` }}
+                onMouseDown={(e) => startScrollbarDrag("y", e)}
+              />
+            </div>
+          )}
+
+          {/* Bottom-Left Smart Navigation Hint + Fit Quick Action */}
+          <div className="ws-canvas-nav-pill no-print">
+            <span>{isPanCursor ? "Drag canvas to pan" : "Scroll to pan · Ctrl+Scroll to zoom · Space+Drag"}</span>
+            {userMovedCameraRef.current && (
+              <button
+                type="button"
+                className="ws-nav-fit-btn"
+                onClick={() => {
+                  userMovedCameraRef.current = false;
+                  applyFitCanvas();
+                }}
+              >
+                Fit View
+              </button>
+            )}
+          </div>
+
+          {/* Bottom-Right Interactive Canvas Minimap */}
+          <CanvasMinimap
+            shapes={doc.shapes}
+            selectedIds={selectedIds}
+            worldBounds={worldBounds}
+            pan={pan}
+            zoom={zoom}
+            viewportSize={vpSize}
+            isOpen={showMinimap}
+            onToggleOpen={() => setShowMinimap((m) => !m)}
+            onCenterWorldAt={centerWorldAt}
+          />
 
           {/* Brainstorm Live Outliner Drawer */}
           {showBrainSync && (
@@ -1098,432 +1476,34 @@ export const WorkspaceCanvas: React.FC<WorkspaceCanvasProps> = ({
           )}
         </div>
 
-        {/* Right Inspector Panel: VSM Settings / Shape Data / Connector */}
+        {/* Right Inspector Panel: Full Editable Shape & Connector Studio */}
         {showInspector && (
-        <aside className="ws-inspector">
-          {isVsm && (
-            <div className="ws-insp-section">
-              <div className="ws-insp-title">VSM Demand & Takt Settings</div>
-              <label className="ws-fld">
-                <span>Customer Demand (units/day)</span>
-                <input
-                  type="number"
-                  disabled={readOnly}
-                  value={doc.vsmMeta?.customerDemandPerDay ?? 450}
-                  onChange={(e) =>
-                    onChange({
-                      ...doc,
-                      vsmMeta: {
-                        customerDemandPerDay: Number(e.target.value),
-                        availableProductionSeconds: doc.vsmMeta?.availableProductionSeconds ?? 27000,
-                      },
-                    })
-                  }
-                />
-              </label>
-              <label className="ws-fld">
-                <span>Available Production Time (sec/day)</span>
-                <input
-                  type="number"
-                  disabled={readOnly}
-                  value={doc.vsmMeta?.availableProductionSeconds ?? 27000}
-                  onChange={(e) =>
-                    onChange({
-                      ...doc,
-                      vsmMeta: {
-                        customerDemandPerDay: doc.vsmMeta?.customerDemandPerDay ?? 450,
-                        availableProductionSeconds: Number(e.target.value),
-                      },
-                    })
-                  }
-                />
-              </label>
-            </div>
-          )}
-
-          {primarySelectedShape ? (
-            <>
-              <div className="ws-insp-section">
-                <div className="ws-insp-title">
-                  <span>Selected Shape</span>
-                  <button
-                    type="button"
-                    className="ws-icon-btn"
-                    onClick={() => updateSelectedShape({ locked: !primarySelectedShape.locked })}
-                    title={primarySelectedShape.locked ? "Unlock Shape" : "Lock Shape"}
-                  >
-                    {primarySelectedShape.locked ? <Lock size={13} /> : <Unlock size={13} />}
-                  </button>
-                </div>
-                <label className="ws-fld">
-                  <span>Label</span>
-                  <input
-                    disabled={readOnly || primarySelectedShape.locked}
-                    value={primarySelectedShape.text}
-                    onChange={(e) => updateSelectedShape({ text: e.target.value })}
-                  />
-                </label>
-                <div className="ws-row-2">
-                  <label className="ws-fld">
-                    <span>Priority</span>
-                    <select
-                      disabled={readOnly}
-                      value={primarySelectedShape.priority || ""}
-                      onChange={(e) => updateSelectedShape({ priority: (e.target.value || null) as ShapePriority })}
-                    >
-                      <option value="">None</option>
-                      <option value="H">H — High</option>
-                      <option value="M">M — Medium</option>
-                      <option value="L">L — Low</option>
-                    </select>
-                  </label>
-                  <label className="ws-fld">
-                    <span>RCA Flag</span>
-                    <button
-                      type="button"
-                      className={`ws-pill-toggle ${primarySelectedShape.isConfirmedRootCause ? "active" : ""}`}
-                      onClick={() => updateSelectedShape({ isConfirmedRootCause: !primarySelectedShape.isConfirmedRootCause })}
-                    >
-                      {primarySelectedShape.isConfirmedRootCause ? "Confirmed Root Cause" : "Mark Root Cause"}
-                    </button>
-                  </label>
-                </div>
-              </div>
-
-              <div className="ws-insp-section">
-                <div className="ws-insp-title">Shape Data (Process & Lean)</div>
-                <div className="ws-row-2">
-                  <label className="ws-fld">
-                    <span>Yield %</span>
-                    <input
-                      type="number"
-                      step="0.1"
-                      disabled={readOnly}
-                      value={primarySelectedShape.shapeData?.process?.yieldPct ?? ""}
-                      onChange={(e) =>
-                        updateSelectedShape({
-                          shapeData: {
-                            inputs: primarySelectedShape.shapeData?.inputs || [],
-                            outputs: primarySelectedShape.shapeData?.outputs || [],
-                            lean: primarySelectedShape.shapeData?.lean || {},
-                            process: { ...primarySelectedShape.shapeData?.process, yieldPct: e.target.value === "" ? undefined : Number(e.target.value) },
-                          },
-                        })
-                      }
-                    />
-                  </label>
-                  <label className="ws-fld">
-                    <span>DPMO</span>
-                    <input
-                      type="number"
-                      disabled={readOnly}
-                      value={primarySelectedShape.shapeData?.process?.dpmo ?? ""}
-                      onChange={(e) =>
-                        updateSelectedShape({
-                          shapeData: {
-                            inputs: primarySelectedShape.shapeData?.inputs || [],
-                            outputs: primarySelectedShape.shapeData?.outputs || [],
-                            lean: primarySelectedShape.shapeData?.lean || {},
-                            process: { ...primarySelectedShape.shapeData?.process, dpmo: e.target.value === "" ? undefined : Number(e.target.value) },
-                          },
-                        })
-                      }
-                    />
-                  </label>
-                  <label className="ws-fld">
-                    <span>Cycle Time (s)</span>
-                    <input
-                      type="number"
-                      disabled={readOnly}
-                      value={primarySelectedShape.shapeData?.lean?.cycleTime ?? ""}
-                      onChange={(e) =>
-                        updateSelectedShape({
-                          shapeData: {
-                            inputs: primarySelectedShape.shapeData?.inputs || [],
-                            outputs: primarySelectedShape.shapeData?.outputs || [],
-                            process: primarySelectedShape.shapeData?.process || {},
-                            lean: { ...primarySelectedShape.shapeData?.lean, cycleTime: e.target.value === "" ? undefined : Number(e.target.value) },
-                          },
-                        })
-                      }
-                    />
-                  </label>
-                  <label className="ws-fld">
-                    <span>VA Time (s)</span>
-                    <input
-                      type="number"
-                      disabled={readOnly}
-                      value={primarySelectedShape.shapeData?.lean?.vaTime ?? ""}
-                      onChange={(e) =>
-                        updateSelectedShape({
-                          shapeData: {
-                            inputs: primarySelectedShape.shapeData?.inputs || [],
-                            outputs: primarySelectedShape.shapeData?.outputs || [],
-                            process: primarySelectedShape.shapeData?.process || {},
-                            lean: { ...primarySelectedShape.shapeData?.lean, vaTime: e.target.value === "" ? undefined : Number(e.target.value) },
-                          },
-                        })
-                      }
-                    />
-                  </label>
-                  <label className="ws-fld">
-                    <span>Setup C/O (m)</span>
-                    <input
-                      type="number"
-                      disabled={readOnly}
-                      value={primarySelectedShape.shapeData?.lean?.setupTime ?? ""}
-                      onChange={(e) =>
-                        updateSelectedShape({
-                          shapeData: {
-                            inputs: primarySelectedShape.shapeData?.inputs || [],
-                            outputs: primarySelectedShape.shapeData?.outputs || [],
-                            process: primarySelectedShape.shapeData?.process || {},
-                            lean: { ...primarySelectedShape.shapeData?.lean, setupTime: e.target.value === "" ? undefined : Number(e.target.value) },
-                          },
-                        })
-                      }
-                    />
-                  </label>
-                  <label className="ws-fld">
-                    <span>Wait Days</span>
-                    <input
-                      type="number"
-                      step="0.5"
-                      disabled={readOnly}
-                      value={primarySelectedShape.shapeData?.lean?.waitDays ?? ""}
-                      onChange={(e) =>
-                        updateSelectedShape({
-                          shapeData: {
-                            inputs: primarySelectedShape.shapeData?.inputs || [],
-                            outputs: primarySelectedShape.shapeData?.outputs || [],
-                            process: primarySelectedShape.shapeData?.process || {},
-                            lean: { ...primarySelectedShape.shapeData?.lean, waitDays: e.target.value === "" ? undefined : Number(e.target.value) },
-                          },
-                        })
-                      }
-                    />
-                  </label>
-                </div>
-
-                {/* Arrange Shape Data Badges */}
-                <div className="ws-subhead">Arrange Shape Data Badges</div>
-                <div className="ws-badge-checks">
-                  {(
-                    [
-                      ["ct", "CT"],
-                      ["va", "VA"],
-                      ["yield", "Yield"],
-                      ["dpmo", "DPMO"],
-                      ["xy", "X/Y"],
-                    ] as const
-                  ).map(([k, lbl]) => {
-                    const cur = primarySelectedShape.visibleDataBadges || [];
-                    const checked = cur.includes(k);
-                    return (
-                      <label key={k} className="ws-chk-chip">
-                        <input
-                          type="checkbox"
-                          checked={checked}
-                          onChange={() =>
-                            updateSelectedShape({
-                              visibleDataBadges: checked ? cur.filter((x) => x !== k) : [...cur, k],
-                            })
-                          }
-                        />
-                        <span>{lbl}</span>
-                      </label>
-                    );
-                  })}
-                </div>
-              </div>
-
-              {/* X & Y Variables */}
-              <div className="ws-insp-section">
-                <div className="ws-insp-title">
-                  <span>X Inputs ({primarySelectedShape.shapeData?.inputs?.length || 0})</span>
-                  <button
-                    type="button"
-                    className="ws-mini-btn"
-                    disabled={readOnly}
-                    onClick={() => {
-                      const name = prompt("Enter X input variable name:");
-                      if (!name?.trim()) return;
-                      updateSelectedShape({
-                        shapeData: {
-                          inputs: [...(primarySelectedShape.shapeData?.inputs || []), { id: uid("x"), name: name.trim(), kind: "Controllable" }],
-                          outputs: primarySelectedShape.shapeData?.outputs || [],
-                          process: primarySelectedShape.shapeData?.process || {},
-                          lean: primarySelectedShape.shapeData?.lean || {},
-                        },
-                      });
-                    }}
-                  >
-                    + X
-                  </button>
-                </div>
-                {(primarySelectedShape.shapeData?.inputs || []).map((iv) => (
-                  <div key={iv.id} className="ws-xy-pill" style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-                    <span>{iv.name} <em>({iv.kind})</em></span>
-                    {!readOnly && (
-                      <button
-                        type="button"
-                        className="ws-tree-del"
-                        onClick={() =>
-                          updateSelectedShape({
-                            shapeData: {
-                              inputs: (primarySelectedShape.shapeData?.inputs || []).filter((x) => x.id !== iv.id),
-                              outputs: primarySelectedShape.shapeData?.outputs || [],
-                              process: primarySelectedShape.shapeData?.process || {},
-                              lean: primarySelectedShape.shapeData?.lean || {},
-                            },
-                          })
-                        }
-                      >
-                        ×
-                      </button>
-                    )}
-                  </div>
-                ))}
-                <div className="ws-insp-title" style={{ marginTop: 8 }}>
-                  <span>Y Outputs ({primarySelectedShape.shapeData?.outputs?.length || 0})</span>
-                  <button
-                    type="button"
-                    className="ws-mini-btn"
-                    disabled={readOnly}
-                    onClick={() => {
-                      const name = prompt("Enter Y output variable name:");
-                      if (!name?.trim()) return;
-                      updateSelectedShape({
-                        shapeData: {
-                          inputs: primarySelectedShape.shapeData?.inputs || [],
-                          outputs: [...(primarySelectedShape.shapeData?.outputs || []), { id: uid("y"), name: name.trim() }],
-                          process: primarySelectedShape.shapeData?.process || {},
-                          lean: primarySelectedShape.shapeData?.lean || {},
-                        },
-                      });
-                    }}
-                  >
-                    + Y
-                  </button>
-                </div>
-                {(primarySelectedShape.shapeData?.outputs || []).map((ov) => (
-                  <div key={ov.id} className="ws-xy-pill" style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-                    <span>{ov.name}</span>
-                    {!readOnly && (
-                      <button
-                        type="button"
-                        className="ws-tree-del"
-                        onClick={() =>
-                          updateSelectedShape({
-                            shapeData: {
-                              inputs: primarySelectedShape.shapeData?.inputs || [],
-                              outputs: (primarySelectedShape.shapeData?.outputs || []).filter((y) => y.id !== ov.id),
-                              process: primarySelectedShape.shapeData?.process || {},
-                              lean: primarySelectedShape.shapeData?.lean || {},
-                            },
-                          })
-                        }
-                      >
-                        ×
-                      </button>
-                    )}
-                  </div>
-                ))}
-              </div>
-
-              {/* Comments */}
-              <div className="ws-insp-section">
-                <div className="ws-insp-title">
-                  <span><MessageSquare size={12} /> Comments ({primarySelectedShape.comments?.length || 0})</span>
-                </div>
-                {(primarySelectedShape.comments || []).map((cm) => (
-                  <div key={cm.id} className="ws-comment-item">{cm.text}</div>
-                ))}
-                {!readOnly && (
-                  <div className="ws-comment-add">
-                    <input
-                      placeholder="Add shape comment..."
-                      value={newCommentDraft}
-                      onChange={(e) => setNewCommentDraft(e.target.value)}
-                    />
-                    <button
-                      type="button"
-                      onClick={() => {
-                        if (!newCommentDraft.trim()) return;
-                        updateSelectedShape({
-                          comments: [
-                            ...(primarySelectedShape.comments || []),
-                            { id: uid("c"), author: "User", text: newCommentDraft.trim(), timestamp: new Date().toLocaleTimeString() },
-                          ],
-                        });
-                        setNewCommentDraft("");
-                      }}
-                    >
-                      Post
-                    </button>
-                  </div>
-                )}
-              </div>
-            </>
-          ) : selectedConnector ? (
-            <div className="ws-insp-section">
-              <div className="ws-insp-title">Connector Properties</div>
-              <label className="ws-fld">
-                <span>Label</span>
-                <input
-                  disabled={readOnly}
-                  value={selectedConnector.label || ""}
-                  onChange={(e) =>
-                    commitChange((cur) => ({
-                      ...cur,
-                      connectors: cur.connectors.map((c) => (c.id === selectedConnector.id ? { ...c, label: e.target.value } : c)),
-                    }))
-                  }
-                />
-              </label>
-              <label className="ws-fld">
-                <span>Routing</span>
-                <select
-                  disabled={readOnly}
-                  value={selectedConnector.routing}
-                  onChange={(e) =>
-                    commitChange((cur) => ({
-                      ...cur,
-                      connectors: cur.connectors.map((c) => (c.id === selectedConnector.id ? { ...c, routing: e.target.value as ConnectorRouting } : c)),
-                    }))
-                  }
-                >
-                  <option value="elbow">Orthogonal Elbow</option>
-                  <option value="straight">Straight</option>
-                  <option value="curve">Curved Bezier</option>
-                </select>
-              </label>
-              <label className="ws-fld">
-                <span>Line Style</span>
-                <select
-                  disabled={readOnly}
-                  value={selectedConnector.lineStyle}
-                  onChange={(e) =>
-                    commitChange((cur) => ({
-                      ...cur,
-                      connectors: cur.connectors.map((c) => (c.id === selectedConnector.id ? { ...c, lineStyle: e.target.value as ConnectorLineStyle } : c)),
-                    }))
-                  }
-                >
-                  <option value="solid">Solid Flow</option>
-                  <option value="dashed">Dashed / Pull</option>
-                  <option value="push_striped">Push Striped</option>
-                  <option value="lightning">Electronic Info (EDI)</option>
-                </select>
-              </label>
-            </div>
-          ) : (
-            <div className="ws-insp-empty">
-              Select any shape or connector to inspect properties, attach <strong>Shape Data</strong> (X/Y, Yield, DPMO, Cycle Time), arrange badges, or add comments.
-              <div className="ws-insp-hint">Tip: Double-click any shape to rename inline. Shift+Drag empty space to pan.</div>
-            </div>
-          )}
-        </aside>
+          <CanvasInspector
+            doc={doc}
+            isVsm={isVsm}
+            isCrossFunc={isCrossFunc}
+            readOnly={readOnly}
+            selectedShape={primarySelectedShape}
+            selectedConnector={selectedConnector}
+            shapePaletteOptions={shapePaletteOptions}
+            onUpdateDoc={(patch) => onChange({ ...doc, ...patch })}
+            onUpdateShape={updateSelectedShape}
+            onUpdateConnector={(patch) => {
+              if (!selectedConnector || readOnly) return;
+              commitChange((cur) => ({
+                ...cur,
+                connectors: cur.connectors.map((c) =>
+                  c.id === selectedConnector.id ? { ...c, ...patch } : c
+                ),
+              }));
+            }}
+            onDuplicateShape={duplicateSelectedShape}
+            onBringFront={bringSelectedFront}
+            onSendBack={sendSelectedBack}
+            onReverseConnector={reverseSelectedConnector}
+            onDeleteSelection={deleteSelection}
+            onClose={closeInspector}
+          />
         )}
       </div>
 

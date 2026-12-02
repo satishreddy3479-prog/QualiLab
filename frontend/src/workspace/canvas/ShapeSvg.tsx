@@ -175,32 +175,47 @@ function renderGeometry(shape: CanvasShape, isDark: boolean) {
       );
     // --- Lean VSM Shapes ---
     case "vsm_customer":
-    case "vsm_supplier":
+    case "vsm_supplier": {
+      const vStroke = shape.stroke || "#1D4ED8";
+      const vFill =
+        shape.fill ||
+        (shapeType === "vsm_customer"
+          ? isDark
+            ? "#172554"
+            : "#DBEAFE"
+          : isDark
+            ? "#1E293B"
+            : "#F1F5F9");
       return (
         <g>
           <path
             d={`M0,22 L${w * 0.33},6 V22 L${w * 0.66},6 V22 L${w},6 V${h} H0 Z`}
-            fill={shapeType === "vsm_customer" ? (isDark ? "#172554" : "#DBEAFE") : (isDark ? "#1E293B" : "#F1F5F9")}
-            stroke="#1D4ED8"
+            fill={vFill}
+            stroke={vStroke}
             strokeWidth={sw}
           />
         </g>
       );
-    case "vsm_prod_control":
+    }
+    case "vsm_prod_control": {
+      const pStroke = shape.stroke || "#2563EB";
+      const pFill = shape.fill || (isDark ? "#1E293B" : "#EFF6FF");
       return (
         <g>
-          <rect x={0} y={0} width={w} height={h} rx={4} fill={isDark ? "#1E293B" : "#EFF6FF"} stroke="#2563EB" strokeWidth={sw} />
-          <line x1={0} y1={22} x2={w} y2={22} stroke="#2563EB" strokeWidth={1.2} />
+          <rect x={0} y={0} width={w} height={h} rx={4} fill={pFill} stroke={pStroke} strokeWidth={sw} />
+          <line x1={0} y1={22} x2={w} y2={22} stroke={pStroke} strokeWidth={1.2} />
         </g>
       );
+    }
     case "vsm_process":
     case "vsm_workcell": {
       const lean = shape.shapeData?.lean;
       const proc = shape.shapeData?.process;
+      const procStroke = shape.stroke || "#0F766E";
       return (
         <g>
-          <rect x={0} y={0} width={w} height={h} rx={4} fill={fill} stroke={shape.stroke || "#0F766E"} strokeWidth={sw} />
-          <rect x={0} y={0} width={w} height={26} rx={3} fill={isDark ? "#0F3D3E" : "#CCFBF1"} stroke={shape.stroke || "#0F766E"} strokeWidth={1.2} />
+          <rect x={0} y={0} width={w} height={h} rx={4} fill={fill} stroke={procStroke} strokeWidth={sw} />
+          <rect x={0} y={0} width={w} height={26} rx={3} fill={shape.fill || (isDark ? "#0F3D3E" : "#CCFBF1")} stroke={procStroke} strokeWidth={1.2} />
           {/* Operator eye icon bottom-left of header */}
           <circle cx={14} cy={38} r={4} fill="none" stroke={stroke} strokeWidth={1.2} />
           <path d="M8,49 Q14,43 20,49" fill="none" stroke={stroke} strokeWidth={1.2} />
@@ -222,10 +237,12 @@ function renderGeometry(shape: CanvasShape, isDark: boolean) {
     case "vsm_safety_stock": {
       const days = shape.shapeData?.lean?.waitDays;
       const qty = shape.shapeData?.lean?.wipQty;
+      const invStroke = shape.stroke || "#D97706";
+      const invFill = shape.fill || (isDark ? "#3B2810" : "#FEF3C7");
       return (
         <g>
-          <polygon points={`${w / 2},4 ${w - 4},${h - 18} 4,${h - 18}`} fill={isDark ? "#3B2810" : "#FEF3C7"} stroke="#D97706" strokeWidth={sw} />
-          <text x={w / 2} y={h * 0.56} textAnchor="middle" fontSize={12} fontWeight={700} fill="#B45309">
+          <polygon points={`${w / 2},4 ${w - 4},${h - 18} 4,${h - 18}`} fill={invFill} stroke={invStroke} strokeWidth={sw} />
+          <text x={w / 2} y={h * 0.56} textAnchor="middle" fontSize={12} fontWeight={700} fill={invStroke}>
             I
           </text>
           <text x={w / 2} y={h - 4} textAnchor="middle" fontSize={9.5} fill={isDark ? "#FCD34D" : "#78350F"} fontFamily="var(--mt-mono)">
@@ -234,30 +251,34 @@ function renderGeometry(shape: CanvasShape, isDark: boolean) {
         </g>
       );
     }
-    case "vsm_supermarket":
+    case "vsm_supermarket": {
+      const smStroke = shape.stroke || "#059669";
       return (
         <g>
-          <rect x={0} y={0} width={w} height={h} fill={fill} stroke="#059669" strokeWidth={sw} />
-          <line x1={w * 0.5} y1={0} x2={w * 0.5} y2={h} stroke="#059669" strokeWidth={1.2} />
-          <line x1={0} y1={h * 0.33} x2={w} y2={h * 0.33} stroke="#059669" strokeWidth={1.2} />
-          <line x1={0} y1={h * 0.66} x2={w} y2={h * 0.66} stroke="#059669" strokeWidth={1.2} />
+          <rect x={0} y={0} width={w} height={h} fill={fill} stroke={smStroke} strokeWidth={sw} />
+          <line x1={w * 0.5} y1={0} x2={w * 0.5} y2={h} stroke={smStroke} strokeWidth={1.2} />
+          <line x1={0} y1={h * 0.33} x2={w} y2={h * 0.33} stroke={smStroke} strokeWidth={1.2} />
+          <line x1={0} y1={h * 0.66} x2={w} y2={h * 0.66} stroke={smStroke} strokeWidth={1.2} />
         </g>
       );
-    case "vsm_fifo":
+    }
+    case "vsm_fifo": {
+      const fStroke = shape.stroke || "#0284C7";
       return (
         <g>
-          <rect x={0} y={0} width={w} height={h} fill={isDark ? "#1E293B" : "#F8FAFC"} stroke="#0284C7" strokeWidth={sw} />
-          <text x={w / 2} y={h * 0.62} textAnchor="middle" fontSize={11} fontWeight={700} fill="#0284C7">
+          <rect x={0} y={0} width={w} height={h} fill={shape.fill || (isDark ? "#1E293B" : "#F8FAFC")} stroke={fStroke} strokeWidth={sw} />
+          <text x={w / 2} y={h * 0.62} textAnchor="middle" fontSize={11} fontWeight={700} fill={fStroke}>
             FIFO →
           </text>
         </g>
       );
+    }
     case "vsm_kaizen_burst":
       return (
         <polygon
           points={`0,${h * 0.5} ${w * 0.16},${h * 0.25} ${w * 0.12},0 ${w * 0.38},${h * 0.18} ${w * 0.55},0 ${w * 0.68},${h * 0.2} ${w * 0.92},4 ${w * 0.84},${h * 0.38} ${w},${h * 0.55} ${w * 0.8},${h * 0.72} ${w * 0.88},${h} ${w * 0.6},${h * 0.84} ${w * 0.42},${h} ${w * 0.3},${h * 0.8} ${w * 0.08},${h * 0.94} ${w * 0.18},${h * 0.65}`}
-          fill={isDark ? "#451A03" : "#FEF08A"}
-          stroke="#DC2626"
+          fill={shape.fill || (isDark ? "#451A03" : "#FEF08A")}
+          stroke={shape.stroke || "#DC2626"}
           strokeWidth={1.5}
         />
       );
@@ -281,11 +302,39 @@ function renderGeometry(shape: CanvasShape, isDark: boolean) {
     case "vsm_kanban_post":
     case "vsm_prod_kanban":
     case "vsm_withdraw_kanban":
-      return <rect x={0} y={0} width={w} height={h} rx={3} fill={isDark ? "#1E3A8A" : "#E0E7FF"} stroke="#4338CA" strokeWidth={sw} />;
+      return (
+        <rect
+          x={0}
+          y={0}
+          width={w}
+          height={h}
+          rx={3}
+          fill={shape.fill || (isDark ? "#1E3A8A" : "#E0E7FF")}
+          stroke={shape.stroke || "#4338CA"}
+          strokeWidth={sw}
+        />
+      );
     case "vsm_signal_kanban":
-      return <polygon points={`0,0 ${w},0 ${w / 2},${h}`} fill="#FEF3C7" stroke="#D97706" strokeWidth={sw} />;
+      return (
+        <polygon
+          points={`0,0 ${w},0 ${w / 2},${h}`}
+          fill={shape.fill || (isDark ? "#451A03" : "#FEF3C7")}
+          stroke={shape.stroke || "#D97706"}
+          strokeWidth={sw}
+        />
+      );
     case "vsm_pull_ball":
-      return <ellipse cx={w / 2} cy={h / 2} rx={w / 2} ry={h / 2} fill={isDark ? "#064E3B" : "#D1FAE5"} stroke="#059669" strokeWidth={sw} />;
+      return (
+        <ellipse
+          cx={w / 2}
+          cy={h / 2}
+          rx={w / 2}
+          ry={h / 2}
+          fill={shape.fill || (isDark ? "#064E3B" : "#D1FAE5")}
+          stroke={shape.stroke || "#059669"}
+          strokeWidth={sw}
+        />
+      );
     // --- Brainstorming / SIPOC ---
     case "brain_root":
       return <rect x={0} y={0} width={w} height={h} rx={10} fill={shape.fill || (isDark ? "#312E81" : "#EEF2FF")} stroke={shape.stroke || "#4F46E5"} strokeWidth={2} />;

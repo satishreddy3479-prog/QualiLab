@@ -537,6 +537,8 @@ export const WorkspaceApp: React.FC<WorkspaceAppProps> = ({
               theme={theme}
               showInspector={showInspector}
               onToggleInspector={() => setShowInspector((s) => !s)}
+              onOpenInspector={() => setShowInspector(true)}
+              onCloseInspector={() => setShowInspector(false)}
               actionSignal={canvasSignal}
               svgRef={activeSvgRef}
               onChange={(nextDiag) =>
