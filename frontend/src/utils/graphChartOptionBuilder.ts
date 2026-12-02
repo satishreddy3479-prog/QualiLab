@@ -219,7 +219,7 @@ export function buildGraphChartOption(
     return {
       title: { text: title, left: "center", top: 6, textStyle: { fontSize: compact ? 11 : 13, fontWeight: 600, color: pal.text } },
       legend: showScatterLegend ? { top: 28, left: "center", type: "scroll", textStyle: { color: pal.muted, fontSize: 10 } } : undefined,
-      grid: { left: 22, right: 20, top: compact ? 30 : showScatterLegend ? 58 : 40, bottom: pointCount > 60 && !compact ? 52 : 36, containLabel: true },
+      grid: { left: compact ? 24 : 44, right: 20, top: compact ? 30 : showScatterLegend ? 58 : 40, bottom: pointCount > 60 && !compact ? 52 : 36, containLabel: true },
       tooltip: {
         trigger: "item",
         formatter: (par: any) => {
@@ -258,7 +258,7 @@ export function buildGraphChartOption(
         max: yAxisSpec.max,
         name: compact ? "" : spec.yLabel || spec.ySeries[0]?.name || "Value",
         nameLocation: "middle",
-        nameGap: 44,
+        nameGap: 38,
         splitLine: { lineStyle: { color: pal.grid } },
         axisLabel: {
           color: pal.muted,
@@ -1006,7 +1006,7 @@ export function buildGraphChartOption(
         return {
           title: { text: title, subtext: subText, left: "center", top: 6, textStyle: { fontSize: 12.5, fontWeight: 600, color: pal.text }, subtextStyle: subStyle },
           legend: { show: true, top: 44, left: "center", textStyle: { color: pal.text, fontSize: 10.5 } },
-          grid: { left: 18, right: 20, top: 82, bottom: 42, containLabel: true },
+          grid: { left: compact ? 24 : 48, right: 20, top: 82, bottom: 42, containLabel: true },
           tooltip: {
             trigger: "axis",
             formatter: (par: any) => {
@@ -1036,7 +1036,7 @@ export function buildGraphChartOption(
             min: 0,
             name: "Probability",
             nameLocation: "middle",
-            nameGap: 48,
+            nameGap: 40,
             splitLine: { lineStyle: { color: pal.grid } },
             axisLabel: { color: pal.muted, fontSize: 10 },
           },
@@ -1056,7 +1056,7 @@ export function buildGraphChartOption(
       return {
         title: { text: title, subtext: subText, left: "center", top: 6, textStyle: { fontSize: 12.5, fontWeight: 600, color: pal.text }, subtextStyle: subStyle },
         legend: { show: true, top: 44, left: "center", textStyle: { color: pal.text, fontSize: 10.5 } },
-        grid: { left: 18, right: 20, top: 82, bottom: 40, containLabel: true },
+        grid: { left: compact ? 24 : 48, right: 20, top: 82, bottom: 40, containLabel: true },
         tooltip: {
           trigger: "axis",
           formatter: (par: any) => {
@@ -1076,7 +1076,7 @@ export function buildGraphChartOption(
           max: Number((maxMultiY * 1.18).toPrecision(4)),
           name: "Density",
           nameLocation: "middle",
-          nameGap: 50,
+          nameGap: 40,
           splitLine: { lineStyle: { color: pal.grid } },
           axisLabel: { color: pal.muted, fontSize: 10 },
         },
@@ -1096,7 +1096,7 @@ export function buildGraphChartOption(
       const maxDiscreteY = Math.max(...pd.ys.filter((v) => typeof v === "number" && Number.isFinite(v)), 1e-6);
       return {
         title: { text: title, subtext: subText, left: "center", top: 6, textStyle: { fontSize: 12.5, fontWeight: 600, color: pal.text }, subtextStyle: subStyle },
-        grid: { left: 18, right: 20, top: 66, bottom: 40, containLabel: true },
+        grid: { left: compact ? 24 : 48, right: 20, top: 66, bottom: 40, containLabel: true },
         tooltip: {
           trigger: "axis",
           formatter: (par: any) => {
@@ -1129,7 +1129,7 @@ export function buildGraphChartOption(
           max: Number((maxDiscreteY * 1.15).toPrecision(3)),
           name: "Probability",
           nameLocation: "middle",
-          nameGap: 48,
+          nameGap: 40,
           splitLine: { lineStyle: { color: pal.grid } },
           axisLabel: { color: pal.muted, fontSize: 10 },
         },
@@ -1178,7 +1178,7 @@ export function buildGraphChartOption(
 
     return {
       title: { text: title, subtext: subText, left: "center", top: 6, textStyle: { fontSize: 12.5, fontWeight: 600, color: pal.text }, subtextStyle: subStyle },
-      grid: { left: 18, right: 20, top: 68, bottom: 38, containLabel: true },
+      grid: { left: compact ? 24 : 48, right: 20, top: 68, bottom: 38, containLabel: true },
       tooltip: {
         trigger: "axis",
         formatter: (par: any) => {
@@ -1198,7 +1198,7 @@ export function buildGraphChartOption(
         max: Number((maxPdfY * 1.2).toPrecision(4)),
         name: "Density",
         nameLocation: "middle",
-        nameGap: 50,
+        nameGap: 40,
         splitLine: { lineStyle: { color: pal.grid } },
         axisLabel: { color: pal.muted, fontSize: 10 },
       },
@@ -1885,7 +1885,7 @@ export function buildGraphChartOption(
     return {
       title: { text: title, left: "center", top: 6, textStyle: { fontSize: 12.5, fontWeight: 600, color: pal.text } },
       legend: showTsLegend ? { top: 28, left: "center", type: "scroll", textStyle: { color: pal.muted, fontSize: 10 } } : undefined,
-      grid: { left: 18, right: 20, top: showTsLegend ? 58 : 40, bottom: maxLen > 60 ? Math.max(axisCfg.bottomMargin, 52) : axisCfg.bottomMargin, containLabel: true },
+      grid: { left: 46, right: 20, top: showTsLegend ? 58 : 40, bottom: maxLen > 60 ? Math.max(axisCfg.bottomMargin, 52) : axisCfg.bottomMargin, containLabel: true },
       tooltip: {
         trigger: "axis",
         formatter: (par: any) => formatAxisSeriesTooltip(par),
@@ -1899,7 +1899,7 @@ export function buildGraphChartOption(
           : computeTightBounds(spec.ySeries.flatMap((s) => s.values), 0.12)),
         name: spec.yLabel,
         nameLocation: "middle",
-        nameGap: 44,
+        nameGap: 38,
         splitLine: { lineStyle: { color: pal.grid } },
         axisLabel: { color: pal.muted, fontSize: 11 },
       },
@@ -1989,7 +1989,7 @@ export function buildGraphChartOption(
     return {
       title: { text: title, left: "center", top: 6, textStyle: { fontSize: 12.5, fontWeight: 600, color: pal.text } },
       legend: showBarLegend ? { top: 28, left: "center", type: "scroll", textStyle: { color: pal.muted, fontSize: 10 } } : undefined,
-      grid: { left: 22, right: 20, top: showBarLegend ? 58 : 40, bottom: axisCfg.bottomMargin, containLabel: true },
+      grid: { left: 44, right: 20, top: showBarLegend ? 58 : 40, bottom: axisCfg.bottomMargin, containLabel: true },
       tooltip: {
         trigger: "axis",
         formatter: (par: any) =>
@@ -2010,7 +2010,7 @@ export function buildGraphChartOption(
         max: mode === "stacked100" ? 100 : undefined,
         name: mode === "stacked100" ? "%" : spec.yLabel || (isValuesTable ? spec.ySeries[0].name : summaryFn),
         nameLocation: "middle",
-        nameGap: 42,
+        nameGap: 36,
         splitLine: { lineStyle: { color: pal.grid } },
         axisLabel: { color: pal.muted, fontSize: 10, formatter: mode === "stacked100" ? "{value}%" : undefined },
       },

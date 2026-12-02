@@ -11,23 +11,31 @@ export interface DistMeta {
   key: CalcRandomDistKey;
   label: string;
   group: "continuous-basic" | "discrete" | "continuous-ext";
+  isDiscrete: boolean;
   probSupported: boolean;
+  hasCountMode?: boolean;
+  defaultCountMode?: "trials" | "nonevents";
   params: DistParamDef[];
 }
 
 export const CALC_DISTRIBUTIONS: DistMeta[] = [
-  // Group 1 (matching screenshot order)
+  // Group 1 (Continuous Basic)
   {
     key: "chi2",
     label: "Chi-Square",
     group: "continuous-basic",
+    isDiscrete: false,
     probSupported: true,
-    params: [{ key: "df", label: "Degrees of freedom (df)", defaultValue: 4, step: "any" }],
+    params: [
+      { key: "df", label: "Degrees of freedom (df)", defaultValue: 4, step: "any" },
+      { key: "nc", label: "Noncentrality parameter", defaultValue: 0, step: "any" },
+    ],
   },
   {
     key: "normal",
     label: "Normal",
     group: "continuous-basic",
+    isDiscrete: false,
     probSupported: true,
     params: [
       { key: "mean", label: "Mean (μ)", defaultValue: 0, step: "any" },
@@ -38,6 +46,7 @@ export const CALC_DISTRIBUTIONS: DistMeta[] = [
     key: "mvn",
     label: "Multivariate Normal",
     group: "continuous-basic",
+    isDiscrete: false,
     probSupported: false,
     params: [],
   },
@@ -45,23 +54,30 @@ export const CALC_DISTRIBUTIONS: DistMeta[] = [
     key: "f",
     label: "F",
     group: "continuous-basic",
+    isDiscrete: false,
     probSupported: true,
     params: [
       { key: "dfn", label: "Numerator df", defaultValue: 2, step: "any" },
       { key: "dfd", label: "Denominator df", defaultValue: 10, step: "any" },
+      { key: "nc", label: "Noncentrality parameter", defaultValue: 0, step: "any" },
     ],
   },
   {
     key: "t",
     label: "t",
     group: "continuous-basic",
+    isDiscrete: false,
     probSupported: true,
-    params: [{ key: "df", label: "Degrees of freedom (df)", defaultValue: 5, step: "any" }],
+    params: [
+      { key: "df", label: "Degrees of freedom (df)", defaultValue: 5, step: "any" },
+      { key: "nc", label: "Noncentrality parameter", defaultValue: 0, step: "any" },
+    ],
   },
   {
     key: "uniform",
     label: "Uniform",
     group: "continuous-basic",
+    isDiscrete: false,
     probSupported: true,
     params: [
       { key: "low", label: "Lower endpoint", defaultValue: 0, step: "any" },
@@ -74,6 +90,7 @@ export const CALC_DISTRIBUTIONS: DistMeta[] = [
     key: "bernoulli",
     label: "Bernoulli",
     group: "discrete",
+    isDiscrete: true,
     probSupported: false,
     params: [{ key: "p", label: "Event probability (p)", defaultValue: 0.5, step: "0.01" }],
   },
@@ -81,6 +98,7 @@ export const CALC_DISTRIBUTIONS: DistMeta[] = [
     key: "binomial",
     label: "Binomial",
     group: "discrete",
+    isDiscrete: true,
     probSupported: true,
     params: [
       { key: "trials", label: "Number of trials (n)", defaultValue: 10, step: "1" },
@@ -91,16 +109,22 @@ export const CALC_DISTRIBUTIONS: DistMeta[] = [
     key: "geometric",
     label: "Geometric",
     group: "discrete",
+    isDiscrete: true,
     probSupported: true,
+    hasCountMode: true,
+    defaultCountMode: "trials",
     params: [{ key: "p", label: "Event probability (p)", defaultValue: 0.5, step: "0.01" }],
   },
   {
     key: "negbinomial",
     label: "Negative Binomial",
     group: "discrete",
+    isDiscrete: true,
     probSupported: true,
+    hasCountMode: true,
+    defaultCountMode: "nonevents",
     params: [
-      { key: "r", label: "Successes target (r)", defaultValue: 5, step: "1" },
+      { key: "r", label: "Number of events (r)", defaultValue: 5, step: "1" },
       { key: "p", label: "Event probability (p)", defaultValue: 0.5, step: "0.01" },
     ],
   },
@@ -108,6 +132,7 @@ export const CALC_DISTRIBUTIONS: DistMeta[] = [
     key: "hypergeometric",
     label: "Hypergeometric",
     group: "discrete",
+    isDiscrete: true,
     probSupported: true,
     params: [
       { key: "pop_n", label: "Population size (N)", defaultValue: 50, step: "1" },
@@ -119,14 +144,16 @@ export const CALC_DISTRIBUTIONS: DistMeta[] = [
     key: "discrete",
     label: "Discrete",
     group: "discrete",
-    probSupported: false,
+    isDiscrete: true,
+    probSupported: true,
     params: [],
   },
   {
     key: "integer",
     label: "Integer",
     group: "discrete",
-    probSupported: false,
+    isDiscrete: true,
+    probSupported: true,
     params: [
       { key: "low", label: "Minimum value", defaultValue: 1, step: "1" },
       { key: "high", label: "Maximum value", defaultValue: 10, step: "1" },
@@ -136,6 +163,7 @@ export const CALC_DISTRIBUTIONS: DistMeta[] = [
     key: "poisson",
     label: "Poisson",
     group: "discrete",
+    isDiscrete: true,
     probSupported: true,
     params: [{ key: "mean", label: "Mean (λ)", defaultValue: 5, step: "any" }],
   },
@@ -145,6 +173,7 @@ export const CALC_DISTRIBUTIONS: DistMeta[] = [
     key: "beta",
     label: "Beta",
     group: "continuous-ext",
+    isDiscrete: false,
     probSupported: true,
     params: [
       { key: "a", label: "First shape parameter (α)", defaultValue: 2, step: "any" },
@@ -155,6 +184,7 @@ export const CALC_DISTRIBUTIONS: DistMeta[] = [
     key: "cauchy",
     label: "Cauchy",
     group: "continuous-ext",
+    isDiscrete: false,
     probSupported: true,
     params: [
       { key: "loc", label: "Location", defaultValue: 0, step: "any" },
@@ -165,23 +195,30 @@ export const CALC_DISTRIBUTIONS: DistMeta[] = [
     key: "exponential",
     label: "Exponential",
     group: "continuous-ext",
+    isDiscrete: false,
     probSupported: true,
-    params: [{ key: "scale", label: "Scale (mean)", defaultValue: 1, step: "any" }],
+    params: [
+      { key: "scale", label: "Scale (mean when threshold = 0)", defaultValue: 1, step: "any" },
+      { key: "threshold", label: "Threshold", defaultValue: 0, step: "any" },
+    ],
   },
   {
     key: "gamma",
     label: "Gamma",
     group: "continuous-ext",
+    isDiscrete: false,
     probSupported: true,
     params: [
       { key: "shape", label: "Shape", defaultValue: 2, step: "any" },
       { key: "scale", label: "Scale", defaultValue: 1, step: "any" },
+      { key: "threshold", label: "Threshold", defaultValue: 0, step: "any" },
     ],
   },
   {
     key: "laplace",
     label: "Laplace",
     group: "continuous-ext",
+    isDiscrete: false,
     probSupported: true,
     params: [
       { key: "loc", label: "Location", defaultValue: 0, step: "any" },
@@ -192,6 +229,7 @@ export const CALC_DISTRIBUTIONS: DistMeta[] = [
     key: "lev",
     label: "Largest Extreme Value",
     group: "continuous-ext",
+    isDiscrete: false,
     probSupported: true,
     params: [
       { key: "loc", label: "Location", defaultValue: 0, step: "any" },
@@ -202,6 +240,7 @@ export const CALC_DISTRIBUTIONS: DistMeta[] = [
     key: "logistic",
     label: "Logistic",
     group: "continuous-ext",
+    isDiscrete: false,
     probSupported: true,
     params: [
       { key: "loc", label: "Location", defaultValue: 0, step: "any" },
@@ -212,26 +251,31 @@ export const CALC_DISTRIBUTIONS: DistMeta[] = [
     key: "loglogistic",
     label: "Loglogistic",
     group: "continuous-ext",
+    isDiscrete: false,
     probSupported: true,
     params: [
-      { key: "shape", label: "Shape", defaultValue: 2, step: "any" },
+      { key: "loc", label: "Location", defaultValue: 0, step: "any" },
       { key: "scale", label: "Scale", defaultValue: 1, step: "any" },
+      { key: "threshold", label: "Threshold", defaultValue: 0, step: "any" },
     ],
   },
   {
     key: "lognormal",
     label: "Lognormal",
     group: "continuous-ext",
+    isDiscrete: false,
     probSupported: true,
     params: [
-      { key: "loc", label: "Location (log mean)", defaultValue: 0, step: "any" },
-      { key: "scale", label: "Scale (log stdev)", defaultValue: 1, step: "any" },
+      { key: "loc", label: "Location", defaultValue: 0, step: "any" },
+      { key: "scale", label: "Scale", defaultValue: 1, step: "any" },
+      { key: "threshold", label: "Threshold", defaultValue: 0, step: "any" },
     ],
   },
   {
     key: "sev",
     label: "Smallest Extreme Value",
     group: "continuous-ext",
+    isDiscrete: false,
     probSupported: true,
     params: [
       { key: "loc", label: "Location", defaultValue: 0, step: "any" },
@@ -242,6 +286,7 @@ export const CALC_DISTRIBUTIONS: DistMeta[] = [
     key: "triangular",
     label: "Triangular",
     group: "continuous-ext",
+    isDiscrete: false,
     probSupported: true,
     params: [
       { key: "low", label: "Lower endpoint", defaultValue: 0, step: "any" },
@@ -253,16 +298,22 @@ export const CALC_DISTRIBUTIONS: DistMeta[] = [
     key: "weibull",
     label: "Weibull",
     group: "continuous-ext",
+    isDiscrete: false,
     probSupported: true,
     params: [
       { key: "shape", label: "Shape", defaultValue: 2, step: "any" },
       { key: "scale", label: "Scale", defaultValue: 1, step: "any" },
+      { key: "threshold", label: "Threshold", defaultValue: 0, step: "any" },
     ],
   },
 ];
 
 export const PROB_DISTRIBUTIONS = CALC_DISTRIBUTIONS.filter(
   (d): d is DistMeta & { key: CalcProbDistKey } => d.probSupported
+);
+
+export const PROB_PLOT_DISTRIBUTIONS = PROB_DISTRIBUTIONS.filter(
+  (d) => d.key !== "discrete"
 );
 
 export const PATTERNED_MENU_ITEMS: { id: CalcToolId; label: string }[] = [

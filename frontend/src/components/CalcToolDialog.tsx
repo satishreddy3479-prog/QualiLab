@@ -227,9 +227,13 @@ export const CalcToolDialog: React.FC<Props> = ({
   const [discProbs, setDiscProbs] = useState<string>("0.1, 0.2, 0.4, 0.3");
 
   // Prob dist mode
-  const [probMode, setProbMode] = useState<"pdf" | "cdf" | "invcdf">("cdf");
+  const [probMode, setProbMode] = useState<"pdf" | "cdf" | "invcdf">("pdf");
   const [probInputKind, setProbInputKind] = useState<"constant" | "column">("constant");
-  const [probConstant, setProbConstant] = useState<string>("0");
+  const [probConstant, setProbConstant] = useState<string>("1");
+  const [countMode, setCountMode] = useState<"trials" | "nonevents">("trials");
+  const [discInputMode, setDiscInputMode] = useState<"manual" | "columns">("manual");
+  const [discValCol, setDiscValCol] = useState<string>(nonEmptyCols[0]?.id ?? "C1");
+  const [discProbCol, setDiscProbCol] = useState<string>(nonEmptyCols[1]?.id ?? nonEmptyCols[0]?.id ?? "C1");
 
   // Resampling
   const [bootStat, setBootStat] = useState<"mean" | "median" | "stdev" | "variance" | "iqr" | "sum">("mean");
@@ -275,6 +279,17 @@ export const CalcToolDialog: React.FC<Props> = ({
     () => CALC_DISTRIBUTIONS.find((d) => d.key === activeDistKey) ?? CALC_DISTRIBUTIONS[1],
     [activeDistKey]
   );
+
+  useEffect(() => {
+    setCountMode(activeDistMeta.defaultCountMode ?? "trials");
+    if (activeDistMeta.key === "normal" || activeDistMeta.key === "t" || activeDistMeta.key === "laplace" || activeDistMeta.key === "logistic" || activeDistMeta.key === "cauchy" || activeDistMeta.key === "lev" || activeDistMeta.key === "sev") {
+      setProbConstant("0");
+    } else if (activeDistMeta.key === "beta" || activeDistMeta.key === "uniform") {
+      setProbConstant("0.5");
+    } else {
+      setProbConstant("1");
+    }
+  }, [activeDistMeta]);
 
   const toggleCol = (list: string[], setList: React.Dispatch<React.SetStateAction<string[]>>, cid: string) => {
     setList(list.includes(cid) ? list.filter((x) => x !== cid) : [...list, cid]);
@@ -330,17 +345,28 @@ export const CalcToolDialog: React.FC<Props> = ({
       return { means, cov: covRows };
     }
     if (activeDistKey === "discrete") {
+      if (discInputMode === "columns") {
+        const vCol = worksheet.columns.find((c) => c.id === discValCol);
+        const pCol = worksheet.columns.find((c) => c.id === discProbCol);
+        if (!vCol || !pCol) throw new Error("Select both Values and Probabilities columns.");
+        const values = trimTrailing(vCol.values).map(Number);
+        const probs = trimTrailing(pCol.values).map(Number);
+        return { values, probs };
+      }
       const values = discVals.split(/[\s,;]+/).map((s) => s.trim()).filter(Boolean).map(Number);
       const probs = discProbs.split(/[\s,;]+/).map((s) => s.trim()).filter(Boolean).map(Number);
       return { values, probs };
     }
-    const out: Record<string, number> = {};
+    const out: Record<string, unknown> = {};
     for (const p of activeDistMeta.params) {
       const val = Number(distParams[p.key] ?? p.defaultValue);
       if (!Number.isFinite(val)) {
         throw new Error(`Invalid numeric value for ${p.label}.`);
       }
       out[p.key] = val;
+    }
+    if (activeDistMeta.hasCountMode) {
+      out.count_mode = countMode;
     }
     return out;
   };
@@ -805,30 +831,86 @@ export const CalcToolDialog: React.FC<Props> = ({
           </div>
         </div>
       ) : activeDistKey === "discrete" ? (
-        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
-          <div className="field-row">
-            <label>Values (comma-separated):</label>
-            <input className="mt-input" value={discVals} onChange={(e) => setDiscVals(e.target.value)} />
+        <div style={{ display: "grid", gap: 8 }}>
+          <div style={{ display: "flex", gap: 14, fontSize: 12 }}>
+            <label style={{ display: "inline-flex", alignItems: "center", gap: 5, cursor: "pointer" }}>
+              <input
+                type="radio"
+                name="discSource"
+                checked={discInputMode === "columns"}
+                onChange={() => setDiscInputMode("columns")}
+              />
+              From worksheet columns (Values in / Probabilities in)
+            </label>
+            <label style={{ display: "inline-flex", alignItems: "center", gap: 5, cursor: "pointer" }}>
+              <input
+                type="radio"
+                name="discSource"
+                checked={discInputMode === "manual"}
+                onChange={() => setDiscInputMode("manual")}
+              />
+              Enter values &amp; probabilities inline
+            </label>
           </div>
-          <div className="field-row">
-            <label>Probabilities (sum = 1.0):</label>
-            <input className="mt-input" value={discProbs} onChange={(e) => setDiscProbs(e.target.value)} />
-          </div>
+          {discInputMode === "columns" ? (
+            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
+              {renderSingleColSelect("Values in:", discValCol, setDiscValCol)}
+              {renderSingleColSelect("Probabilities in:", discProbCol, setDiscProbCol)}
+            </div>
+          ) : (
+            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
+              <div className="field-row">
+                <label>Values (comma-separated):</label>
+                <input className="mt-input" value={discVals} onChange={(e) => setDiscVals(e.target.value)} />
+              </div>
+              <div className="field-row">
+                <label>Probabilities (sum = 1.0):</label>
+                <input className="mt-input" value={discProbs} onChange={(e) => setDiscProbs(e.target.value)} />
+              </div>
+            </div>
+          )}
         </div>
       ) : (
-        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
-          {activeDistMeta.params.map((p) => (
-            <div key={p.key} className="field-row">
-              <label>{p.label}:</label>
-              <input
-                type="number"
-                step={p.step ?? "any"}
-                className="mt-input"
-                value={distParams[p.key] ?? String(p.defaultValue)}
-                onChange={(e) => setDistParams((prev) => ({ ...prev, [p.key]: e.target.value }))}
-              />
+        <div style={{ display: "grid", gap: 8 }}>
+          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
+            {activeDistMeta.params.map((p) => (
+              <div key={p.key} className="field-row">
+                <label>{p.label}:</label>
+                <input
+                  type="number"
+                  step={p.step ?? "any"}
+                  className="mt-input"
+                  value={distParams[p.key] ?? String(p.defaultValue)}
+                  onChange={(e) => setDistParams((prev) => ({ ...prev, [p.key]: e.target.value }))}
+                />
+              </div>
+            ))}
+          </div>
+          {activeDistMeta.hasCountMode && (
+            <div style={{ display: "flex", gap: 16, fontSize: 12, alignItems: "center", paddingTop: 2 }}>
+              <span style={{ fontWeight: 600, color: "var(--mt-text-muted)" }}>Model:</span>
+              <label style={{ display: "inline-flex", alignItems: "center", gap: 5, cursor: "pointer" }}>
+                <input
+                  type="radio"
+                  name="countMode"
+                  checked={countMode === "trials"}
+                  onChange={() => setCountMode("trials")}
+                />
+                {activeDistKey === "geometric"
+                  ? "Total number of trials (X ≥ 1)"
+                  : "Total number of trials (X ≥ r)"}
+              </label>
+              <label style={{ display: "inline-flex", alignItems: "center", gap: 5, cursor: "pointer" }}>
+                <input
+                  type="radio"
+                  name="countMode"
+                  checked={countMode === "nonevents"}
+                  onChange={() => setCountMode("nonevents")}
+                />
+                Number of non-events / failures (X ≥ 0)
+              </label>
             </div>
-          ))}
+          )}
         </div>
       )}
     </>
@@ -1227,54 +1309,110 @@ export const CalcToolDialog: React.FC<Props> = ({
           {/* PROBABILITY DISTRIBUTIONS (PDF / CDF / INVCDF) */}
           {(toolId === "calc-prob-dist" || toolId.startsWith("calc-prob-")) && (
             <div style={{ display: "grid", gap: 10 }}>
-              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
-                <div className="field-row">
-                  <label>Distribution:</label>
-                  <select
-                    className="mt-select"
-                    value={probDist}
-                    onChange={(e) => {
-                      const next = e.target.value as CalcProbDistKey;
-                      setProbDist(next);
-                      setDistParams(buildDefaultParams(next));
-                    }}
-                  >
-                    {PROB_DISTRIBUTIONS.map((d) => (
-                      <option key={d.key} value={d.key}>{d.label}</option>
-                    ))}
-                  </select>
-                </div>
-                <div className="field-row">
-                  <label>Calculation mode:</label>
-                  <select className="mt-select" value={probMode} onChange={(e) => setProbMode(e.target.value as any)}>
-                    <option value="pdf">Probability density / mass (f(x) or P(X = x))</option>
-                    <option value="cdf">Cumulative probability P(X ≤ x)</option>
-                    <option value="invcdf">Inverse cumulative probability (Quantile)</option>
-                  </select>
-                </div>
+              <div className="field-row">
+                <label>Distribution:</label>
+                <select
+                  className="mt-select"
+                  value={probDist}
+                  onChange={(e) => {
+                    const next = e.target.value as CalcProbDistKey;
+                    setProbDist(next);
+                    setDistParams(buildDefaultParams(next));
+                  }}
+                >
+                  {PROB_DISTRIBUTIONS.map((d) => (
+                    <option key={d.key} value={d.key}>{d.label}</option>
+                  ))}
+                </select>
+              </div>
+
+              <div
+                style={{
+                  display: "flex",
+                  flexDirection: "column",
+                  gap: 5,
+                  padding: "8px 10px",
+                  borderRadius: 6,
+                  border: "1px solid var(--mt-border)",
+                  background: "var(--mt-surface-alt)",
+                  fontSize: 12,
+                }}
+              >
+                <label style={{ display: "inline-flex", alignItems: "center", gap: 6, cursor: "pointer" }}>
+                  <input type="radio" name="probMode" checked={probMode === "pdf"} onChange={() => setProbMode("pdf")} />
+                  <span>
+                    {activeDistMeta.isDiscrete
+                      ? "Probability — P(X = x)"
+                      : "Probability density — f(x)"}
+                  </span>
+                </label>
+                <label style={{ display: "inline-flex", alignItems: "center", gap: 6, cursor: "pointer" }}>
+                  <input type="radio" name="probMode" checked={probMode === "cdf"} onChange={() => setProbMode("cdf")} />
+                  <span>Cumulative probability — P(X ≤ x)</span>
+                </label>
+                <label style={{ display: "inline-flex", alignItems: "center", gap: 6, cursor: "pointer" }}>
+                  <input type="radio" name="probMode" checked={probMode === "invcdf"} onChange={() => setProbMode("invcdf")} />
+                  <span>Inverse cumulative probability — Quantile for P(X ≤ x)</span>
+                </label>
               </div>
 
               {renderDistParamInputs()}
 
-              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
-                <div className="field-row">
-                  <label>Input source:</label>
-                  <select className="mt-select" value={probInputKind} onChange={(e) => setProbInputKind(e.target.value as any)}>
-                    <option value="constant">Input constant</option>
-                    <option value="column">Input column</option>
+              <div
+                style={{
+                  display: "grid",
+                  gridTemplateColumns: "1fr 1fr",
+                  gap: 10,
+                  padding: "8px 10px",
+                  borderRadius: 6,
+                  border: "1px solid var(--mt-border)",
+                }}
+              >
+                <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+                  <label style={{ display: "inline-flex", alignItems: "center", gap: 6, fontSize: 12, fontWeight: 600, cursor: "pointer" }}>
+                    <input
+                      type="radio"
+                      name="probInputKind"
+                      checked={probInputKind === "column"}
+                      onChange={() => setProbInputKind("column")}
+                    />
+                    Input column
+                  </label>
+                  <select
+                    className="mt-select"
+                    disabled={probInputKind !== "column"}
+                    value={singleCol}
+                    onChange={(e) => setSingleCol(e.target.value)}
+                  >
+                    {nonEmptyCols.length === 0 && <option value="">(No populated columns)</option>}
+                    {nonEmptyCols.map((c) => (
+                      <option key={c.id} value={c.id}>
+                        {formatColumnDisplay(c)}
+                      </option>
+                    ))}
                   </select>
                 </div>
-                {probInputKind === "constant" ? (
-                  <div className="field-row">
-                    <label>{probMode === "invcdf" ? "Probability (0..1):" : "Value x:"}</label>
-                    <input className="mt-input" value={probConstant} onChange={(e) => setProbConstant(e.target.value)} />
-                  </div>
-                ) : (
-                  renderSingleColSelect("Input column:", singleCol, setSingleCol)
-                )}
+
+                <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+                  <label style={{ display: "inline-flex", alignItems: "center", gap: 6, fontSize: 12, fontWeight: 600, cursor: "pointer" }}>
+                    <input
+                      type="radio"
+                      name="probInputKind"
+                      checked={probInputKind === "constant"}
+                      onChange={() => setProbInputKind("constant")}
+                    />
+                    {probMode === "invcdf" ? "Input constant (Probability 0..1)" : "Input constant"}
+                  </label>
+                  <input
+                    className="mt-input"
+                    disabled={probInputKind !== "constant"}
+                    value={probConstant}
+                    onChange={(e) => setProbConstant(e.target.value)}
+                  />
+                </div>
               </div>
 
-              {renderTargetColSelect("Optional storage column:", storeInCol, setStoreInCol, true)}
+              {renderTargetColSelect("Optional storage:", storeInCol, setStoreInCol, true)}
             </div>
           )}
 

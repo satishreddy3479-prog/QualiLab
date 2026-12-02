@@ -148,7 +148,7 @@ export type CalcRandomDistKey =
 
 export type CalcProbDistKey = Exclude<
   CalcRandomDistKey,
-  "mvn" | "bernoulli" | "discrete" | "integer"
+  "mvn" | "bernoulli"
 >;
 
 export type CalcToolId =

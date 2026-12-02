@@ -2943,16 +2943,16 @@ def api_graph_prob_plot_suite(req: ProbPlotSuiteRequest) -> dict[str, Any]:
 
 class ProbDistPlotRequest(BaseModel):
     distribution: str = "normal"
-    params: dict[str, float] = Field(default_factory=dict)
+    params: dict[str, Any] = Field(default_factory=dict)
     shade_mode: Literal["x", "probability"] = "probability"
     tail: Literal["left", "right", "both", "middle"] = "right"
     x1: float | None = None
     x2: float | None = None
     prob: float | None = 0.05
     view_mode: Literal["single", "probability", "vary_params", "two_distributions"] = "probability"
-    compare_params: list[dict[str, float]] | None = None
+    compare_params: list[dict[str, Any]] | None = None
     second_distribution: str | None = None
-    second_params: dict[str, float] | None = None
+    second_params: dict[str, Any] | None = None
 
 
 @app.post("/api/graph/probability-distribution")

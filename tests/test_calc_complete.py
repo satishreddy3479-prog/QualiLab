@@ -291,20 +291,121 @@ def test_probability_distributions_exact_references():
     )
     assert math.isclose(norm_inv["rows"][0]["result"], 1.959963984540054, abs_tol=1e-9)
 
-    # Continuous PDF/CDF round-trip across distributions
+    # Continuous PDF/CDF round-trip across distributions (including Threshold & Noncentrality)
     for d, params, p_probe in [
-        ("exponential", {"scale": 2.0}, 0.6),
-        ("weibull", {"shape": 2.5, "scale": 10.0}, 0.7),
-        ("gamma", {"shape": 3.0, "scale": 1.5}, 0.4),
-        ("chi2", {"df": 6.0}, 0.8),
-        ("t", {"df": 7.0}, 0.9),
-        ("f", {"dfn": 4.0, "dfd": 12.0}, 0.85),
+        ("exponential", {"scale": 2.0, "threshold": 10.0}, 0.6),
+        ("weibull", {"shape": 2.5, "scale": 10.0, "threshold": 5.0}, 0.7),
+        ("gamma", {"shape": 3.0, "scale": 1.5, "threshold": -2.0}, 0.4),
+        ("chi2", {"df": 6.0, "nc": 2.5}, 0.8),
+        ("t", {"df": 7.0, "nc": 1.5}, 0.9),
+        ("f", {"dfn": 4.0, "dfd": 12.0, "nc": 3.0}, 0.85),
         ("beta", {"a": 2.0, "b": 5.0}, 0.3),
-        ("lognormal", {"loc": 1.0, "scale": 0.4}, 0.5),
+        ("lognormal", {"loc": 1.0, "scale": 0.4, "threshold": 3.0}, 0.5),
+        ("loglogistic", {"loc": 0.0, "scale": 1.0, "threshold": 10.0}, 0.5),
+        ("logistic", {"loc": 2.0, "scale": 1.5}, 0.75),
+        ("laplace", {"loc": 0.0, "scale": 2.0}, 0.25),
+        ("cauchy", {"loc": 0.0, "scale": 1.0}, 0.75),
+        ("lev", {"loc": 10.0, "scale": 2.0}, 0.6),
+        ("sev", {"loc": 10.0, "scale": 2.0}, 0.4),
+        ("triangular", {"low": 0.0, "mode": 2.0, "high": 10.0}, 0.6),
+        ("uniform", {"low": -1.0, "high": 3.0}, 0.5),
     ]:
         q = evaluate_probability_distribution(d, "invcdf", params, input_constant=p_probe)["rows"][0]["result"]
         back = evaluate_probability_distribution(d, "cdf", params, input_constant=q)["rows"][0]["result"]
         assert math.isclose(back, p_probe, abs_tol=1e-7), d
+
+    # Exact Poisson(mean=3, x=1) PMF = 3 * e^-3 = 0.1493612051...
+    pois_pmf = evaluate_probability_distribution("poisson", "pdf", {"mean": 3}, input_constant=1)
+    assert pois_pmf["is_discrete"] is True
+    assert math.isclose(pois_pmf["rows"][0]["result"], 3.0 * math.exp(-3.0), abs_tol=1e-9)
+
+    # Loglogistic Minitab median at threshold + exp(loc) = 10 + 1 = 11 -> CDF = 0.5
+    ll_med = evaluate_probability_distribution("loglogistic", "cdf", {"loc": 0.0, "scale": 0.5, "threshold": 10.0}, input_constant=11.0)
+    assert math.isclose(ll_med["rows"][0]["result"], 0.5, abs_tol=1e-12)
+
+    # Geometric & Negative Binomial: trials vs non-events exact shift identity
+    geom_trials = evaluate_probability_distribution("geometric", "pdf", {"p": 0.3, "count_mode": "trials"}, input_constant=3)["rows"][0]["result"]
+    geom_fail = evaluate_probability_distribution("geometric", "pdf", {"p": 0.3, "count_mode": "nonevents"}, input_constant=2)["rows"][0]["result"]
+    assert math.isclose(geom_trials, geom_fail, abs_tol=1e-12)
+    assert math.isclose(geom_trials, (0.7 ** 2) * 0.3, abs_tol=1e-12)
+
+    nb_trials = evaluate_probability_distribution("negbinomial", "pdf", {"r": 3, "p": 0.4, "count_mode": "trials"}, input_constant=5)["rows"][0]["result"]
+    nb_fail = evaluate_probability_distribution("negbinomial", "pdf", {"r": 3, "p": 0.4, "count_mode": "nonevents"}, input_constant=2)["rows"][0]["result"]
+    assert math.isclose(nb_trials, nb_fail, abs_tol=1e-12)
+
+    # Integer discrete uniform [1..6]
+    int_pmf = evaluate_probability_distribution("integer", "pdf", {"low": 1, "high": 6}, input_constant=4)
+    assert math.isclose(int_pmf["rows"][0]["result"], 1.0 / 6.0, abs_tol=1e-12)
+    int_cdf = evaluate_probability_distribution("integer", "cdf", {"low": 1, "high": 6}, input_constant=4)
+    assert math.isclose(int_cdf["rows"][0]["result"], 4.0 / 6.0, abs_tol=1e-12)
+
+    # Custom Discrete arbitrary real values
+    disc_res = evaluate_probability_distribution(
+        "discrete",
+        "cdf",
+        {"values": [1.5, 2.5, 5.0], "probs": [0.2, 0.5, 0.3]},
+        values=[1.5, 2.5, 5.0],
+    )
+    assert [round(r["result"], 6) for r in disc_res["rows"]] == [0.2, 0.7, 1.0]
+    disc_inv = evaluate_probability_distribution(
+        "discrete",
+        "invcdf",
+        {"values": [1.5, 2.5, 5.0], "probs": [0.2, 0.5, 0.3]},
+        input_constant=0.6,
+    )
+    assert disc_inv["rows"][0]["result"] == 2.5
+
+
+def test_graph_probability_distribution_all_23_and_sub_options():
+    # All 23 Minitab Graph > Probability Distribution Plot distributions render cleanly
+    dist_cases = [
+        ("normal", {"mean": 0, "stdev": 1}),
+        ("chi2", {"df": 5, "nc": 1.0}),
+        ("t", {"df": 8, "nc": 0.5}),
+        ("f", {"dfn": 3, "dfd": 15, "nc": 1.0}),
+        ("uniform", {"low": 0, "high": 10}),
+        ("binomial", {"trials": 20, "p": 0.3}),
+        ("geometric", {"p": 0.4, "count_mode": "trials"}),
+        ("geometric", {"p": 0.4, "count_mode": "nonevents"}),
+        ("negbinomial", {"r": 4, "p": 0.5, "count_mode": "trials"}),
+        ("hypergeometric", {"pop_n": 40, "m_good": 15, "sample_n": 8}),
+        ("integer", {"low": 1, "high": 6}),
+        ("poisson", {"mean": 42}),
+        ("beta", {"a": 2, "b": 4}),
+        ("cauchy", {"loc": 0, "scale": 1}),
+        ("exponential", {"scale": 2, "threshold": 5}),
+        ("gamma", {"shape": 2, "scale": 3, "threshold": 1}),
+        ("laplace", {"loc": 0, "scale": 1}),
+        ("lev", {"loc": 0, "scale": 1}),
+        ("logistic", {"loc": 0, "scale": 1}),
+        ("loglogistic", {"loc": 0, "scale": 0.5, "threshold": 2}),
+        ("lognormal", {"loc": 0, "scale": 0.6, "threshold": 1}),
+        ("sev", {"loc": 0, "scale": 1}),
+        ("triangular", {"low": 0, "mode": 2, "high": 5}),
+        ("weibull", {"shape": 2, "scale": 10, "threshold": 5}),
+    ]
+    for dname, dparams in dist_cases:
+        resp = client.post(
+            "/api/graph/probability-distribution",
+            json={"distribution": dname, "params": dparams, "view_mode": "probability", "shade_mode": "probability", "tail": "right", "prob": 0.05},
+        )
+        assert resp.status_code == 200, (dname, resp.text)
+        body = resp.json()
+        assert len(body["xs"]) > 0
+        assert 0.0 <= body["shaded_prob"] <= 1.0
+
+    # Vary Parameters with 3 curves cleanly
+    r_vary3 = client.post(
+        "/api/graph/probability-distribution",
+        json={
+            "distribution": "normal",
+            "params": {"mean": 0, "stdev": 1},
+            "view_mode": "vary_params",
+            "compare_params": [{"mean": 1.5, "stdev": 1}, {"mean": 3.0, "stdev": 1.5}],
+        },
+    )
+    assert r_vary3.status_code == 200
+    assert len(r_vary3.json()["extra_series"]) == 3
 
 
 # ---------------------------------------------------------------------------

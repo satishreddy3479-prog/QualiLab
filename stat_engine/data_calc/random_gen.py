@@ -127,22 +127,35 @@ def generate_random_distribution(
 
     if distribution == "chi2":
         df = _f(params, "df", 1.0)
+        nc = _f(params, "nc", 0.0)
         if df <= 0:
             raise ValidationError("Chi-Square df must be > 0.")
-        return {"columns": [rng.chisquare(df=df, size=n).tolist()]}
+        if nc < 0:
+            raise ValidationError("Chi-Square noncentrality parameter must be >= 0.")
+        if nc <= 1e-12:
+            return {"columns": [rng.chisquare(df=df, size=n).tolist()]}
+        return {"columns": [sp_stats.ncx2.rvs(df=df, nc=nc, size=n, random_state=rng).tolist()]}
 
     if distribution == "f":
         dfn = _f(params, "dfn", 2.0)
         dfd = _f(params, "dfd", 10.0)
+        nc = _f(params, "nc", 0.0)
         if dfn <= 0 or dfd <= 0:
             raise ValidationError("F distribution degrees of freedom must be > 0.")
-        return {"columns": [rng.f(dfnum=dfn, dfden=dfd, size=n).tolist()]}
+        if nc < 0:
+            raise ValidationError("F noncentrality parameter must be >= 0.")
+        if nc <= 1e-12:
+            return {"columns": [rng.f(dfnum=dfn, dfden=dfd, size=n).tolist()]}
+        return {"columns": [sp_stats.ncf.rvs(dfn=dfn, dfd=dfd, nc=nc, size=n, random_state=rng).tolist()]}
 
     if distribution == "t":
         df = _f(params, "df", 5.0)
+        nc = _f(params, "nc", 0.0)
         if df <= 0:
             raise ValidationError("Student's t df must be > 0.")
-        return {"columns": [rng.standard_t(df=df, size=n).tolist()]}
+        if abs(nc) <= 1e-12:
+            return {"columns": [rng.standard_t(df=df, size=n).tolist()]}
+        return {"columns": [sp_stats.nct.rvs(df=df, nc=nc, size=n, random_state=rng).tolist()]}
 
     if distribution == "uniform":
         lo = _f(params, "low", 0.0)
@@ -166,15 +179,25 @@ def generate_random_distribution(
 
     if distribution == "geometric":
         p = _f(params, "p", 0.5)
+        mode = str(params.get("count_mode", "trials")).strip().lower()
         if not (0.0 < p <= 1.0):
             raise ValidationError("Geometric event probability p must be in (0, 1].")
-        return {"columns": [rng.geometric(p=p, size=n).tolist()]}
+        draws = rng.geometric(p=p, size=n)
+        if mode == "nonevents":
+            draws = draws - 1
+        return {"columns": [draws.tolist()]}
 
     if distribution == "negbinomial":
         r = _f(params, "r", 5.0)
         p = _f(params, "p", 0.5)
+        mode = str(params.get("count_mode", "nonevents")).strip().lower()
         if r <= 0 or not (0.0 < p <= 1.0):
             raise ValidationError("Negative Binomial requires r > 0 and p in (0, 1].")
+        if mode == "trials":
+            r_int = int(round(r))
+            if r_int < 1 or abs(r - r_int) > 1e-9:
+                raise ValidationError("Negative Binomial (Total trials) requires integer events r >= 1.")
+            return {"columns": [(r_int + rng.negative_binomial(n=r_int, p=p, size=n)).tolist()]}
         return {"columns": [rng.negative_binomial(n=r, p=p, size=n).tolist()]}
 
     if distribution == "hypergeometric":
@@ -234,16 +257,18 @@ def generate_random_distribution(
 
     if distribution == "exponential":
         scale = _f(params, "scale", 1.0)
+        thresh = _f(params, "threshold", 0.0)
         if scale <= 0:
             raise ValidationError("Exponential scale/mean must be > 0.")
-        return {"columns": [rng.exponential(scale=scale, size=n).tolist()]}
+        return {"columns": [(thresh + rng.exponential(scale=scale, size=n)).tolist()]}
 
     if distribution == "gamma":
         shape = _f(params, "shape", 2.0)
         scale = _f(params, "scale", 1.0)
+        thresh = _f(params, "threshold", 0.0)
         if shape <= 0 or scale <= 0:
             raise ValidationError("Gamma shape and scale must be > 0.")
-        return {"columns": [rng.gamma(shape=shape, scale=scale, size=n).tolist()]}
+        return {"columns": [(thresh + rng.gamma(shape=shape, scale=scale, size=n)).tolist()]}
 
     if distribution == "laplace":
         loc = _f(params, "loc", 0.0)
@@ -267,18 +292,26 @@ def generate_random_distribution(
         return {"columns": [rng.logistic(loc=loc, scale=scale, size=n).tolist()]}
 
     if distribution == "loglogistic":
-        shape = _f(params, "shape", 2.0)
-        scale = _f(params, "scale", 1.0)
-        if shape <= 0 or scale <= 0:
-            raise ValidationError("Loglogistic shape and scale must be > 0.")
-        return {"columns": [sp_stats.fisk.rvs(shape, loc=0.0, scale=scale, size=n, random_state=rng).tolist()]}
+        thresh = _f(params, "threshold", 0.0)
+        if "loc" not in params and "shape" in params:
+            shape = _f(params, "shape", 2.0)
+            scale = _f(params, "scale", 1.0)
+            if shape <= 0 or scale <= 0:
+                raise ValidationError("Loglogistic shape and scale must be > 0.")
+            return {"columns": [sp_stats.fisk.rvs(shape, loc=thresh, scale=scale, size=n, random_state=rng).tolist()]}
+        loc_mu = _f(params, "loc", 0.0)
+        scale_sig = _f(params, "scale", 1.0)
+        if scale_sig <= 0:
+            raise ValidationError("Loglogistic scale must be > 0.")
+        return {"columns": [sp_stats.fisk.rvs(1.0 / scale_sig, loc=thresh, scale=float(np.exp(loc_mu)), size=n, random_state=rng).tolist()]}
 
     if distribution == "lognormal":
         loc_mu = _f(params, "loc", 0.0)
         scale_sd = _f(params, "scale", 1.0)
+        thresh = _f(params, "threshold", 0.0)
         if scale_sd <= 0:
             raise ValidationError("Lognormal scale (sigma) must be > 0.")
-        return {"columns": [rng.lognormal(mean=loc_mu, sigma=scale_sd, size=n).tolist()]}
+        return {"columns": [(thresh + rng.lognormal(mean=loc_mu, sigma=scale_sd, size=n)).tolist()]}
 
     if distribution == "sev":
         loc = _f(params, "loc", 0.0)
@@ -298,8 +331,9 @@ def generate_random_distribution(
     if distribution == "weibull":
         shape = _f(params, "shape", 2.0)
         scale = _f(params, "scale", 1.0)
+        thresh = _f(params, "threshold", 0.0)
         if shape <= 0 or scale <= 0:
             raise ValidationError("Weibull shape and scale must be > 0.")
-        return {"columns": [(scale * rng.weibull(a=shape, size=n)).tolist()]}
+        return {"columns": [(thresh + scale * rng.weibull(a=shape, size=n)).tolist()]}
 
     raise ValidationError(f"Unsupported distribution '{distribution}'.")

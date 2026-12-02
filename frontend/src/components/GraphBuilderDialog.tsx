@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { CalcProbDistKey, WorksheetColumn } from "../types/minitab";
-import { PROB_DISTRIBUTIONS } from "../utils/calcMenu";
+import { PROB_PLOT_DISTRIBUTIONS } from "../utils/calcMenu";
 import {
   ContourGridResponse,
   CorrelogramResponse,
@@ -37,12 +37,26 @@ interface GraphBuilderDialogProps {
 const FLAT_CHART_TYPES = GRAPH_MENU_GROUPS.flatMap((g) => g.items);
 
 function buildProbDefaults(key: CalcProbDistKey, variant = 0): Record<string, string> {
-  const meta = PROB_DISTRIBUTIONS.find((d) => d.key === key) ?? PROB_DISTRIBUTIONS[1];
+  const meta = PROB_PLOT_DISTRIBUTIONS.find((d) => d.key === key) ?? PROB_PLOT_DISTRIBUTIONS[1];
   const out: Record<string, string> = {};
   meta.params.forEach((p, idx) => {
     let val = p.defaultValue;
     if (variant > 0 && idx === 0) {
-      val = key === "normal" ? 2 : key === "binomial" ? p.defaultValue + 5 : p.defaultValue * 1.5;
+      if (key === "normal" || key === "logistic" || key === "laplace" || key === "cauchy" || key === "lev" || key === "sev" || key === "lognormal" || key === "loglogistic") {
+        val = p.defaultValue + variant * 1.5;
+      } else if (key === "binomial" || key === "integer") {
+        val = p.defaultValue + variant * 5;
+      } else if (key === "beta" || key === "chi2" || key === "t" || key === "f" || key === "gamma" || key === "weibull") {
+        val = Number((p.defaultValue + variant * 1.5).toFixed(2));
+      } else if (key === "geometric" || key === "negbinomial") {
+        val = p.key === "p" ? Math.max(0.1, Number((p.defaultValue - variant * 0.15).toFixed(2))) : p.defaultValue + variant * 2;
+      } else if (key === "poisson") {
+        val = p.defaultValue + variant * 3;
+      } else if (key === "exponential") {
+        val = p.defaultValue + variant;
+      } else {
+        val = Number((p.defaultValue + variant * 0.5).toFixed(2));
+      }
     }
     out[p.key] = String(val);
   });
@@ -127,9 +141,14 @@ export const GraphBuilderDialog: React.FC<GraphBuilderDialogProps> = ({
   // Probability Distribution Plot controls
   const [distKind, setDistKind] = useState<CalcProbDistKey>("normal");
   const [distParamMap, setDistParamMap] = useState<Record<string, string>>(() => buildProbDefaults("normal"));
-  const [distParamMap2, setDistParamMap2] = useState<Record<string, string>>(() => buildProbDefaults("normal", 1));
+  const [varyParamSets, setVaryParamSets] = useState<Record<string, string>[]>(() => [
+    buildProbDefaults("normal", 1),
+    buildProbDefaults("normal", 2),
+  ]);
+  const [countMode1, setCountMode1] = useState<"trials" | "nonevents">("trials");
   const [distKind2, setDistKind2] = useState<CalcProbDistKey>("t");
   const [distParamMapTwo, setDistParamMapTwo] = useState<Record<string, string>>(() => buildProbDefaults("t"));
+  const [countMode2, setCountMode2] = useState<"trials" | "nonevents">("trials");
   const [shadeMode, setShadeMode] = useState<"x" | "probability">("probability");
   const [tail, setTail] = useState<"left" | "right" | "both" | "middle">("right");
   const [probVal, setProbVal] = useState<string>("0.05");
@@ -154,18 +173,31 @@ export const GraphBuilderDialog: React.FC<GraphBuilderDialogProps> = ({
 
   // Reset sensible parameter defaults when distribution switches
   useEffect(() => {
+    const meta1 = PROB_PLOT_DISTRIBUTIONS.find((d) => d.key === distKind);
+    setCountMode1(meta1?.defaultCountMode ?? "trials");
     setDistParamMap(buildProbDefaults(distKind));
-    setDistParamMap2(buildProbDefaults(distKind, 1));
+    setVaryParamSets([buildProbDefaults(distKind, 1), buildProbDefaults(distKind, 2)]);
     if (distKind === "normal") { setX1Val("1.96"); setX2Val("-1.96"); }
     else if (distKind === "t") { setX1Val("2.228"); setX2Val("-2.228"); }
     else if (distKind === "chi2") { setX1Val("11.07"); setX2Val("1.15"); }
     else if (distKind === "f") { setX1Val("3.10"); setX2Val("0.20"); }
-    else if (distKind === "weibull") { setX1Val("2"); setX2Val("0.5"); }
-    else if (distKind === "binomial") { setX1Val("8"); setX2Val("2"); }
-    else if (distKind === "poisson") { setX1Val("8"); setX2Val("2"); }
+    else if (distKind === "weibull" || distKind === "exponential" || distKind === "gamma" || distKind === "lognormal" || distKind === "loglogistic") {
+      setX1Val("2"); setX2Val("0.5");
+    }
+    else if (distKind === "binomial" || distKind === "poisson" || distKind === "integer") {
+      setX1Val("8"); setX2Val("2");
+    }
+    else if (distKind === "geometric") { setX1Val("4"); setX2Val("1"); }
+    else if (distKind === "negbinomial") { setX1Val("6"); setX2Val("2"); }
+    else if (distKind === "hypergeometric") { setX1Val("6"); setX2Val("2"); }
+    else if (distKind === "beta" || distKind === "uniform" || distKind === "triangular") {
+      setX1Val("0.8"); setX2Val("0.2");
+    }
   }, [distKind]);
 
   useEffect(() => {
+    const meta2 = PROB_PLOT_DISTRIBUTIONS.find((d) => d.key === distKind2);
+    setCountMode2(meta2?.defaultCountMode ?? "trials");
     setDistParamMapTwo(buildProbDefaults(distKind2));
   }, [distKind2]);
 
@@ -232,20 +264,27 @@ export const GraphBuilderDialog: React.FC<GraphBuilderDialogProps> = ({
                   ? "two_distributions"
                   : "probability";
 
-          const parseMap = (key: CalcProbDistKey, rawMap: Record<string, string>): Record<string, number> | null => {
-            const meta = PROB_DISTRIBUTIONS.find((d) => d.key === key);
+          const parseMap = (
+            key: CalcProbDistKey,
+            rawMap: Record<string, string>,
+            cm?: "trials" | "nonevents"
+          ): Record<string, unknown> | null => {
+            const meta = PROB_PLOT_DISTRIBUTIONS.find((d) => d.key === key);
             if (!meta) return null;
-            const out: Record<string, number> = {};
+            const out: Record<string, unknown> = {};
             for (const p of meta.params) {
               const s = (rawMap[p.key] ?? "").trim();
               const v = Number(s);
               if (!s || !Number.isFinite(v)) return null;
               out[p.key] = v;
             }
+            if (meta.hasCountMode && cm) {
+              out.count_mode = cm;
+            }
             return out;
           };
 
-          const params1 = parseMap(distKind, distParamMap);
+          const params1 = parseMap(distKind, distParamMap, countMode1);
           if (!params1) return;
 
           const probNum = Number(probVal);
@@ -263,14 +302,16 @@ export const GraphBuilderDialog: React.FC<GraphBuilderDialogProps> = ({
             return;
           }
 
-          let compareParams: Record<string, number>[] | undefined;
-          let secondParams: Record<string, number> | null = null;
+          let compareParams: Record<string, unknown>[] | undefined;
+          let secondParams: Record<string, unknown> | null = null;
           if (viewMode === "vary_params") {
-            const p2 = parseMap(distKind, distParamMap2);
-            if (!p2) return;
-            compareParams = [p2];
+            const parsedList = varyParamSets
+              .map((s) => parseMap(distKind, s, countMode1))
+              .filter((x): x is Record<string, unknown> => x !== null);
+            if (parsedList.length === 0) return;
+            compareParams = parsedList;
           } else if (viewMode === "two_distributions") {
-            secondParams = parseMap(distKind2, distParamMapTwo);
+            secondParams = parseMap(distKind2, distParamMapTwo, countMode2);
             if (!secondParams) return;
           }
 
@@ -340,9 +381,11 @@ export const GraphBuilderDialog: React.FC<GraphBuilderDialogProps> = ({
     variation,
     distKind,
     distParamMap,
-    distParamMap2,
+    varyParamSets,
+    countMode1,
     distKind2,
     distParamMapTwo,
+    countMode2,
     shadeMode,
     tail,
     probVal,
@@ -720,13 +763,13 @@ export const GraphBuilderDialog: React.FC<GraphBuilderDialogProps> = ({
                 <div className="form-group">
                   <label>{activeVariation === "prob-two" ? "Distribution 1" : "Distribution"}</label>
                   <select className="form-control" value={distKind} onChange={(e) => setDistKind(e.target.value as CalcProbDistKey)}>
-                    {PROB_DISTRIBUTIONS.map((d) => (
+                    {PROB_PLOT_DISTRIBUTIONS.map((d) => (
                       <option key={d.key} value={d.key}>{d.label}</option>
                     ))}
                   </select>
                 </div>
                 <div className="gb-row-2">
-                  {(PROB_DISTRIBUTIONS.find((d) => d.key === distKind)?.params ?? []).map((pm) => (
+                  {(PROB_PLOT_DISTRIBUTIONS.find((d) => d.key === distKind)?.params ?? []).map((pm) => (
                     <div key={pm.key} className="form-group">
                       <label>{pm.label}</label>
                       <input
@@ -739,24 +782,80 @@ export const GraphBuilderDialog: React.FC<GraphBuilderDialogProps> = ({
                     </div>
                   ))}
                 </div>
+                {PROB_PLOT_DISTRIBUTIONS.find((d) => d.key === distKind)?.hasCountMode && (
+                  <div className="form-group">
+                    <label>Model</label>
+                    <select
+                      className="form-control"
+                      value={countMode1}
+                      onChange={(e) => setCountMode1(e.target.value as "trials" | "nonevents")}
+                    >
+                      <option value="trials">
+                        {distKind === "geometric" ? "Total number of trials (X ≥ 1)" : "Total number of trials (X ≥ r)"}
+                      </option>
+                      <option value="nonevents">Number of non-events / failures (X ≥ 0)</option>
+                    </select>
+                  </div>
+                )}
 
                 {activeVariation === "prob-vary" && (
                   <>
-                    <div className="gb-section-label" style={{ marginTop: 4 }}>Comparison Parameter Set 2</div>
-                    <div className="gb-row-2">
-                      {(PROB_DISTRIBUTIONS.find((d) => d.key === distKind)?.params ?? []).map((pm) => (
-                        <div key={`p2-${pm.key}`} className="form-group">
-                          <label>{pm.label}</label>
-                          <input
-                            className="form-control"
-                            value={distParamMap2[pm.key] ?? String(pm.defaultValue)}
-                            onChange={(e) =>
-                              setDistParamMap2((prev) => ({ ...prev, [pm.key]: e.target.value }))
-                            }
-                          />
-                        </div>
-                      ))}
+                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginTop: 4 }}>
+                      <div className="gb-section-label">Comparison Sets ({varyParamSets.length + 1} curves)</div>
+                      {varyParamSets.length < 3 && (
+                        <button
+                          type="button"
+                          className="btn btn-xs"
+                          onClick={() =>
+                            setVaryParamSets((prev) => [...prev, buildProbDefaults(distKind, prev.length + 1)])
+                          }
+                        >
+                          + Add Set
+                        </button>
+                      )}
                     </div>
+                    {varyParamSets.map((setMap, sIdx) => (
+                      <div
+                        key={`varset-${sIdx}`}
+                        style={{
+                          padding: 6,
+                          border: "1px solid var(--mt-border)",
+                          borderRadius: 6,
+                          display: "grid",
+                          gap: 6,
+                        }}
+                      >
+                        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", fontSize: 11, fontWeight: 700, color: "var(--mt-muted)" }}>
+                          <span>Parameter Set {sIdx + 2}</span>
+                          {varyParamSets.length > 1 && (
+                            <button
+                              type="button"
+                              className="btn btn-xs"
+                              onClick={() => setVaryParamSets((prev) => prev.filter((_, i) => i !== sIdx))}
+                            >
+                              ×
+                            </button>
+                          )}
+                        </div>
+                        <div className="gb-row-2">
+                          {(PROB_PLOT_DISTRIBUTIONS.find((d) => d.key === distKind)?.params ?? []).map((pm) => (
+                            <div key={`p-${sIdx}-${pm.key}`} className="form-group">
+                              <label>{pm.label}</label>
+                              <input
+                                className="form-control"
+                                value={setMap[pm.key] ?? String(pm.defaultValue)}
+                                onChange={(e) => {
+                                  const val = e.target.value;
+                                  setVaryParamSets((prev) =>
+                                    prev.map((m, i) => (i === sIdx ? { ...m, [pm.key]: val } : m))
+                                  );
+                                }}
+                              />
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    ))}
                   </>
                 )}
 
@@ -766,13 +865,13 @@ export const GraphBuilderDialog: React.FC<GraphBuilderDialogProps> = ({
                     <div className="form-group">
                       <label>Second Distribution</label>
                       <select className="form-control" value={distKind2} onChange={(e) => setDistKind2(e.target.value as CalcProbDistKey)}>
-                        {PROB_DISTRIBUTIONS.map((d) => (
+                        {PROB_PLOT_DISTRIBUTIONS.map((d) => (
                           <option key={`d2-${d.key}`} value={d.key}>{d.label}</option>
                         ))}
                       </select>
                     </div>
                     <div className="gb-row-2">
-                      {(PROB_DISTRIBUTIONS.find((d) => d.key === distKind2)?.params ?? []).map((pm) => (
+                      {(PROB_PLOT_DISTRIBUTIONS.find((d) => d.key === distKind2)?.params ?? []).map((pm) => (
                         <div key={`d2p-${pm.key}`} className="form-group">
                           <label>{pm.label}</label>
                           <input
@@ -785,6 +884,21 @@ export const GraphBuilderDialog: React.FC<GraphBuilderDialogProps> = ({
                         </div>
                       ))}
                     </div>
+                    {PROB_PLOT_DISTRIBUTIONS.find((d) => d.key === distKind2)?.hasCountMode && (
+                      <div className="form-group">
+                        <label>Distribution 2 Model</label>
+                        <select
+                          className="form-control"
+                          value={countMode2}
+                          onChange={(e) => setCountMode2(e.target.value as "trials" | "nonevents")}
+                        >
+                          <option value="trials">
+                            {distKind2 === "geometric" ? "Total number of trials (X ≥ 1)" : "Total number of trials (X ≥ r)"}
+                          </option>
+                          <option value="nonevents">Number of non-events / failures (X ≥ 0)</option>
+                        </select>
+                      </div>
+                    )}
                   </>
                 )}
 

@@ -201,16 +201,16 @@ export const fetchProbPlotSuite = (
 
 export const fetchProbDistPlot = (body: {
   distribution: string;
-  params: Record<string, number>;
+  params: Record<string, unknown>;
   shade_mode?: "x" | "probability";
   tail?: "left" | "right" | "both" | "middle";
   x1?: number | null;
   x2?: number | null;
   prob?: number | null;
   view_mode?: "single" | "probability" | "vary_params" | "two_distributions";
-  compare_params?: Record<string, number>[];
+  compare_params?: Record<string, unknown>[];
   second_distribution?: string | null;
-  second_params?: Record<string, number> | null;
+  second_params?: Record<string, unknown> | null;
 }) => postStat<ProbDistPlotResponse>("/api/graph/probability-distribution", body);
 
 export const fetchContourGrid = (
