@@ -15,7 +15,7 @@ import {
 } from "../utils/toolSubdialogs";
 import { StoredColumnEntry, extractStorageColumns } from "../utils/worksheetStorage";
 import { SubDialogModal } from "./SubDialogModal";
-import { useDraggableDialog } from "../utils/useDraggableDialog";
+import { useDraggableDialog, useEscapeToClose } from "../utils/useDraggableDialog";
 import {
   EXPANDED_NO_PRIMARY_COL,
   EXPANDED_TOOL_TITLES,
@@ -133,6 +133,10 @@ export const AnalysisDialog: React.FC<DialogProps> = ({
   const [extra, setExtra] = useState<Record<string, string>>({});
   const [subState, setSubState] = useState<Record<string, any>>(() => cloneDefaults(toolId));
   const [activeSubBtn, setActiveSubBtn] = useState<SubDialogButtonDef | null>(null);
+  useEscapeToClose(() => {
+    if (activeSubBtn) setActiveSubBtn(null);
+    else onClose();
+  }, !isPopoutWindow);
 
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState<boolean>(false);

@@ -6,7 +6,7 @@ import {
   formatColumnDisplay,
 } from "../types/minitab";
 import { postStat } from "../utils/api";
-import { useDraggableDialog } from "../utils/useDraggableDialog";
+import { useDraggableDialog, useEscapeToClose } from "../utils/useDraggableDialog";
 
 interface Props {
   toolId: WorksheetToolId;
@@ -53,6 +53,7 @@ export const WorksheetToolDialog: React.FC<Props> = ({
   onPopoutWindow,
 }) => {
   const { dragStyle, onHeaderMouseDown } = useDraggableDialog(isPopoutWindow);
+  useEscapeToClose(onClose, !isPopoutWindow);
   const populatedCols = useMemo(
     () => worksheet.columns.filter((c) => trimTrailing(c.values).length > 0),
     [worksheet]

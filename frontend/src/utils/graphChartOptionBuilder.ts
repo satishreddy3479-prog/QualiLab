@@ -215,10 +215,11 @@ export function buildGraphChartOption(
     const xAxisSpec = computeCleanAxisSpec(allX, 0.05);
     const yAxisSpec = computeCleanAxisSpec(allY, 0.06);
 
+    const showScatterLegend = !compact && series.length > 1;
     return {
       title: { text: title, left: "center", top: 6, textStyle: { fontSize: compact ? 11 : 13, fontWeight: 600, color: pal.text } },
-      legend: compact || series.length <= 1 ? undefined : { top: 32, left: "center", textStyle: { color: pal.muted, fontSize: 10 } },
-      grid: { left: 22, right: 20, top: compact ? 30 : 40, bottom: pointCount > 60 && !compact ? 52 : 36, containLabel: true },
+      legend: showScatterLegend ? { top: 28, left: "center", type: "scroll", textStyle: { color: pal.muted, fontSize: 10 } } : undefined,
+      grid: { left: 22, right: 20, top: compact ? 30 : showScatterLegend ? 58 : 40, bottom: pointCount > 60 && !compact ? 52 : 36, containLabel: true },
       tooltip: {
         trigger: "item",
         formatter: (par: any) => {
@@ -615,10 +616,11 @@ export function buildGraphChartOption(
 
     const histYMax = Math.max(histScale === "density" ? 1e-6 : 1, maxBarY, maxCurveY) * 1.12;
     const xTickSpec = computeUniformAxisTicks(xBoundMin, xBoundMax, 0.02, 7);
+    const histLegend = !compact && series.length > 1;
     return {
-      title: { text: title, left: 10, top: 6, textStyle: { fontSize: compact ? 11 : 12.5, fontWeight: 600, color: pal.text } },
-      legend: compact ? undefined : { top: 6, right: 12, textStyle: { color: pal.muted, fontSize: 10 } },
-      grid: { left: 16, right: 18, top: compact ? 30 : 40, bottom: 36, containLabel: true },
+      title: { text: title, left: "center", top: 6, textStyle: { fontSize: compact ? 11 : 12.5, fontWeight: 600, color: pal.text } },
+      legend: histLegend ? { top: 28, left: "center", type: "scroll", textStyle: { color: pal.muted, fontSize: 10 } } : undefined,
+      grid: { left: 16, right: 18, top: compact ? 30 : histLegend ? 58 : 40, bottom: 36, containLabel: true },
       tooltip: {
         trigger: "axis",
         axisPointer: { type: "shadow" },
@@ -701,9 +703,16 @@ export function buildGraphChartOption(
 
     return {
       title: { text: title, left: "center", top: 6, textStyle: { fontSize: 12.5, fontWeight: 600, color: pal.text } },
-      legend: byGroup.size > 1 ? { top: 32, left: "center", textStyle: { color: pal.muted, fontSize: 10 } } : undefined,
-      grid: { left: 22, right: 20, top: 40, bottom: 38, containLabel: true },
-      tooltip: { trigger: "item", formatter: (p: any) => `${p.seriesName}<br/>Bin ≈ ${fmtVal(p.value[0], 3)}<br/>Stack #${p.value[1]}` },
+      legend: byGroup.size > 1 ? { top: 28, left: "center", type: "scroll", textStyle: { color: pal.muted, fontSize: 10 } } : undefined,
+      grid: { left: 22, right: 20, top: byGroup.size > 1 ? 58 : 40, bottom: 38, containLabel: true },
+      tooltip: {
+        trigger: "item",
+        formatter: (p: any) =>
+          formatTooltipCard(p.seriesName || title, [
+            { label: "Bin ≈", value: formatTooltipVal(p.value?.[0], 3) },
+            { label: "Stack #", value: formatTooltipVal(p.value?.[1], 0), color: p.color, bold: true },
+          ]),
+      },
       xAxis: { type: "value", scale: true, name: spec.yLabel || spec.ySeries[0]?.name || "Value", nameLocation: "middle", nameGap: 24, splitLine: { lineStyle: { color: pal.grid } }, axisLabel: { color: pal.muted, fontSize: 10 } },
       yAxis: { type: "value", min: 0, max: maxStack + 1, name: "Stack", nameLocation: "middle", nameGap: 36, splitLine: { show: false }, axisLabel: { color: pal.muted, fontSize: 10 } },
       series: Array.from(byGroup.entries()).map(([grp, pts], gi) => ({
@@ -728,7 +737,7 @@ export function buildGraphChartOption(
         top: 6,
         textStyle: { fontSize: 12.5, fontWeight: 600, color: pal.text },
       },
-      grid: { left: 18, right: 26, top: 40, bottom: 32, containLabel: true },
+      grid: { left: 18, right: 26, top: 40, bottom: 36, containLabel: true },
       tooltip: {
         trigger: "axis",
         formatter: (par: any) => {
@@ -737,7 +746,7 @@ export function buildGraphChartOption(
           return `Stem <b>${row.stem_label}</b> (${row.depth || "—"})<br/>Count: ${row.count}<br/>Leaves: ${row.leaves.join(" ") || "(empty)"}`;
         },
       },
-      xAxis: { type: "value", min: 0, name: "Leaf Count", splitLine: { lineStyle: { color: pal.grid } }, axisLabel: { color: pal.muted, fontSize: 10 } },
+      xAxis: { type: "value", min: 0, name: "Leaf Count", nameLocation: "middle", nameGap: 22, splitLine: { lineStyle: { color: pal.grid } }, axisLabel: { color: pal.muted, fontSize: 10 } },
       yAxis: {
         type: "category",
         data: rev.map((r) => `${r.depth.padStart(4, " ")} | ${r.stem_label}`),
@@ -950,8 +959,8 @@ export function buildGraphChartOption(
 
     return {
       title: { text: title, left: "center", top: 6, textStyle: { fontSize: 12.5, fontWeight: 600, color: pal.text } },
-      legend: { top: 32, left: "center", textStyle: { color: pal.muted, fontSize: 10 } },
-      grid: { left: 22, right: 20, top: 40, bottom: 38, containLabel: true },
+      legend: { top: 28, left: "center", type: "scroll", textStyle: { color: pal.muted, fontSize: 10 } },
+      grid: { left: 22, right: 20, top: 58, bottom: 38, containLabel: true },
       tooltip: {
         trigger: "axis",
         formatter: (par: any) => {
@@ -1264,8 +1273,8 @@ export function buildGraphChartOption(
     const yClean = computeCleanAxisSpec(boxAllVals, 0.05);
     return {
       title: { text: title, left: "center", top: 6, textStyle: { fontSize: 12.5, fontWeight: 600, color: pal.text } },
-      legend: { top: 32, left: "center", textStyle: { color: pal.muted, fontSize: 10 } },
-      grid: { left: 22, right: 20, top: 40, bottom: bottomSpace, containLabel: true },
+      legend: { top: 28, left: "center", type: "scroll", textStyle: { color: pal.muted, fontSize: 10 } },
+      grid: { left: 22, right: 20, top: 58, bottom: bottomSpace, containLabel: true },
       tooltip: {
         trigger: "item",
         formatter: (par: any) => {
@@ -1482,8 +1491,8 @@ export function buildGraphChartOption(
 
     return {
       title: { text: title, left: "center", top: 6, textStyle: { fontSize: 12.5, fontWeight: 600, color: pal.text } },
-      legend: { top: 32, left: "center", textStyle: { color: pal.muted, fontSize: 10 } },
-      grid: { left: 22, right: 20, top: 40, bottom: bottomSpace, containLabel: true },
+      legend: { top: 28, left: "center", type: "scroll", textStyle: { color: pal.muted, fontSize: 10 } },
+      grid: { left: 22, right: 20, top: 58, bottom: bottomSpace, containLabel: true },
       tooltip: {
         trigger: "item",
         formatter: (par: any) => {
@@ -1568,8 +1577,8 @@ export function buildGraphChartOption(
     const groups = hasGroups ? Array.from(new Set(spec.groups!.filter((g) => g.trim() !== ""))).sort() : ["All"];
 
     return {
-      title: { text: title, left: 10, top: 6, textStyle: { fontSize: 12.5, fontWeight: 600, color: pal.text } },
-      legend: hasGroups ? { top: 6, right: 12, textStyle: { color: pal.muted, fontSize: 10 } } : undefined,
+      title: { text: title, left: "center", top: 6, textStyle: { fontSize: 12.5, fontWeight: 600, color: pal.text } },
+      legend: hasGroups ? { top: 28, left: "center", type: "scroll", textStyle: { color: pal.muted, fontSize: 10 } } : undefined,
       tooltip: {
         trigger: "item",
         formatter: (par: any) => {
@@ -1595,7 +1604,7 @@ export function buildGraphChartOption(
         nameTextStyle: { color: pal.text, fontSize: 10 },
         axisLabel: { color: pal.muted, fontSize: 9 },
       })),
-      parallel: { left: 42, right: 42, top: 54, bottom: 26 },
+      parallel: { left: 42, right: 42, top: hasGroups ? 72 : 54, bottom: 26 },
       series: groups.map((grp, gi) => {
         const rows: number[][] = [];
         for (let r = 0; r < nRows && rows.length < 1500; r += 1) {
@@ -1792,10 +1801,11 @@ export function buildGraphChartOption(
       const xCats = Array.from(new Set(spec.xValues.filter((v) => v !== null && String(v).trim() !== "").map(String)));
       const axisCfg = computeSmartCategoryAxis(xCats, containerWidth);
       const grpList = hasGroups ? Array.from(new Set(activeGroupVec!.filter((g) => g.trim() !== ""))).sort() : [yS.name];
+      const lineLegend = grpList.length > 1;
       return {
         title: { text: title, left: "center", top: 6, textStyle: { fontSize: 12.5, fontWeight: 600, color: pal.text } },
-        legend: { top: 32, left: "center", textStyle: { color: pal.muted, fontSize: 10 } },
-        grid: { left: 22, right: 20, top: 40, bottom: axisCfg.bottomMargin, containLabel: true },
+        legend: lineLegend ? { top: 28, left: "center", type: "scroll", textStyle: { color: pal.muted, fontSize: 10 } } : undefined,
+        grid: { left: 22, right: 20, top: lineLegend ? 58 : 40, bottom: axisCfg.bottomMargin, containLabel: true },
         tooltip: {
           trigger: "axis",
           formatter: (par: any) =>
@@ -1803,7 +1813,7 @@ export function buildGraphChartOption(
               subheader: () => `${summaryFn}(${yS.name})`,
             }),
         },
-        xAxis: { type: "category", data: xCats, name: spec.xLabel, axisLabel: { color: pal.muted, fontSize: 10, rotate: axisCfg.rotate, interval: axisCfg.interval, hideOverlap: true } },
+        xAxis: { type: "category", data: xCats, name: spec.xLabel, nameLocation: "middle", nameGap: Math.max(24, axisCfg.bottomMargin - 14), axisLabel: { color: pal.muted, fontSize: 10, rotate: axisCfg.rotate, interval: axisCfg.interval, hideOverlap: true } },
         yAxis: { type: "value", scale: true, name: `${summaryFn}(${yS.name})`, nameLocation: "middle", nameGap: 42, splitLine: { lineStyle: { color: pal.grid } }, axisLabel: { color: pal.muted, fontSize: 10 } },
         series: grpList.map((grp, gi) => ({
           name: grp,
@@ -1819,7 +1829,8 @@ export function buildGraphChartOption(
                 vals.push(yv);
               }
             });
-            return Number(aggregateValues(vals, summaryFn).toFixed(4));
+            const agg = aggregateValues(vals, summaryFn);
+            return agg === null ? null : Number(agg.toFixed(4));
           }),
         })),
       };
@@ -1870,15 +1881,16 @@ export function buildGraphChartOption(
             itemStyle: { color: palette[si % palette.length] },
           }));
 
+    const showTsLegend = series.length > 1;
     return {
-      title: { text: title, left: 10, top: 6, textStyle: { fontSize: 12.5, fontWeight: 600, color: pal.text } },
-      legend: { top: 6, right: 12, textStyle: { color: pal.muted, fontSize: 10 } },
-      grid: { left: 18, right: 20, top: 42, bottom: maxLen > 60 ? Math.max(axisCfg.bottomMargin, 52) : axisCfg.bottomMargin, containLabel: true },
+      title: { text: title, left: "center", top: 6, textStyle: { fontSize: 12.5, fontWeight: 600, color: pal.text } },
+      legend: showTsLegend ? { top: 28, left: "center", type: "scroll", textStyle: { color: pal.muted, fontSize: 10 } } : undefined,
+      grid: { left: 18, right: 20, top: showTsLegend ? 58 : 40, bottom: maxLen > 60 ? Math.max(axisCfg.bottomMargin, 52) : axisCfg.bottomMargin, containLabel: true },
       tooltip: {
         trigger: "axis",
         formatter: (par: any) => formatAxisSeriesTooltip(par),
       },
-      xAxis: { type: "category", data: labels, name: spec.xLabel, axisLabel: { color: pal.muted, fontSize: 10, rotate: axisCfg.rotate, interval: axisCfg.interval, hideOverlap: true } },
+      xAxis: { type: "category", data: labels, name: spec.xLabel, nameLocation: "middle", nameGap: Math.max(24, axisCfg.bottomMargin - 14), axisLabel: { color: pal.muted, fontSize: 10, rotate: axisCfg.rotate, interval: axisCfg.interval, hideOverlap: true } },
       yAxis: {
         type: "value",
         scale: true,
@@ -1886,6 +1898,8 @@ export function buildGraphChartOption(
           ? {}
           : computeTightBounds(spec.ySeries.flatMap((s) => s.values), 0.12)),
         name: spec.yLabel,
+        nameLocation: "middle",
+        nameGap: 44,
         splitLine: { lineStyle: { color: pal.grid } },
         axisLabel: { color: pal.muted, fontSize: 11 },
       },
@@ -1915,7 +1929,7 @@ export function buildGraphChartOption(
         ? "count"
         : spec.summaryFn ?? (spec.ySeries.length > 0 ? "mean" : "count");
 
-    let rawMatrix: { name: string; vals: number[]; color: string }[];
+    let rawMatrix: { name: string; vals: (number | null)[]; color: string }[];
     if (hasGroups && mode !== "simple") {
       const grpVals = Array.from(new Set(activeGroupVec!.filter((g) => g.trim() !== ""))).sort();
       rawMatrix = grpVals.map((g, gi) => ({
@@ -1930,7 +1944,9 @@ export function buildGraphChartOption(
               else if (yv !== null && Number.isFinite(yv)) vals.push(yv);
             }
           });
-          return summaryFn === "count" ? vals.length : Number(aggregateValues(vals, summaryFn).toFixed(3));
+          if (summaryFn === "count") return vals.length;
+          const agg = aggregateValues(vals, summaryFn);
+          return agg === null ? null : Number(agg.toFixed(3));
         }),
       }));
     } else if (spec.ySeries.length > 0 && summaryFn !== "count") {
@@ -1943,7 +1959,8 @@ export function buildGraphChartOption(
             const yv = s.values[i];
             if (String(xv) === xc && yv !== null && Number.isFinite(yv)) vals.push(yv);
           });
-          return Number(aggregateValues(vals, summaryFn).toFixed(3));
+          const agg = aggregateValues(vals, summaryFn);
+          return agg === null ? null : Number(agg.toFixed(3));
         }),
       }));
     } else {
@@ -1957,17 +1974,22 @@ export function buildGraphChartOption(
     }
 
     if (mode === "stacked100") {
-      const totals = xCats.map((_, xi) => rawMatrix.reduce((acc, s) => acc + Math.max(0, s.vals[xi]), 0) || 1);
+      const totals = xCats.map((_, xi) =>
+        rawMatrix.reduce((acc, s) => acc + Math.max(0, s.vals[xi] ?? 0), 0) || 1
+      );
       rawMatrix = rawMatrix.map((s) => ({
         ...s,
-        vals: s.vals.map((v, xi) => Number(((Math.max(0, v) / totals[xi]) * 100).toFixed(2))),
+        vals: s.vals.map((v, xi) =>
+          v === null ? null : Number(((Math.max(0, v) / totals[xi]) * 100).toFixed(2))
+        ),
       }));
     }
 
+    const showBarLegend = rawMatrix.length > 1;
     return {
       title: { text: title, left: "center", top: 6, textStyle: { fontSize: 12.5, fontWeight: 600, color: pal.text } },
-      legend: rawMatrix.length > 1 ? { top: 32, left: "center", textStyle: { color: pal.muted, fontSize: 10 } } : undefined,
-      grid: { left: 22, right: 20, top: 40, bottom: axisCfg.bottomMargin, containLabel: true },
+      legend: showBarLegend ? { top: 28, left: "center", type: "scroll", textStyle: { color: pal.muted, fontSize: 10 } } : undefined,
+      grid: { left: 22, right: 20, top: showBarLegend ? 58 : 40, bottom: axisCfg.bottomMargin, containLabel: true },
       tooltip: {
         trigger: "axis",
         formatter: (par: any) =>
@@ -2092,20 +2114,20 @@ export function buildGraphChartOption(
       title: {
         text: title,
         subtext: `Levels: ${grid.levels.slice(0, 6).map((v) => fmtVal(v, 2)).join(" • ")}`,
-        left: 10,
-        top: 4,
+        left: "center",
+        top: 6,
         textStyle: { fontSize: 12.5, fontWeight: 600, color: pal.text },
         subtextStyle: { fontSize: 10, color: pal.muted },
       },
-      grid: { left: 18, right: 70, top: 48, bottom: axisCfg.bottomMargin, containLabel: true },
+      grid: { left: 18, right: 72, top: 64, bottom: Math.max(axisCfg.bottomMargin, 40), containLabel: true },
       tooltip: {
         formatter: (p: any) => {
           const [xi, yi, z] = p.value || [0, 0, 0];
           return `${spec.xLabel || "X"}: ${xCats[xi]}<br/>${spec.yLabel || "Y"}: ${yCats[yi]}<br/>${spec.zLabel || "Z"}: <b>${fmtVal(z, 4)}</b>`;
         },
       },
-      xAxis: { type: "category", data: xCats, name: spec.xLabel || "X", axisLabel: { color: pal.muted, fontSize: 9.5, rotate: axisCfg.rotate, interval: axisCfg.interval, hideOverlap: true } },
-      yAxis: { type: "category", data: yCats, name: spec.yLabel || "Y", axisLabel: { color: pal.muted, fontSize: 9.5, interval: "auto" } },
+      xAxis: { type: "category", data: xCats, name: spec.xLabel || "X", nameLocation: "middle", nameGap: Math.max(24, axisCfg.bottomMargin - 14), axisLabel: { color: pal.muted, fontSize: 9.5, rotate: axisCfg.rotate, interval: axisCfg.interval, hideOverlap: true } },
+      yAxis: { type: "category", data: yCats, name: spec.yLabel || "Y", nameLocation: "middle", nameGap: 44, axisLabel: { color: pal.muted, fontSize: 9.5, interval: "auto" } },
       visualMap: {
         min: grid.z_min,
         max: grid.z_max === grid.z_min ? grid.z_min + 1 : grid.z_max,

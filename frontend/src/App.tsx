@@ -894,7 +894,12 @@ export const App: React.FC = () => {
 
   const popoutToolWindow = async (
     kind: "analysis" | "worksheet-tool" | "graph-builder" | "export",
-    opts?: { toolId?: AnalysisToolId; wsToolId?: WorksheetToolId; chartType?: GraphBuilderType | null }
+    opts?: {
+      toolId?: AnalysisToolId;
+      wsToolId?: WorksheetToolId;
+      chartType?: GraphBuilderType | null;
+      chartVariation?: ChartVariation | null;
+    }
   ): Promise<boolean> => {
     saveBridgeSnapshot(bridgeSnapshot);
     const sp = new URLSearchParams();
@@ -917,6 +922,7 @@ export const App: React.FC = () => {
       height = 580;
     } else if (kind === "graph-builder") {
       if (opts?.chartType) sp.set("chart", opts.chartType);
+      if (opts?.chartVariation) sp.set("var", opts.chartVariation);
       wkey = "graph-builder";
       title = "Graph Suite & Interactive Builder";
       width = 1140;
@@ -1025,7 +1031,10 @@ export const App: React.FC = () => {
     const nextType = type ?? null;
     setLastToolAction({ kind: "graph-builder", graphType: nextType });
     if (popoutTools && !forceInline) {
-      void popoutToolWindow("graph-builder", { chartType: nextType }).then((opened) => {
+      void popoutToolWindow("graph-builder", {
+        chartType: nextType,
+        chartVariation: initialVar,
+      }).then((opened) => {
         if (!opened) {
           setGraphInitialType(nextType);
           setGraphInitialVariation(initialVar);
@@ -1155,7 +1164,7 @@ export const App: React.FC = () => {
           } else if (msg.kind === "worksheet-tool" && msg.wsToolId) {
             h.openWsTool(msg.wsToolId, true);
           } else if (msg.kind === "graph-builder") {
-            h.openGraph(msg.chartType ?? undefined, true);
+            h.openGraph(msg.chartType ?? undefined, true, msg.chartVariation ?? null);
           } else if (msg.kind === "export") {
             h.openExportStudio(true);
           }
@@ -1637,7 +1646,7 @@ export const App: React.FC = () => {
                     <span className="menu-arrow">▶</span>
                   </button>
                   {calcSubmenu === "resampling" && (
-                    <div className="menu-submenu" style={{ minWidth: 280 }}>
+                    <div className="menu-submenu menu-submenu-up" style={{ minWidth: 280 }}>
                       {RESAMPLING_MENU_ITEMS.map((it, idx) => (
                         <React.Fragment key={it.id}>
                           {idx === 2 && <div className="menu-divider" />}
@@ -1668,7 +1677,7 @@ export const App: React.FC = () => {
                     <span className="menu-arrow">▶</span>
                   </button>
                   {calcSubmenu === "prob" && (
-                    <div className="menu-submenu">
+                    <div className="menu-submenu menu-submenu-up">
                       <button
                         className="menu-entry"
                         onClick={() => openGraph("prob-dist", false, "prob-single")}
@@ -1718,7 +1727,7 @@ export const App: React.FC = () => {
                     <span className="menu-arrow">▶</span>
                   </button>
                   {calcSubmenu === "matrices" && (
-                    <div className="menu-submenu">
+                    <div className="menu-submenu menu-submenu-up">
                       {MATRIX_MENU_ITEMS.map((it) => (
                         <button key={it.id} className="menu-entry" onClick={() => openWsTool(it.id)}>
                           <span className="menu-item-content">
@@ -1757,7 +1766,15 @@ export const App: React.FC = () => {
                       <span className="menu-arrow">▶</span>
                     </button>
                     {statSubmenu === cat.name && (
-                      <div className="menu-submenu">
+                      <div
+                        className={
+                          cat.name === "Multivariate" ||
+                          cat.name === "Time Series" ||
+                          cat.name === "Reliability/Survival"
+                            ? "menu-submenu menu-submenu-up"
+                            : "menu-submenu"
+                        }
+                      >
                         {cat.items.map((item, idx) =>
                           item.kind === "divider" ? (
                             <div key={idx} className="menu-divider" />
@@ -2631,7 +2648,8 @@ export const App: React.FC = () => {
             }
             onPopoutWindow={() => {
               const ct = graphInitialType;
-              void popoutToolWindow("graph-builder", { chartType: ct }).then((ok) => {
+              const cv = graphInitialVariation;
+              void popoutToolWindow("graph-builder", { chartType: ct, chartVariation: cv }).then((ok) => {
                 if (ok) setShowGraphBuilder(false);
               });
             }}

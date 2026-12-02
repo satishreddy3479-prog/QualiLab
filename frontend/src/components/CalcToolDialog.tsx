@@ -18,7 +18,7 @@ import {
   RESAMPLING_MENU_ITEMS,
   isReadOnlyCalcTool,
 } from "../utils/calcMenu";
-import { useDraggableDialog } from "../utils/useDraggableDialog";
+import { useDraggableDialog, useEscapeToClose } from "../utils/useDraggableDialog";
 
 interface Props {
   toolId: CalcToolId;
@@ -128,6 +128,7 @@ export const CalcToolDialog: React.FC<Props> = ({
   onPopoutWindow,
 }) => {
   const { dragStyle, onHeaderMouseDown } = useDraggableDialog(!isPopoutWindow);
+  useEscapeToClose(onClose, !isPopoutWindow);
 
   const nonEmptyCols = useMemo(
     () =>

@@ -17,7 +17,7 @@ import { GraphBuilderChart, GraphBuilderSpec, GraphBuilderType } from "./GraphBu
 import { GRAPH_MENU_GROUPS } from "../utils/graphMenu";
 export { GRAPH_MENU_GROUPS };
 import type { ChartVariation, IvViewOptions } from "../utils/chartStatsHelper";
-import { useDraggableDialog } from "../utils/useDraggableDialog";
+import { useDraggableDialog, useEscapeToClose } from "../utils/useDraggableDialog";
 
 interface GraphBuilderDialogProps {
   isOpen: boolean;
@@ -146,6 +146,7 @@ export const GraphBuilderDialog: React.FC<GraphBuilderDialogProps> = ({
   onPopoutWindow,
 }) => {
   const { dragStyle, onHeaderMouseDown } = useDraggableDialog(isPopoutWindow);
+  useEscapeToClose(onClose, isOpen && !isPopoutWindow);
   const populatedCols = useMemo(
     () => columns.filter((c) => c.values.some((v) => v.trim() !== "")),
     [columns]
@@ -723,7 +724,7 @@ export const GraphBuilderDialog: React.FC<GraphBuilderDialogProps> = ({
         <div className={`modal-header ${isPopoutWindow ? "" : "draggable-dialog-header"}`} onMouseDown={onHeaderMouseDown}>
           <div>
             <h3>Graph Suite &amp; Interactive Builder</h3>
-            <p className="muted-sub">25 Minitab-grade statistical charts • multi-Y &amp; 1–4 level grouping • live preview</p>
+            <p className="muted-sub">27 publication-grade statistical charts • multi-Y &amp; 1–4 level grouping • live preview</p>
           </div>
           <div style={{ display: "inline-flex", alignItems: "center", gap: 8 }}>
             {!isPopoutWindow && onPopoutWindow && (

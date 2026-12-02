@@ -7,6 +7,7 @@ import { WorksheetToolDialog } from "./WorksheetToolDialog";
 import { GraphBuilderDialog } from "./GraphBuilderDialog";
 import { ExportDialog } from "./ExportDialog";
 import type { GraphBuilderType } from "../utils/graphMenu";
+import type { ChartVariation } from "../utils/chartStatsHelper";
 import {
   loadBridgeSnapshot,
   makeBridgeMsgId,
@@ -27,6 +28,9 @@ export const ToolWindowApp: React.FC = () => {
   const paramTool = params.get("tool") || "";
   const [graphType, setGraphType] = useState<GraphBuilderType | null>(
     (params.get("chart") as GraphBuilderType | null) || "scatter"
+  );
+  const [graphVariation, setGraphVariation] = useState<ChartVariation | null>(
+    (params.get("var") as ChartVariation | null) || null
   );
   const windowKey = params.get("wkey") || `${popoutKind}:${paramTool || graphType || "main"}`;
 
@@ -49,6 +53,7 @@ export const ToolWindowApp: React.FC = () => {
         setSnapshot(msg.snapshot);
       } else if (msg.type === "SET_GRAPH_TYPE" && msg.windowKey === windowKey) {
         setGraphType(msg.chartType);
+        setGraphVariation(msg.chartVariation ?? null);
       }
     });
     return () => {
@@ -90,6 +95,7 @@ export const ToolWindowApp: React.FC = () => {
         toolId: popoutKind === "analysis" ? (paramTool as AnalysisToolId) : undefined,
         wsToolId: popoutKind === "worksheet-tool" ? (paramTool as WorksheetToolId) : undefined,
         chartType: popoutKind === "graph-builder" ? graphType : undefined,
+        chartVariation: popoutKind === "graph-builder" ? graphVariation : undefined,
       },
       "to-main"
     );
@@ -288,6 +294,7 @@ export const ToolWindowApp: React.FC = () => {
             isOpen
             isPopoutWindow
             initialType={graphType}
+            initialVariation={graphVariation}
             columns={activeWs.columns}
             onClose={closeCurrentWindow}
             onAddOutput={(title, spec) => {

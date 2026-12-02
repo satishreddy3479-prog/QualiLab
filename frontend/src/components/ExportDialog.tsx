@@ -8,7 +8,7 @@ import {
   extractStructuredItemForExport,
   withLightPrintTheme,
 } from "../utils/exportReport";
-import { useDraggableDialog } from "../utils/useDraggableDialog";
+import { useDraggableDialog, useEscapeToClose } from "../utils/useDraggableDialog";
 
 interface ExportDialogProps {
   outputs: OutputItem[];
@@ -42,6 +42,7 @@ export const ExportDialog: React.FC<ExportDialogProps> = ({
   onPopoutWindow,
 }) => {
   const { dragStyle, onHeaderMouseDown } = useDraggableDialog(isPopoutWindow);
+  useEscapeToClose(onClose, !isPopoutWindow);
   // Ordered list of included item IDs: start with pinned order if any, else all outputs
   const [orderedIds, setOrderedIds] = useState<string[]>(() => {
     const validPinned = pinnedIds.filter((id) => outputs.some((o) => o.id === id));

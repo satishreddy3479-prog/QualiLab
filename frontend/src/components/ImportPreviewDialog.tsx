@@ -7,6 +7,7 @@ import {
   ImportedColSpec,
 } from "../utils/api";
 import { ColumnType } from "../types/minitab";
+import { useEscapeToClose } from "../utils/useDraggableDialog";
 
 interface ImportPreviewDialogProps {
   file: File;
@@ -21,6 +22,7 @@ export const ImportPreviewDialog: React.FC<ImportPreviewDialogProps> = ({
   onImportSheets,
   onStatus,
 }) => {
+  useEscapeToClose(onClose, true);
   const [inspectData, setInspectData] = useState<InspectFileResponse | null>(null);
   const [sheetName, setSheetName] = useState<string>("");
   const [importAllSheets, setImportAllSheets] = useState<boolean>(false);

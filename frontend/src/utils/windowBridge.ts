@@ -5,6 +5,7 @@ import {
   Worksheet,
   WorksheetToolId,
 } from "../types/minitab";
+import type { ChartVariation } from "./chartStatsHelper";
 import type { GraphBuilderType } from "./graphMenu";
 import type { StoredColumnEntry } from "./worksheetStorage";
 
@@ -81,12 +82,14 @@ export type BridgeMessage =
       toolId?: AnalysisToolId;
       wsToolId?: WorksheetToolId;
       chartType?: GraphBuilderType | null;
+      chartVariation?: ChartVariation | null;
     }
   | {
       id: string;
       type: "SET_GRAPH_TYPE";
       windowKey: string;
       chartType: GraphBuilderType;
+      chartVariation?: ChartVariation | null;
     }
   | {
       id: string;

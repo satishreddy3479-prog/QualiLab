@@ -52,3 +52,20 @@ export function useDraggableDialog(disabled = false) {
 
   return { dragStyle, onHeaderMouseDown };
 }
+
+export function useEscapeToClose(onClose: () => void, enabled = true) {
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
+
+  useEffect(() => {
+    if (!enabled) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        e.preventDefault();
+        onCloseRef.current();
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [enabled]);
+}

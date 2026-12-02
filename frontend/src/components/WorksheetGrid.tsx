@@ -729,24 +729,26 @@ export const WorksheetGrid: React.FC<{
   };
 
   const isCellNonEmpty = (c: number, r: number): boolean =>
-    ((activeWs.columns[c]?.values[r] ?? "").trim() !== "");
+    r === -1
+      ? (activeWs.columns[c]?.name ?? "").trim() !== ""
+      : (activeWs.columns[c]?.values[r] ?? "").trim() !== "";
 
   const findCtrlJumpTarget = (startC: number, startR: number, dc: number, dr: number): CellCoord => {
     if (dr !== 0) {
       const nextR = startR + dr;
-      if (nextR < 0 || nextR >= rowCount) return { c: startC, r: startR };
+      if (nextR < -1 || nextR >= rowCount) return { c: startC, r: startR };
       if (isCellNonEmpty(startC, startR) && isCellNonEmpty(startC, nextR)) {
         let r = nextR;
-        while (r + dr >= 0 && r + dr < rowCount && isCellNonEmpty(startC, r + dr)) {
+        while (r + dr >= -1 && r + dr < rowCount && isCellNonEmpty(startC, r + dr)) {
           r += dr;
         }
         return { c: startC, r };
       }
       let r = nextR;
-      while (r >= 0 && r < rowCount && !isCellNonEmpty(startC, r)) {
+      while (r >= -1 && r < rowCount && !isCellNonEmpty(startC, r)) {
         r += dr;
       }
-      if (r < 0) return { c: startC, r: 0 };
+      if (r < -1) return { c: startC, r: -1 };
       if (r >= rowCount) return { c: startC, r: rowCount - 1 };
       return { c: startC, r };
     }

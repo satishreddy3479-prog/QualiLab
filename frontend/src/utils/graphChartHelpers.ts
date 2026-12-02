@@ -243,9 +243,9 @@ export function computeIdwContourGrid(xs: number[], ys: number[], zs: number[], 
   };
 }
 
-export function aggregateValues(vals: number[], fn: "count" | "mean" | "median" | "sum"): number {
+export function aggregateValues(vals: number[], fn: "count" | "mean" | "median" | "sum"): number | null {
   if (fn === "count") return vals.length;
-  if (vals.length === 0) return 0;
+  if (vals.length === 0) return null;
   if (fn === "sum") return vals.reduce((a, b) => a + b, 0);
   if (fn === "median") {
     const s = vals.slice().sort((a, b) => a - b);
