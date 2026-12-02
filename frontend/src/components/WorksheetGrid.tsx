@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 import { Download, Lock, Redo2, Undo2 } from "lucide-react";
 import { ColumnType, Worksheet, WorksheetColumn, formatColumnBadge } from "../types/minitab";
 import { downloadBackendFile } from "../utils/exportReport";
+import { ViewportFlyout } from "./ViewportFlyout";
 import {
   detectLeadingRowIndexColumn,
   formatSelectionAsTsv,
@@ -1775,12 +1776,12 @@ export const WorksheetGrid: React.FC<{
 
       {/* Context Menus */}
       {ctxMenu && ctxMenu.kind === "tab" && (
-        <div
+        <ViewportFlyout
+          align="point"
+          anchorRect={{ top: ctxMenu.y, bottom: ctxMenu.y, left: ctxMenu.x, right: ctxMenu.x }}
+          minWidth={195}
+          zIndex={150}
           className="ws-ctx-menu"
-          style={{
-            left: ctxMenu.x,
-            top: Math.max(8, ctxMenu.y - 175),
-          }}
           onClick={(e) => e.stopPropagation()}
         >
           <button
@@ -1838,12 +1839,15 @@ export const WorksheetGrid: React.FC<{
           >
             Delete
           </button>
-        </div>
+        </ViewportFlyout>
       )}
       {ctxMenu && ctxMenu.kind === "col" && (
-        <div
+        <ViewportFlyout
+          align="point"
+          anchorRect={{ top: ctxMenu.y, bottom: ctxMenu.y, left: ctxMenu.x, right: ctxMenu.x }}
+          minWidth={195}
+          zIndex={150}
           className="ws-ctx-menu"
-          style={{ left: ctxMenu.x, top: ctxMenu.y }}
           onClick={(e) => e.stopPropagation()}
         >
           <button className="ws-ctx-item" onClick={() => insertColumnAt(ctxMenu.colIdx)}>
@@ -1904,13 +1908,16 @@ export const WorksheetGrid: React.FC<{
               ? "Unfreeze Columns"
               : `Freeze Up To ${activeWs.columns[ctxMenu.colIdx].id}`}
           </button>
-        </div>
+        </ViewportFlyout>
       )}
 
       {ctxMenu && ctxMenu.kind === "row" && (
-        <div
+        <ViewportFlyout
+          align="point"
+          anchorRect={{ top: ctxMenu.y, bottom: ctxMenu.y, left: ctxMenu.x, right: ctxMenu.x }}
+          minWidth={195}
+          zIndex={150}
           className="ws-ctx-menu"
-          style={{ left: ctxMenu.x, top: ctxMenu.y }}
           onClick={(e) => e.stopPropagation()}
         >
           <button className="ws-ctx-item" onClick={() => insertRowAt(ctxMenu.rowIdx)}>
@@ -1922,7 +1929,7 @@ export const WorksheetGrid: React.FC<{
           <button className="ws-ctx-item" onClick={() => deleteSelectedRows(ctxMenu.rowIdx)}>
             Delete Selected Row(s)
           </button>
-        </div>
+        </ViewportFlyout>
       )}
     </div>
   );

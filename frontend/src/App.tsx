@@ -30,6 +30,7 @@ import { GRAPH_MENU_GROUPS, GraphBuilderType, getVariationsForChart } from "./ut
 import { SAMPLE_DATASETS } from "./utils/sampleDatasets";
 import { OutputCard } from "./components/OutputCard";
 import { WorksheetGrid } from "./components/WorksheetGrid";
+import { FlyoutAnchorRect, ViewportFlyout } from "./components/ViewportFlyout";
 
 const AnalysisDialog = lazy(() =>
   import("./components/AnalysisDialog").then((m) => ({ default: m.AnalysisDialog }))
@@ -89,6 +90,11 @@ const ACCENT_PRESETS: { id: AccentPreset; label: string; lightHex: string; darkH
   { id: "cyan", label: "Ocean Cyan", lightHex: "#0284C7", darkHex: "#38BDF8" },
   { id: "coral", label: "Sunset Coral", lightHex: "#E11D48", darkHex: "#FB7185" },
 ];
+
+function rectOf(el: HTMLElement): FlyoutAnchorRect {
+  const r = el.getBoundingClientRect();
+  return { top: r.top, bottom: r.bottom, left: r.left, right: r.right };
+}
 
 function createEmptyWorksheet(index: number): Worksheet {
   const columns: WorksheetColumn[] = Array.from({ length: 12 }).map((_, i) => ({
@@ -298,8 +304,15 @@ export const App: React.FC = () => {
   const [outputs, setOutputs] = useState<OutputItem[]>([]);
   const [activeOutputId, setActiveOutputId] = useState<string | null>(null);
   const [openMenu, setOpenMenu] = useState<MenuKey>(null);
-  const [calcSubmenu, setCalcSubmenu] = useState<string | null>(null);
-  const [statSubmenu, setStatSubmenu] = useState<string | null>("Basic Statistics");
+  const [menuAnchorRect, setMenuAnchorRect] = useState<FlyoutAnchorRect | null>(null);
+  const [calcSubmenu, setCalcSubmenu] = useState<{
+    key: "patterned" | "random" | "resampling" | "prob" | "matrices";
+    rect: FlyoutAnchorRect;
+  } | null>(null);
+  const [statSubmenu, setStatSubmenu] = useState<{
+    name: string;
+    rect: FlyoutAnchorRect;
+  } | null>(null);
   const [calcSeed, setCalcSeed] = useState<number | null>(null);
   const [activeTool, setActiveTool] = useState<AnalysisToolId | null>(null);
   const [activeWsTool, setActiveWsTool] = useState<WorksheetToolId | null>(null);
@@ -309,8 +322,7 @@ export const App: React.FC = () => {
   const [graphInitialVariation, setGraphInitialVariation] = useState<ChartVariation | null>(null);
   const [graphFlyout, setGraphFlyout] = useState<{
     id: GraphBuilderType;
-    top: number;
-    left: number;
+    rect: FlyoutAnchorRect;
   } | null>(null);
   const [showCommandPalette, setShowCommandPalette] = useState<boolean>(false);
   const [pendingImportFile, setPendingImportFile] = useState<File | null>(null);
@@ -529,7 +541,9 @@ export const App: React.FC = () => {
   useEffect(() => {
     const close = () => {
       setOpenMenu(null);
+      setMenuAnchorRect(null);
       setCalcSubmenu(null);
+      setStatSubmenu(null);
       setGraphFlyout(null);
       setShowThemePicker(false);
     };
@@ -544,7 +558,9 @@ export const App: React.FC = () => {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
         e.preventDefault();
         setOpenMenu(null);
+        setMenuAnchorRect(null);
         setCalcSubmenu(null);
+        setStatSubmenu(null);
         setGraphFlyout(null);
         setShowCommandPalette((cur) => !cur);
       } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "e") {
@@ -954,6 +970,10 @@ export const App: React.FC = () => {
 
   const openTool = (id: AnalysisToolId, forceInline = false) => {
     setOpenMenu(null);
+    setMenuAnchorRect(null);
+    setCalcSubmenu(null);
+    setStatSubmenu(null);
+    setGraphFlyout(null);
     setLastToolAction({ kind: "analysis", toolId: id });
     if (popoutTools && !forceInline) {
       void popoutToolWindow("analysis", { toolId: id }).then((opened) => {
@@ -969,7 +989,10 @@ export const App: React.FC = () => {
 
   const openWsTool = (id: WorksheetToolId, forceInline = false) => {
     setOpenMenu(null);
+    setMenuAnchorRect(null);
     setCalcSubmenu(null);
+    setStatSubmenu(null);
+    setGraphFlyout(null);
     const readOnlyCalc = id.startsWith("calc-") && isReadOnlyCalcTool(id as CalcToolId);
     if (!readOnlyCalc && guardStudyLock("modify worksheet data")) return;
     setLastToolAction({ kind: "worksheet-tool", wsToolId: id });
@@ -1036,6 +1059,9 @@ export const App: React.FC = () => {
     initialVar: ChartVariation | null = null
   ) => {
     setOpenMenu(null);
+    setMenuAnchorRect(null);
+    setCalcSubmenu(null);
+    setStatSubmenu(null);
     setGraphFlyout(null);
     const nextType = type ?? null;
     setLastToolAction({ kind: "graph-builder", graphType: nextType });
@@ -1310,17 +1336,32 @@ export const App: React.FC = () => {
           <div className="menu-item-wrap" key={menu}>
             <button
               className={`menu-trigger ${openMenu === menu ? "active" : ""}`}
-              onClick={() => {
+              onClick={(e) => {
                 setCalcSubmenu(null);
+                setStatSubmenu(null);
                 setGraphFlyout(null);
-                setOpenMenu((cur) => (cur === menu ? null : menu));
+                const r = rectOf(e.currentTarget);
+                setOpenMenu((cur) => {
+                  if (cur === menu) {
+                    setMenuAnchorRect(null);
+                    return null;
+                  }
+                  setMenuAnchorRect(r);
+                  return menu;
+                });
               }}
             >
               {menu}
             </button>
 
-            {openMenu === menu && menu === "File" && (
-              <div className="menu-dropdown">
+            {openMenu === menu && menu === "File" && menuAnchorRect && (
+              <ViewportFlyout
+                align="below"
+                anchorRect={menuAnchorRect}
+                minWidth={245}
+                zIndex={100}
+                className="menu-dropdown"
+              >
                 <button
                   className="menu-entry"
                   onClick={() => {
@@ -1405,11 +1446,17 @@ export const App: React.FC = () => {
                     <span>Export Report (Word / Excel / HTML / PDF)...</span>
                   </span>
                 </button>
-              </div>
+              </ViewportFlyout>
             )}
 
-            {openMenu === menu && menu === "Data" && (
-              <div className="menu-dropdown">
+            {openMenu === menu && menu === "Data" && menuAnchorRect && (
+              <ViewportFlyout
+                align="below"
+                anchorRect={menuAnchorRect}
+                minWidth={245}
+                zIndex={100}
+                className="menu-dropdown"
+              >
                 <button className="menu-entry" onClick={() => openWsTool("data-stack")}>
                   <span className="menu-item-content">
                     <span className="menu-icon-slot"><ToolMiniIcon id="data-stack" category="Data" /></span>
@@ -1488,59 +1535,67 @@ export const App: React.FC = () => {
                     <span>Delete Active Worksheet</span>
                   </span>
                 </button>
-              </div>
+              </ViewportFlyout>
             )}
 
-            {openMenu === menu && menu === "Calc" && (
-              <div className="menu-dropdown" style={{ minWidth: 235 }}>
-                <button
-                  className="menu-entry"
-                  onMouseEnter={() => setCalcSubmenu(null)}
-                  onClick={() => openWsTool("calc-expression")}
+            {openMenu === menu && menu === "Calc" && menuAnchorRect && (
+              <>
+                <ViewportFlyout
+                  align="below"
+                  anchorRect={menuAnchorRect}
+                  minWidth={235}
+                  zIndex={100}
+                  className="menu-dropdown"
+                  onScroll={() => setCalcSubmenu(null)}
                 >
-                  <span className="menu-item-content">
-                    <span className="menu-icon-slot"><ToolMiniIcon id="calc-expression" category="Calc" /></span>
-                    <span>Calculator...</span>
-                  </span>
-                </button>
-                <button
-                  className="menu-entry"
-                  onMouseEnter={() => setCalcSubmenu(null)}
-                  onClick={() => openWsTool("calc-col-stats")}
-                >
-                  <span className="menu-item-content">
-                    <span className="menu-icon-slot"><ToolMiniIcon id="calc-col-stats" category="Calc" /></span>
-                    <span>Column Statistics...</span>
-                  </span>
-                </button>
-                <button
-                  className="menu-entry"
-                  onMouseEnter={() => setCalcSubmenu(null)}
-                  onClick={() => openWsTool("calc-row-stats")}
-                >
-                  <span className="menu-item-content">
-                    <span className="menu-icon-slot"><ToolMiniIcon id="calc-row-stats" category="Calc" /></span>
-                    <span>Row Statistics...</span>
-                  </span>
-                </button>
-                <button
-                  className="menu-entry"
-                  onMouseEnter={() => setCalcSubmenu(null)}
-                  onClick={() => openWsTool("calc-standardize")}
-                >
-                  <span className="menu-item-content">
-                    <span className="menu-icon-slot"><ToolMiniIcon id="calc-standardize" category="Calc" /></span>
-                    <span>Standardize...</span>
-                  </span>
-                </button>
-                <div className="menu-divider" />
-
-                <div className="menu-sub-wrap" onMouseEnter={() => setCalcSubmenu("patterned")}>
                   <button
                     className="menu-entry"
+                    onMouseEnter={() => setCalcSubmenu(null)}
+                    onClick={() => openWsTool("calc-expression")}
+                  >
+                    <span className="menu-item-content">
+                      <span className="menu-icon-slot"><ToolMiniIcon id="calc-expression" category="Calc" /></span>
+                      <span>Calculator...</span>
+                    </span>
+                  </button>
+                  <button
+                    className="menu-entry"
+                    onMouseEnter={() => setCalcSubmenu(null)}
+                    onClick={() => openWsTool("calc-col-stats")}
+                  >
+                    <span className="menu-item-content">
+                      <span className="menu-icon-slot"><ToolMiniIcon id="calc-col-stats" category="Calc" /></span>
+                      <span>Column Statistics...</span>
+                    </span>
+                  </button>
+                  <button
+                    className="menu-entry"
+                    onMouseEnter={() => setCalcSubmenu(null)}
+                    onClick={() => openWsTool("calc-row-stats")}
+                  >
+                    <span className="menu-item-content">
+                      <span className="menu-icon-slot"><ToolMiniIcon id="calc-row-stats" category="Calc" /></span>
+                      <span>Row Statistics...</span>
+                    </span>
+                  </button>
+                  <button
+                    className="menu-entry"
+                    onMouseEnter={() => setCalcSubmenu(null)}
+                    onClick={() => openWsTool("calc-standardize")}
+                  >
+                    <span className="menu-item-content">
+                      <span className="menu-icon-slot"><ToolMiniIcon id="calc-standardize" category="Calc" /></span>
+                      <span>Standardize...</span>
+                    </span>
+                  </button>
+                  <div className="menu-divider" />
+
+                  <button
+                    className={`menu-entry ${calcSubmenu?.key === "patterned" ? "active" : ""}`}
+                    onMouseEnter={(e) => setCalcSubmenu({ key: "patterned", rect: rectOf(e.currentTarget) })}
                     onClick={(e) => {
                       e.stopPropagation();
-                      setCalcSubmenu("patterned");
+                      setCalcSubmenu({ key: "patterned", rect: rectOf(e.currentTarget) });
                     }}
                   >
                     <span className="menu-item-content">
@@ -1549,9 +1604,111 @@ export const App: React.FC = () => {
                     </span>
                     <span className="menu-arrow">▶</span>
                   </button>
-                  {calcSubmenu === "patterned" && (
-                    <div className="menu-submenu">
-                      {PATTERNED_MENU_ITEMS.map((it, idx) => (
+
+                  <button
+                    className="menu-entry"
+                    onMouseEnter={() => setCalcSubmenu(null)}
+                    onClick={() => openWsTool("calc-mesh")}
+                  >
+                    <span className="menu-item-content">
+                      <span className="menu-icon-slot"><ToolMiniIcon id="calc-mesh" category="Calc" /></span>
+                      <span>Make Mesh Data...</span>
+                    </span>
+                  </button>
+                  <button
+                    className="menu-entry"
+                    onMouseEnter={() => setCalcSubmenu(null)}
+                    onClick={() => openWsTool("calc-indicator")}
+                  >
+                    <span className="menu-item-content">
+                      <span className="menu-icon-slot"><ToolMiniIcon id="calc-indicator" category="Calc" /></span>
+                      <span>Make Indicator Variables...</span>
+                    </span>
+                  </button>
+                  <div className="menu-divider" />
+
+                  <button
+                    className="menu-entry"
+                    onMouseEnter={() => setCalcSubmenu(null)}
+                    onClick={() => openWsTool("calc-set-base")}
+                  >
+                    <span className="menu-item-content">
+                      <span className="menu-icon-slot"><ToolMiniIcon id="calc-set-base" category="Calc" /></span>
+                      <span>Set Base...{calcSeed !== null ? ` (${calcSeed})` : ""}</span>
+                    </span>
+                  </button>
+
+                  <button
+                    className={`menu-entry ${calcSubmenu?.key === "random" ? "active" : ""}`}
+                    onMouseEnter={(e) => setCalcSubmenu({ key: "random", rect: rectOf(e.currentTarget) })}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setCalcSubmenu({ key: "random", rect: rectOf(e.currentTarget) });
+                    }}
+                  >
+                    <span className="menu-item-content">
+                      <span className="menu-icon-slot"><ToolMiniIcon id="calc-random" category="Calc" /></span>
+                      <span>Random Data</span>
+                    </span>
+                    <span className="menu-arrow">▶</span>
+                  </button>
+
+                  <button
+                    className={`menu-entry ${calcSubmenu?.key === "resampling" ? "active" : ""}`}
+                    onMouseEnter={(e) => setCalcSubmenu({ key: "resampling", rect: rectOf(e.currentTarget) })}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setCalcSubmenu({ key: "resampling", rect: rectOf(e.currentTarget) });
+                    }}
+                  >
+                    <span className="menu-item-content">
+                      <span className="menu-icon-slot"><ToolMiniIcon id="calc-resampling" category="Calc" /></span>
+                      <span>Resampling</span>
+                    </span>
+                    <span className="menu-arrow">▶</span>
+                  </button>
+
+                  <button
+                    className={`menu-entry ${calcSubmenu?.key === "prob" ? "active" : ""}`}
+                    onMouseEnter={(e) => setCalcSubmenu({ key: "prob", rect: rectOf(e.currentTarget) })}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setCalcSubmenu({ key: "prob", rect: rectOf(e.currentTarget) });
+                    }}
+                  >
+                    <span className="menu-item-content">
+                      <span className="menu-icon-slot"><ToolMiniIcon id="calc-prob-dist" category="Calc" /></span>
+                      <span>Probability Distributions</span>
+                    </span>
+                    <span className="menu-arrow">▶</span>
+                  </button>
+
+                  <div className="menu-divider" />
+
+                  <button
+                    className={`menu-entry ${calcSubmenu?.key === "matrices" ? "active" : ""}`}
+                    onMouseEnter={(e) => setCalcSubmenu({ key: "matrices", rect: rectOf(e.currentTarget) })}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setCalcSubmenu({ key: "matrices", rect: rectOf(e.currentTarget) });
+                    }}
+                  >
+                    <span className="menu-item-content">
+                      <span className="menu-icon-slot"><ToolMiniIcon id="calc-matrices" category="Calc" /></span>
+                      <span>Matrices</span>
+                    </span>
+                    <span className="menu-arrow">▶</span>
+                  </button>
+                </ViewportFlyout>
+
+                {calcSubmenu && (
+                  <ViewportFlyout
+                    anchorRect={calcSubmenu.rect}
+                    minWidth={calcSubmenu.key === "resampling" ? 280 : 265}
+                    zIndex={140}
+                  >
+                    {calcSubmenu.key === "patterned" &&
+                      PATTERNED_MENU_ITEMS.map((it, idx) => (
                         <React.Fragment key={it.id}>
                           {idx === 3 && <div className="menu-divider" />}
                           <button className="menu-entry" onClick={() => openWsTool(it.id)}>
@@ -1562,105 +1719,37 @@ export const App: React.FC = () => {
                           </button>
                         </React.Fragment>
                       ))}
-                    </div>
-                  )}
-                </div>
-
-                <button
-                  className="menu-entry"
-                  onMouseEnter={() => setCalcSubmenu(null)}
-                  onClick={() => openWsTool("calc-mesh")}
-                >
-                  <span className="menu-item-content">
-                    <span className="menu-icon-slot"><ToolMiniIcon id="calc-mesh" category="Calc" /></span>
-                    <span>Make Mesh Data...</span>
-                  </span>
-                </button>
-                <button
-                  className="menu-entry"
-                  onMouseEnter={() => setCalcSubmenu(null)}
-                  onClick={() => openWsTool("calc-indicator")}
-                >
-                  <span className="menu-item-content">
-                    <span className="menu-icon-slot"><ToolMiniIcon id="calc-indicator" category="Calc" /></span>
-                    <span>Make Indicator Variables...</span>
-                  </span>
-                </button>
-                <div className="menu-divider" />
-
-                <button
-                  className="menu-entry"
-                  onMouseEnter={() => setCalcSubmenu(null)}
-                  onClick={() => openWsTool("calc-set-base")}
-                >
-                  <span className="menu-item-content">
-                    <span className="menu-icon-slot"><ToolMiniIcon id="calc-set-base" category="Calc" /></span>
-                    <span>Set Base...{calcSeed !== null ? ` (${calcSeed})` : ""}</span>
-                  </span>
-                </button>
-
-                <div className="menu-sub-wrap" onMouseEnter={() => setCalcSubmenu("random")}>
-                  <button
-                    className="menu-entry"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      setCalcSubmenu("random");
-                    }}
-                  >
-                    <span className="menu-item-content">
-                      <span className="menu-icon-slot"><ToolMiniIcon id="calc-random" category="Calc" /></span>
-                      <span>Random Data</span>
-                    </span>
-                    <span className="menu-arrow">▶</span>
-                  </button>
-                  {calcSubmenu === "random" && (
-                    <div className="menu-submenu">
-                      <button className="menu-entry" onClick={() => openWsTool("calc-sample-columns")}>
-                        <span className="menu-item-content">
-                          <span className="menu-icon-slot"><ToolMiniIcon id="calc-sample-columns" category="Calc" /></span>
-                          <span>Sample From Columns...</span>
-                        </span>
-                      </button>
-                      <div className="menu-divider" />
-                      {CALC_DISTRIBUTIONS.map((d, idx) => {
-                        const prev = CALC_DISTRIBUTIONS[idx - 1];
-                        const needDiv = prev && prev.group !== d.group;
-                        return (
-                          <React.Fragment key={d.key}>
-                            {needDiv && <div className="menu-divider" />}
-                            <button
-                              className="menu-entry"
-                              onClick={() => openWsTool(`calc-random-${d.key}` as CalcToolId)}
-                            >
-                              <span className="menu-item-content">
-                                <span className="menu-icon-slot"><ToolMiniIcon id={`calc-random-${d.key}`} category="Calc" /></span>
-                                <span>{d.label}...</span>
-                              </span>
-                            </button>
-                          </React.Fragment>
-                        );
-                      })}
-                    </div>
-                  )}
-                </div>
-
-                <div className="menu-sub-wrap" onMouseEnter={() => setCalcSubmenu("resampling")}>
-                  <button
-                    className="menu-entry"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      setCalcSubmenu("resampling");
-                    }}
-                  >
-                    <span className="menu-item-content">
-                      <span className="menu-icon-slot"><ToolMiniIcon id="calc-resampling" category="Calc" /></span>
-                      <span>Resampling</span>
-                    </span>
-                    <span className="menu-arrow">▶</span>
-                  </button>
-                  {calcSubmenu === "resampling" && (
-                    <div className="menu-submenu menu-submenu-up" style={{ minWidth: 280 }}>
-                      {RESAMPLING_MENU_ITEMS.map((it, idx) => (
+                    {calcSubmenu.key === "random" && (
+                      <>
+                        <button className="menu-entry" onClick={() => openWsTool("calc-sample-columns")}>
+                          <span className="menu-item-content">
+                            <span className="menu-icon-slot"><ToolMiniIcon id="calc-sample-columns" category="Calc" /></span>
+                            <span>Sample From Columns...</span>
+                          </span>
+                        </button>
+                        <div className="menu-divider" />
+                        {CALC_DISTRIBUTIONS.map((d, idx) => {
+                          const prev = CALC_DISTRIBUTIONS[idx - 1];
+                          const needDiv = prev && prev.group !== d.group;
+                          return (
+                            <React.Fragment key={d.key}>
+                              {needDiv && <div className="menu-divider" />}
+                              <button
+                                className="menu-entry"
+                                onClick={() => openWsTool(`calc-random-${d.key}` as CalcToolId)}
+                              >
+                                <span className="menu-item-content">
+                                  <span className="menu-icon-slot"><ToolMiniIcon id={`calc-random-${d.key}`} category="Calc" /></span>
+                                  <span>{d.label}...</span>
+                                </span>
+                              </button>
+                            </React.Fragment>
+                          );
+                        })}
+                      </>
+                    )}
+                    {calcSubmenu.key === "resampling" &&
+                      RESAMPLING_MENU_ITEMS.map((it, idx) => (
                         <React.Fragment key={it.id}>
                           {idx === 2 && <div className="menu-divider" />}
                           <button className="menu-entry" onClick={() => openWsTool(it.id)}>
@@ -1671,77 +1760,40 @@ export const App: React.FC = () => {
                           </button>
                         </React.Fragment>
                       ))}
-                    </div>
-                  )}
-                </div>
-
-                <div className="menu-sub-wrap" onMouseEnter={() => setCalcSubmenu("prob")}>
-                  <button
-                    className="menu-entry"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      setCalcSubmenu("prob");
-                    }}
-                  >
-                    <span className="menu-item-content">
-                      <span className="menu-icon-slot"><ToolMiniIcon id="calc-prob-dist" category="Calc" /></span>
-                      <span>Probability Distributions</span>
-                    </span>
-                    <span className="menu-arrow">▶</span>
-                  </button>
-                  {calcSubmenu === "prob" && (
-                    <div className="menu-submenu menu-submenu-up">
-                      <button
-                        className="menu-entry"
-                        onClick={() => openGraph("prob-dist", false, "prob-single")}
-                      >
-                        <span className="menu-item-content">
-                          <span className="menu-icon-slot"><ToolMiniIcon id="prob-dist" category="Graph" /></span>
-                          <span>Distribution Plot (View Single)...</span>
-                        </span>
-                      </button>
-                      <div className="menu-divider" />
-                      {PROB_DISTRIBUTIONS.map((d, idx) => {
-                        const prev = PROB_DISTRIBUTIONS[idx - 1];
-                        const needDiv = prev && prev.group !== d.group;
-                        return (
-                          <React.Fragment key={d.key}>
-                            {needDiv && <div className="menu-divider" />}
-                            <button
-                              className="menu-entry"
-                              onClick={() => openWsTool(`calc-prob-${d.key}` as CalcToolId)}
-                            >
-                              <span className="menu-item-content">
-                                <span className="menu-icon-slot"><ToolMiniIcon id={`calc-prob-${d.key}`} category="Calc" /></span>
-                                <span>{d.label}...</span>
-                              </span>
-                            </button>
-                          </React.Fragment>
-                        );
-                      })}
-                    </div>
-                  )}
-                </div>
-
-                <div className="menu-divider" />
-
-                <div className="menu-sub-wrap" onMouseEnter={() => setCalcSubmenu("matrices")}>
-                  <button
-                    className="menu-entry"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      setCalcSubmenu("matrices");
-                    }}
-                  >
-                    <span className="menu-item-content">
-                      <span className="menu-icon-slot"><ToolMiniIcon id="calc-matrices" category="Calc" /></span>
-                      <span>Matrices</span>
-                    </span>
-                    <span className="menu-arrow">▶</span>
-                  </button>
-                  {calcSubmenu === "matrices" && (
-                    <div className="menu-submenu menu-submenu-up">
-                      {MATRIX_MENU_ITEMS.map((it) => (
+                    {calcSubmenu.key === "prob" && (
+                      <>
+                        <button
+                          className="menu-entry"
+                          onClick={() => openGraph("prob-dist", false, "prob-single")}
+                        >
+                          <span className="menu-item-content">
+                            <span className="menu-icon-slot"><ToolMiniIcon id="prob-dist" category="Graph" /></span>
+                            <span>Distribution Plot (View Single)...</span>
+                          </span>
+                        </button>
+                        <div className="menu-divider" />
+                        {PROB_DISTRIBUTIONS.map((d, idx) => {
+                          const prev = PROB_DISTRIBUTIONS[idx - 1];
+                          const needDiv = prev && prev.group !== d.group;
+                          return (
+                            <React.Fragment key={d.key}>
+                              {needDiv && <div className="menu-divider" />}
+                              <button
+                                className="menu-entry"
+                                onClick={() => openWsTool(`calc-prob-${d.key}` as CalcToolId)}
+                              >
+                                <span className="menu-item-content">
+                                  <span className="menu-icon-slot"><ToolMiniIcon id={`calc-prob-${d.key}`} category="Calc" /></span>
+                                  <span>{d.label}...</span>
+                                </span>
+                              </button>
+                            </React.Fragment>
+                          );
+                        })}
+                      </>
+                    )}
+                    {calcSubmenu.key === "matrices" &&
+                      MATRIX_MENU_ITEMS.map((it) => (
                         <button key={it.id} className="menu-entry" onClick={() => openWsTool(it.id)}>
                           <span className="menu-item-content">
                             <span className="menu-icon-slot"><ToolMiniIcon id={it.id} category="Calc" /></span>
@@ -1749,89 +1801,86 @@ export const App: React.FC = () => {
                           </span>
                         </button>
                       ))}
-                    </div>
-                  )}
-                </div>
-              </div>
+                  </ViewportFlyout>
+                )}
+              </>
             )}
 
-            {openMenu === menu && menu === "Stat" && (
-              <div className="menu-dropdown" style={{ minWidth: 228 }}>
-                {STAT_CATEGORIES.map((cat) => (
-                  <div
-                    key={cat.name}
-                    className="menu-sub-wrap"
-                    onMouseEnter={() => setStatSubmenu(cat.name)}
+            {openMenu === menu && menu === "Stat" && menuAnchorRect && (() => {
+              const activeStatCat = statSubmenu
+                ? STAT_CATEGORIES.find((c) => c.name === statSubmenu.name) ?? null
+                : null;
+              return (
+                <>
+                  <ViewportFlyout
+                    align="below"
+                    anchorRect={menuAnchorRect}
+                    minWidth={228}
+                    zIndex={100}
+                    className="menu-dropdown"
+                    onScroll={() => setStatSubmenu(null)}
                   >
-                    <button
-                      className="menu-entry"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        setStatSubmenu(cat.name);
-                      }}
-                    >
-                      <span className="menu-item-content">
-                        <span className="menu-icon-slot">
-                          <CategoryMiniIcon category={cat.name} />
-                        </span>
-                        <span>{cat.name}</span>
-                      </span>
-                      <span className="menu-arrow">▶</span>
-                    </button>
-                    {statSubmenu === cat.name && (
-                      <div
-                        className={
-                          cat.name === "Multivariate" ||
-                          cat.name === "Time Series" ||
-                          cat.name === "Reliability/Survival"
-                            ? "menu-submenu menu-submenu-up"
-                            : "menu-submenu"
-                        }
+                    {STAT_CATEGORIES.map((cat) => (
+                      <button
+                        key={cat.name}
+                        className={`menu-entry ${statSubmenu?.name === cat.name ? "active" : ""}`}
+                        onMouseEnter={(e) => setStatSubmenu({ name: cat.name, rect: rectOf(e.currentTarget) })}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setStatSubmenu({ name: cat.name, rect: rectOf(e.currentTarget) });
+                        }}
                       >
-                        {cat.items.map((item, idx) =>
-                          item.kind === "divider" ? (
-                            <div key={idx} className="menu-divider" />
-                          ) : (
-                            <button
-                              key={item.id}
-                              className="menu-entry"
-                              onClick={() =>
-                                item.kind === "tool" ? openTool(item.id) : openWsTool(item.id)
-                              }
-                            >
-                              <span className="menu-item-content">
-                                <span className="menu-icon-slot">
-                                  <ToolMiniIcon id={item.id} category={cat.name} />
-                                </span>
-                                <span>{item.label}</span>
+                        <span className="menu-item-content">
+                          <span className="menu-icon-slot">
+                            <CategoryMiniIcon category={cat.name} />
+                          </span>
+                          <span>{cat.name}</span>
+                        </span>
+                        <span className="menu-arrow">▶</span>
+                      </button>
+                    ))}
+                  </ViewportFlyout>
+                  {statSubmenu && activeStatCat && (
+                    <ViewportFlyout anchorRect={statSubmenu.rect} minWidth={265} zIndex={140}>
+                      {activeStatCat.items.map((item, idx) =>
+                        item.kind === "divider" ? (
+                          <div key={idx} className="menu-divider" />
+                        ) : (
+                          <button
+                            key={item.id}
+                            className="menu-entry"
+                            onClick={() =>
+                              item.kind === "tool" ? openTool(item.id) : openWsTool(item.id)
+                            }
+                          >
+                            <span className="menu-item-content">
+                              <span className="menu-icon-slot">
+                                <ToolMiniIcon id={item.id} category={activeStatCat.name} />
                               </span>
-                            </button>
-                          )
-                        )}
-                      </div>
-                    )}
-                  </div>
-                ))}
-              </div>
-            )}
+                              <span>{item.label}</span>
+                            </span>
+                          </button>
+                        )
+                      )}
+                    </ViewportFlyout>
+                  )}
+                </>
+              );
+            })()}
 
-            {openMenu === menu && menu === "Graph" && (() => {
+            {openMenu === menu && menu === "Graph" && menuAnchorRect && (() => {
               const flyoutItem = graphFlyout
                 ? GRAPH_MENU_GROUPS.flatMap((g) => g.items).find((x) => x.id === graphFlyout.id) ?? null
                 : null;
               const flyoutVariations = flyoutItem ? getVariationsForChart(flyoutItem.id) : [];
-              const estHeight = Math.min(window.innerHeight * 0.78, flyoutVariations.length * 32 + 12);
-              const clampedTop = graphFlyout
-                ? Math.max(8, Math.min(graphFlyout.top - 4, window.innerHeight - estHeight - 10))
-                : 0;
-              const clampedLeft = graphFlyout
-                ? Math.max(8, Math.min(graphFlyout.left - 4, window.innerWidth - 275))
-                : 0;
               return (
                 <>
-                  <div
+                  <ViewportFlyout
+                    align="below"
+                    anchorRect={menuAnchorRect}
+                    minWidth={270}
+                    zIndex={100}
                     className="menu-dropdown graph-menu-dropdown"
-                    style={{ minWidth: 270 }}
                     onScroll={() => setGraphFlyout(null)}
                   >
                     <button
@@ -1864,8 +1913,7 @@ export const App: React.FC = () => {
                               className={`menu-entry ${graphFlyout?.id === it.id ? "active" : ""}`}
                               onMouseEnter={(e) => {
                                 if (hasSub) {
-                                  const rect = e.currentTarget.getBoundingClientRect();
-                                  setGraphFlyout({ id: it.id, top: rect.top, left: rect.right });
+                                  setGraphFlyout({ id: it.id, rect: rectOf(e.currentTarget) });
                                 } else {
                                   setGraphFlyout(null);
                                 }
@@ -1884,19 +1932,9 @@ export const App: React.FC = () => {
                         })}
                       </React.Fragment>
                     ))}
-                  </div>
+                  </ViewportFlyout>
                   {graphFlyout && flyoutItem && flyoutVariations.length > 0 && (
-                    <div
-                      className="menu-submenu"
-                      style={{
-                        position: "fixed",
-                        top: clampedTop,
-                        left: clampedLeft,
-                        minWidth: 255,
-                        maxHeight: "78vh",
-                        zIndex: 140,
-                      }}
-                    >
+                    <ViewportFlyout anchorRect={graphFlyout.rect} minWidth={255} zIndex={140}>
                       {flyoutVariations.map((v) => (
                         <button
                           key={v.id}
@@ -1912,14 +1950,20 @@ export const App: React.FC = () => {
                           </span>
                         </button>
                       ))}
-                    </div>
+                    </ViewportFlyout>
                   )}
                 </>
               );
             })()}
 
-            {openMenu === menu && menu === "View" && (
-              <div className="menu-dropdown">
+            {openMenu === menu && menu === "View" && menuAnchorRect && (
+              <ViewportFlyout
+                align="below"
+                anchorRect={menuAnchorRect}
+                minWidth={245}
+                zIndex={100}
+                className="menu-dropdown"
+              >
                 <button
                   className="menu-entry"
                   onClick={() => {
@@ -2009,11 +2053,17 @@ export const App: React.FC = () => {
                     </span>
                   </button>
                 )}
-              </div>
+              </ViewportFlyout>
             )}
 
-            {openMenu === menu && menu === "Help" && (
-              <div className="menu-dropdown">
+            {openMenu === menu && menu === "Help" && menuAnchorRect && (
+              <ViewportFlyout
+                align="below"
+                anchorRect={menuAnchorRect}
+                minWidth={245}
+                zIndex={100}
+                className="menu-dropdown"
+              >
                 <div className="menu-section-hdr" style={{ padding: "4px 10px", fontSize: 10.5, fontWeight: 700, color: "var(--mt-muted)", textTransform: "uppercase" }}>
                   Sample Datasets
                 </div>
@@ -2079,7 +2129,7 @@ export const App: React.FC = () => {
                     <span>Export IATF/QMS Validation Package (JSON)...</span>
                   </span>
                 </button>
-              </div>
+              </ViewportFlyout>
             )}
           </div>
         ))}
