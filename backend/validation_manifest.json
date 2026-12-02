@@ -1,14 +1,14 @@
 {
   "app_name": "Six Sigma Desktop",
   "app_version": "0.1.0",
-  "build_id": "SIG-98DFB416-20261202",
-  "build_timestamp": "2026-12-02T10:58:49.846861+00:00",
-  "engine_sha256": "98dfb41611e5710f015d2f0966a4de07010f82c81d8086f7dbcb81eb1204497c",
-  "short_hash": "98dfb416",
+  "build_id": "SIG-648313E3-20261202",
+  "build_timestamp": "2026-12-02T11:11:14.112844+00:00",
+  "engine_sha256": "648313e3308e2543c54b9c14b65a7d5758addcafc5850f4fa1abcab99a5dc459",
+  "short_hash": "648313e3",
   "engine_file_count": 49,
   "tolerance": 0.001,
-  "passed_checks": 293,
-  "total_checks": 293,
+  "passed_checks": 294,
+  "total_checks": 294,
   "reference_cases": {
     "passed": 73,
     "total": 73,
@@ -307,7 +307,7 @@
     ]
   },
   "pytest_suite": {
-    "passed": 189,
+    "passed": 190,
     "failed": 0,
     "skipped": 0
   },

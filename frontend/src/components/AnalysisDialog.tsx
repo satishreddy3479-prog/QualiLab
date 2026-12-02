@@ -528,7 +528,7 @@ export const AnalysisDialog: React.FC<DialogProps> = ({
         const preds = multiCols.map((id) => getSlice(id, resp.length));
         const catPreds = multiCols2.map((id) => getSlice(id, resp.length));
         const wCol = ss.weightsCol ? getSlice(ss.weightsCol, resp.length) : null;
-        const data = await postStat<Record<string, unknown>>("/api/stat/regression", {
+        const regReq = {
           response_name: colLabel(primaryCol),
           predictor_names: multiCols.map(colLabel),
           response: resp,
@@ -547,7 +547,9 @@ export const AnalysisDialog: React.FC<DialogProps> = ({
           fit_intercept: ss.fitIntercept !== false,
           boxcox_mode: ss.boxcoxMode ?? "none",
           boxcox_lambda: optNum(ss.boxcoxLambda),
-        });
+        };
+        const data = await postStat<Record<string, unknown>>("/api/stat/regression", regReq);
+        data._modelSpec = regReq;
         emitResult(`Regression: ${colLabel(primaryCol)}`, toolId, data);
       } else if (toolId === "imr-chart") {
         const vals = getSlice(primaryCol);

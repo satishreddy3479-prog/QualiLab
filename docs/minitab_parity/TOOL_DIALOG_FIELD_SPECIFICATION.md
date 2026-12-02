@@ -1,7 +1,7 @@
 # Tool Dialog & Subdialog Field Specification
 
 - **Audit Date:** `2026-12-02`
-- **Registry Baseline:** `154` mapped features (`151 VALIDATED`, `3 PARTIAL`, `0 NEEDS_CORRECTION`)
+- **Registry Baseline:** `154` mapped features (`154 VALIDATED`, `0 PARTIAL`, `0 NEEDS_CORRECTION`)
 
 ## Architectural Trace Across Dialog Host Components
 
@@ -12,7 +12,7 @@
 3. **Core & Expanded Stat Dialog Host (`frontend/src/components/AnalysisDialog.tsx` + `SubDialogModal.tsx` + `ExpandedToolPanels.tsx` + `toolSubdialogs.ts`)**:
    - `TOOL_SUBDIALOG_MAP` defines subdialog buttons, defaults, and `storageOptions` across `12` `SubDialogKey` tabs (`statistics`, `options`, `estimate`, `transform`, `comparisons`, `terms`, `stepwise`, `graphs`, `tests`, `stages`, `storage`, `chart_options`).
    - `AnalysisDialog.tsx` computes `effectiveSubState` (`merged = { ...subState, ...extra }`), forwards it to `ExpandedToolPanels` (`subState: effectiveSubState`), syncs string fields bidirectionally via `applySubState` / `syncKeys`, and runs `extractStorageColumns` (`frontend/src/utils/worksheetStorage.ts`) to store fitted values, residuals, control limits, S/N ratios, means, coordinates, and scores into the active worksheet.
-   - Remaining unimplemented UI sub-options (3 `PARTIAL` items): interactive Regression Predict modal (`STAT-18`), GLM random factors/internal Tukey (`STAT-27`), and MANOVA custom contrasts (`STAT-29`). (`CALC-01`, `CALC-12`, `DATA-06`, and `GRAPH-10` 3P/2P variants completed in Phase 2.)
+   - All `154` tracked Minitab parity features (`CALC-*`, `DATA-*`, `GRAPH-*`, `STAT-*`) are `VALIDATED` end-to-end across P1 (secondary plots), P3 (3P/2P prob plots, Calc catalog, PCG64 stream, interval recode), and P2 (Regression Predict modal, GLM random factors/Tukey, MANOVA contrasts).
 
 ## Subdialog & Feature Matrix (Live Code Verification)
 
@@ -58,7 +58,7 @@
 | `STAT-15` | Stat > Basic Statistics > Outlier Test (Grubbs')... | `App.tsx` | Options... | None | `VALIDATED` |
 | `STAT-16` | Stat > Basic Statistics > Goodness-of-Fit Test for Poisson... | `App.tsx` | Options..., Graphs... | None | `VALIDATED` |
 | `STAT-17` | Stat > Regression > Fitted Line Plot... | `App.tsx` | Options..., Graphs..., Storage... | fits, residuals, std_residuals | `VALIDATED` |
-| `STAT-18` | Stat > Regression > Regression (Fit OLS Model / VIF)... | `App.tsx` | Terms..., Stepwise..., Options..., Graphs..., Storage... | fits, residuals, std_residuals, leverage, cook_distance | `PARTIAL` |
+| `STAT-18` | Stat > Regression > Regression (Fit OLS Model / VIF)... | `App.tsx` | Terms..., Stepwise..., Options..., Graphs..., Storage... | fits, residuals, std_residuals, leverage, cook_distance | `VALIDATED` |
 | `STAT-19` | Stat > Regression > Orthogonal Regression (Deming / TLS)... | `App.tsx` | Options..., Graphs..., Storage..., Fits, Residuals | fits, residuals | `VALIDATED` |
 | `STAT-20` | Stat > Regression > Partial Least Squares (PLS)... | `App.tsx` | Options..., Graphs..., Storage..., Fits, Residuals, X-Scores | fits, residuals, x_scores | `VALIDATED` |
 | `STAT-21` | Stat > Regression > Binary Logistic Regression... | `App.tsx` | Options..., Graphs..., Storage..., Event probabilities, Deviance residuals | event_prob, deviance_res | `VALIDATED` |
@@ -67,9 +67,9 @@
 | `STAT-24` | Stat > Regression > Poisson Regression... | `App.tsx` | Options..., Graphs..., Storage..., Fits (Predicted rate), Deviance residuals | fits, residuals | `VALIDATED` |
 | `STAT-25` | Stat > ANOVA > One-Way ANOVA (Tukey)... | `App.tsx` | Options..., Comparisons..., Graphs..., Storage... | fits, residuals, std_residuals | `VALIDATED` |
 | `STAT-26` | Stat > ANOVA > Two-Way ANOVA (Balanced)... | `App.tsx` | Options..., Graphs..., Storage... | fits, residuals, std_residuals | `VALIDATED` |
-| `STAT-27` | Stat > ANOVA > General Linear Model (GLM Type III)... | `App.tsx` | Terms..., Options..., Graphs..., Storage... | fits, residuals, std_residuals | `PARTIAL` |
+| `STAT-27` | Stat > ANOVA > General Linear Model (GLM Type III)... | `App.tsx` | Terms..., Options..., Graphs..., Storage... | fits, residuals, std_residuals | `VALIDATED` |
 | `STAT-28` | Stat > ANOVA > Fully Nested ANOVA... | `App.tsx` | Options..., Graphs..., Storage... | fits, residuals, std_residuals | `VALIDATED` |
-| `STAT-29` | Stat > ANOVA > General MANOVA (Wilks / Pillai)... | `App.tsx` | Terms..., Options..., Storage... | residuals | `PARTIAL` |
+| `STAT-29` | Stat > ANOVA > General MANOVA (Wilks / Pillai)... | `App.tsx` | Terms..., Options..., Storage... | residuals | `VALIDATED` |
 | `STAT-30` | Stat > ANOVA > Test for Equal Variances... | `App.tsx` | Options..., Graphs..., Storage..., Standard deviations, Variances | stdevs, variances | `VALIDATED` |
 | `STAT-31` | Stat > DOE > Create 2-Level Factorial / Fractional Design... | `App.tsx` | Inline controls | None | `VALIDATED` |
 | `STAT-32` | Stat > DOE > Create Response Surface Design (CCD/BB)... | `App.tsx` | Inline controls | None | `VALIDATED` |

@@ -1193,13 +1193,34 @@ export const ExpandedOutputView: React.FC<{ item: OutputItem }> = ({ item }) => 
 
     case "glm": {
       const confPct = p.confidence ? `${Math.round(Number(p.confidence) * 100)}%` : "95%";
+      const emsRows = (p.expected_mean_squares as any[] ?? []);
+      const vcRows = (p.variance_components as any[] ?? []);
+      const tukeyList = (p.tukey_comparisons as any[] ?? []);
       return (
         <>
           <table className="mt-table">
-            <thead><tr><th>Source (Type III)</th><th className="num">DF</th><th className="num">Adj SS</th><th className="num">Adj MS</th><th className="num">F-Value</th><th className="num">P-Value</th></tr></thead>
+            <thead>
+              <tr>
+                <th>Source (Type III)</th>
+                <th className="num">DF</th>
+                <th className="num">Adj SS</th>
+                <th className="num">Adj MS</th>
+                <th className="num">F-Value</th>
+                <th className="num">P-Value</th>
+                {emsRows.length > 0 && <th>Error Term</th>}
+              </tr>
+            </thead>
             <tbody>
               {(p.anova_table as any[] ?? []).map((r, i) => (
-                <tr key={i}><td>{r.source}</td><td className="num">{r.df}</td><td className="num">{fmt(r.adj_ss)}</td><td className="num">{fmt(r.adj_ms)}</td><td className="num">{fmt(r.f_value, 2)}</td><PCell p={r.p_value} /></tr>
+                <tr key={i}>
+                  <td>{r.source}</td>
+                  <td className="num">{r.df}</td>
+                  <td className="num">{fmt(r.adj_ss)}</td>
+                  <td className="num">{fmt(r.adj_ms)}</td>
+                  <td className="num">{fmt(r.f_value, 2)}</td>
+                  <PCell p={r.p_value} />
+                  {emsRows.length > 0 && <td>{r.error_term ?? ""}</td>}
+                </tr>
               ))}
             </tbody>
           </table>
@@ -1207,6 +1228,84 @@ export const ExpandedOutputView: React.FC<{ item: OutputItem }> = ({ item }) => 
             <strong>S:</strong> {fmt(p.model_summary?.s)} &nbsp;|&nbsp; <strong>R-Sq:</strong> {fmt(p.model_summary?.r_sq, 2)}% &nbsp;|&nbsp;
             <strong>R-Sq(adj):</strong> {fmt(p.model_summary?.r_sq_adj, 2)}% &nbsp;|&nbsp; <strong>R-Sq(pred):</strong> {p.model_summary?.r_sq_pred != null ? `${fmt(p.model_summary.r_sq_pred, 2)}%` : "*"}
           </div>
+          {emsRows.length > 0 && (
+            <>
+              <div className="mt-section-title">Expected Mean Squares &amp; Variance Components (Mixed / Random GLM)</div>
+              {p.ems_note && (
+                <div className="subdialog-result-note" style={{ fontSize: 11.5 }}>{String(p.ems_note)}</div>
+              )}
+              <table className="mt-table" style={{ marginBottom: 8 }}>
+                <thead>
+                  <tr><th>Source</th><th>Type</th><th>Error Term</th><th className="num">Denom DF</th><th>Expected Mean Square</th></tr>
+                </thead>
+                <tbody>
+                  {emsRows.map((e, i) => (
+                    <tr key={i}>
+                      <td>{e.source}</td>
+                      <td>{e.type}</td>
+                      <td>{e.error_term ?? "*"}</td>
+                      <td className="num">{e.denominator_df != null ? fmt(e.denominator_df, 2) : "*"}</td>
+                      <td>{e.ems}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+              {vcRows.length > 0 && (
+                <table className="mt-table" style={{ marginBottom: 8 }}>
+                  <thead>
+                    <tr><th>Variance Component</th><th className="num">VarComp</th><th className="num">% of Total</th><th className="num">StDev</th></tr>
+                  </thead>
+                  <tbody>
+                    {vcRows.map((v, i) => (
+                      <tr key={i}>
+                        <td>{v.source}</td>
+                        <td className="num">{fmt(v.var_comp)}</td>
+                        <td className="num">{fmt(v.pct_total, 2)}%</td>
+                        <td className="num">{fmt(v.stdev)}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              )}
+            </>
+          )}
+          {tukeyList.map((tk, ti) => (
+            <div key={ti} style={{ marginTop: 8, marginBottom: 8 }}>
+              <div className="mt-section-title">
+                Tukey Pairwise Comparisons: {tk.factor} ({Math.round((tk.confidence ?? 0.95) * 100)}% Simultaneous, Error: {tk.error_term}, DF = {tk.df_error})
+              </div>
+              <table className="mt-table" style={{ marginBottom: 6 }}>
+                <thead><tr><th>{tk.factor}</th><th className="num">LS Mean</th><th className="num">SE Mean</th><th>Grouping</th></tr></thead>
+                <tbody>
+                  {(tk.means as any[] ?? []).map((m, mi) => (
+                    <tr key={mi}>
+                      <td>{m.level}</td>
+                      <td className="num">{fmt(m.lsmean)}</td>
+                      <td className="num">{fmt(m.se_mean)}</td>
+                      <td><strong>{m.grouping ?? ""}</strong></td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+              <table className="mt-table">
+                <thead>
+                  <tr><th>Comparison</th><th className="num">Diff</th><th className="num">SE Diff</th><th className="num">{Math.round((tk.confidence ?? 0.95) * 100)}% CI</th><th className="num">T-Value</th><th className="num">Adj P-Value</th></tr>
+                </thead>
+                <tbody>
+                  {(tk.pairwise as any[] ?? []).map((pw, pi) => (
+                    <tr key={pi}>
+                      <td>{pw.comparison}</td>
+                      <td className="num">{fmt(pw.diff)}</td>
+                      <td className="num">{fmt(pw.se_diff)}</td>
+                      <td className="num">({fmt(pw.ci_low)}, {fmt(pw.ci_high)})</td>
+                      <td className="num">{fmt(pw.t_value, 2)}</td>
+                      <PCell p={pw.adjusted_p} />
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          ))}
           <table className="mt-table">
             <thead><tr><th>Term</th><th className="num">Coef</th><th className="num">SE Coef</th><th className="num">{confPct} CI</th><th className="num">T-Value</th><th className="num">P-Value</th><th className="num">VIF</th></tr></thead>
             <tbody>
@@ -1278,6 +1377,21 @@ export const ExpandedOutputView: React.FC<{ item: OutputItem }> = ({ item }) => 
                 <thead><tr><th>Criterion</th><th className="num">Test Statistic</th><th className="num">F-Value</th><th className="num">Num DF</th><th className="num">Den DF</th><th className="num">P-Value</th></tr></thead>
                 <tbody>
                   {(t.criteria as any[] ?? []).map((c, ci) => (
+                    <tr key={ci}><td>{c.criterion}</td><td className="num">{fmt(c.value, 5)}</td><td className="num">{fmt(c.f_value, 3)}</td><td className="num">{fmt(c.num_df, 1)}</td><td className="num">{fmt(c.den_df, 1)}</td><PCell p={c.p_value} /></tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          ))}
+          {(p.custom_contrasts as any[] ?? []).map((cc, cIdx) => (
+            <div key={`cc-${cIdx}`} style={{ marginBottom: 10 }}>
+              <div style={{ fontWeight: 700, fontSize: 12, marginBottom: 4 }}>
+                Custom Contrast: {cc.name} (Factor: {cc.factor} [{(cc.levels as string[]).join(", ")}], Rank/DF = {cc.rank}, Error DF = {cc.df_error})
+              </div>
+              <table className="mt-table">
+                <thead><tr><th>Criterion</th><th className="num">Test Statistic</th><th className="num">F-Value</th><th className="num">Num DF</th><th className="num">Den DF</th><th className="num">P-Value</th></tr></thead>
+                <tbody>
+                  {(cc.criteria as any[] ?? []).map((c, ci) => (
                     <tr key={ci}><td>{c.criterion}</td><td className="num">{fmt(c.value, 5)}</td><td className="num">{fmt(c.f_value, 3)}</td><td className="num">{fmt(c.num_df, 1)}</td><td className="num">{fmt(c.den_df, 1)}</td><PCell p={c.p_value} /></tr>
                   ))}
                 </tbody>

@@ -1141,6 +1141,152 @@ def test_p3_probability_calc_rng_recode():
     ).status_code == 422
 
 
+def test_p2_advanced_modeling():
+    """Phase 3 (P2): Interactive Regression Predict API, GLM Random Factors/Tukey, and MANOVA Custom Contrasts."""
+    # 1. Regression Predict with continuous + categorical predictors & invalid level guard
+    x_temp = [100, 110, 120, 130, 100, 110, 120, 130]
+    cat_line = ["L1", "L1", "L1", "L1", "L2", "L2", "L2", "L2"]
+    y_yield = [50.2, 52.1, 54.0, 56.3, 55.1, 57.4, 59.8, 62.1]
+    reg_payload = {
+        "response_name": "Yield",
+        "predictor_names": ["Temp"],
+        "response": y_yield,
+        "predictors": [x_temp],
+        "categorical_names": ["Line"],
+        "categorical_predictors": [cat_line],
+        "include_interactions": True,
+        "confidence": 0.95,
+    }
+    r_reg = client.post("/api/stat/regression", json=reg_payload)
+    assert r_reg.status_code == 200
+    assert r_reg.json()["categorical_factors"][0]["levels"] == ["L1", "L2"]
+
+    r_pred = client.post(
+        "/api/regression/predict",
+        json={**reg_payload, "new_continuous": [[115.0, 125.0]], "new_categorical": [["L1", "L2"]]},
+    )
+    assert r_pred.status_code == 200
+    preds = r_pred.json()["predictions"]
+    assert len(preds) == 2
+    for pr in preds:
+        assert pr["ci_low"] < pr["fit"] < pr["ci_high"]
+        assert pr["pi_low"] < pr["ci_low"] and pr["pi_high"] > pr["ci_high"]
+        assert pr["se_fit"] > 0.0
+
+    # Invalid unseen categorical factor level must fail safely
+    assert client.post(
+        "/api/regression/predict",
+        json={**reg_payload, "new_continuous": [[115.0]], "new_categorical": [["L99"]]},
+    ).status_code == 422
+
+    # 2A. GLM Tukey Pairwise Equivalence vs One-Way ANOVA Tukey
+    g_resp = [10.1, 10.5, 10.2, 10.8, 15.2, 15.6, 15.1, 15.9, 20.3, 20.7, 20.1, 20.5]
+    g_fac = ["A"] * 4 + ["B"] * 4 + ["C"] * 4
+    r_aov = client.post(
+        "/api/stat/one-way-anova",
+        json={"response_name": "Y", "factor_name": "Grp", "response": g_resp, "factor": g_fac, "comparisons": ["tukey"], "confidence": 0.95},
+    ).json()
+    r_glm_tuk = client.post(
+        "/api/anova/glm",
+        json={"response_name": "Y", "response": g_resp, "factor_names": ["Grp"], "factor_columns": [g_fac], "tukey_factors": ["Grp"], "confidence": 0.95},
+    )
+    assert r_glm_tuk.status_code == 200
+    glm_pw = r_glm_tuk.json()["tukey_comparisons"][0]["pairwise"]
+    aov_pw = r_aov["tukey_pairwise"]
+    assert len(glm_pw) == len(aov_pw) == 3
+    for gp, ap in zip(glm_pw, aov_pw):
+        assert gp["comparison"] == ap["comparison"]
+        assert math.isclose(gp["diff"], ap["diff"], abs_tol=1e-8)
+        assert math.isclose(gp["se_diff"], ap["se_diff"] * math.sqrt(2.0), abs_tol=1e-8)
+        assert math.isclose(gp["ci_low"], ap["ci_low"], abs_tol=1e-8)
+        assert math.isclose(gp["ci_high"], ap["ci_high"], abs_tol=1e-8)
+        assert math.isclose(gp["adjusted_p"], ap["adjusted_p"], abs_tol=1e-8)
+
+    # 2B. Balanced Mixed 2-Way GLM (A Fixed, B Random, A*B Interaction -> F_A = MS_A / MS_AB)
+    # 2 fixed levels (A1, A2) x 3 random batches (B1, B2, B3) x 2 reps = 12 balanced obs
+    fac_a = ["A1"] * 6 + ["A2"] * 6
+    fac_b = (["B1", "B1", "B2", "B2", "B3", "B3"]) * 2
+    y_mix = [10.0, 10.4, 14.0, 14.6, 12.2, 12.6, 15.0, 15.4, 19.2, 19.8, 16.9, 17.3]
+    r_mix = client.post(
+        "/api/anova/glm",
+        json={
+            "response_name": "Strength",
+            "response": y_mix,
+            "factor_names": ["Machine", "Batch"],
+            "factor_columns": [fac_a, fac_b],
+            "include_interactions": True,
+            "random_factors": ["Batch"],
+            "tukey_factors": ["Machine"],
+            "confidence": 0.95,
+        },
+    )
+    assert r_mix.status_code == 200, r_mix.text
+    dmix = r_mix.json()
+    assert dmix["balanced_design"] is True
+    aov_map = {row["source"]: row for row in dmix["anova_table"]}
+    assert aov_map["Machine"]["error_term"] == "Machine * Batch"
+    assert math.isclose(
+        aov_map["Machine"]["f_value"],
+        aov_map["Machine"]["adj_ms"] / aov_map["Machine * Batch"]["adj_ms"],
+        rel_tol=1e-9,
+    )
+    assert len(dmix["expected_mean_squares"]) == 4
+    assert math.isclose(sum(v["pct_total"] for v in dmix["variance_components"][:-1]), 100.0, rel_tol=1e-6)
+    assert dmix["tukey_comparisons"][0]["error_term"] == "Machine * Batch"
+    assert client.post(
+        "/api/anova/glm",
+        json={"response": y_mix, "factor_names": ["Machine", "Batch"], "factor_columns": [fac_a, fac_b], "random_factors": ["Batch"], "tukey_factors": ["Batch"]},
+    ).status_code == 422
+
+    # 3. MANOVA Custom Linear Contrast Matrices (Dimensions, Rank, Estimability & Exact Criteria Match)
+    mv_y1 = [10.1, 10.5, 9.9, 10.3, 14.2, 14.6, 14.0, 14.4, 18.1, 18.5, 17.9, 18.3]
+    mv_y2 = [20.2, 20.6, 19.8, 20.4, 22.1, 22.5, 21.9, 22.3, 27.0, 27.4, 26.8, 27.2]
+    mv_fac = ["A"] * 4 + ["B"] * 4 + ["C"] * 4
+    r_mv = client.post(
+        "/api/anova/manova",
+        json={
+            "response_names": ["Y1", "Y2"],
+            "response_columns": [mv_y1, mv_y2],
+            "factor_names": ["Method"],
+            "factor_columns": [mv_fac],
+            "contrasts": [
+                {"name": "Full Basis Contrast", "factor": "Method", "matrix": [[1, -1, 0], [1, 1, -2]]},
+                {"name": "A vs Mean(B,C)", "factor": "Method", "matrix": [[1, -0.5, -0.5]]},
+            ],
+        },
+    )
+    assert r_mv.status_code == 200, r_mv.text
+    mv_json = r_mv.json()
+    factor_crit = {c["criterion"]: c for c in mv_json["terms"][0]["criteria"]}
+    full_c = mv_json["custom_contrasts"][0]
+    assert full_c["rank"] == 2 and full_c["df_hypothesis"] == 2 and full_c["estimable"] is True
+    full_crit = {c["criterion"]: c for c in full_c["criteria"]}
+    # Spanning the full 2-df Method subspace MUST match overall Factor MANOVA criteria exactly
+    for cname in ("Wilks' Lambda", "Pillai's Trace", "Lawley-Hotelling Trace", "Roy's Largest Root"):
+        assert math.isclose(full_crit[cname]["value"], factor_crit[cname]["value"], rel_tol=1e-6)
+        assert math.isclose(full_crit[cname]["f_value"], factor_crit[cname]["f_value"], rel_tol=1e-5)
+        assert math.isclose(full_crit[cname]["p_value"], factor_crit[cname]["p_value"], abs_tol=1e-6)
+
+    c1 = mv_json["custom_contrasts"][1]
+    assert c1["df_hypothesis"] == 1 and c1["rank"] == 1
+    assert c1["criteria"][0]["p_value"] < 0.001
+
+    # Reject rank-deficient, wrong-dimension, and zero-rank contrast matrices safely
+    for bad_mat in ([[1, -1]], [[0, 0, 0]], [[1, -1, 0], [2, -2, 0]]):
+        r_bad = client.post(
+            "/api/anova/manova",
+            json={
+                "response_names": ["Y1", "Y2"],
+                "response_columns": [mv_y1, mv_y2],
+                "factor_names": ["Method"],
+                "factor_columns": [mv_fac],
+                "contrasts": [{"name": "Bad", "factor": "Method", "matrix": bad_mat}],
+            },
+        )
+        assert r_bad.status_code == 422
+
+
+
 
 
 

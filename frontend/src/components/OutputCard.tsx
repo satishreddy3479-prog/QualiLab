@@ -34,6 +34,7 @@ import {
   ParetoSvg,
 } from "./SvgCharts";
 import { SecondaryPlotsPanel } from "./SecondaryPlotsPanel";
+import { RegressionPredictModal } from "./RegressionPredictModal";
 import { ExpandedOutputView } from "./ExpandedOutputViews";
 import { ResidualPlotsPanel } from "./ResidualPlotsPanel";
 import { GraphBuilderChart, GraphBuilderSpec } from "./GraphBuilderChart";
@@ -84,6 +85,7 @@ export const OutputCard = React.memo<{
   const [chartSize, setChartSize] = useState<"sm" | "md" | "lg">("md");
   const [probViewMode, setProbViewMode] = useState<"percent" | "worm" | "zscore">("percent");
   const [showPngMenu, setShowPngMenu] = useState<boolean>(false);
+  const [showPredictModal, setShowPredictModal] = useState<boolean>(false);
   const insight = useMemo(() => computeInsightBanner(item), [item]);
   const kpiTiles = useMemo(() => computeKpiTiles(item), [item]);
   const catMeta = useMemo(() => getToolCategoryMeta(item.toolId), [item.toolId]);
@@ -986,8 +988,17 @@ export const OutputCard = React.memo<{
         return (
           <>
             {p.equation && (
-              <div className="subdialog-result-note">
-                <strong>Regression Equation:</strong> {p.equation}
+              <div className="subdialog-result-note" style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+                <div><strong>Regression Equation:</strong> {p.equation}</div>
+                {p._modelSpec && (
+                  <button
+                    type="button"
+                    className="tool-btn compact"
+                    onClick={() => setShowPredictModal(true)}
+                  >
+                    Predict Response...
+                  </button>
+                )}
               </div>
             )}
             {p.boxcox_info && (
@@ -2073,6 +2084,9 @@ export const OutputCard = React.memo<{
             }}
           />
         </div>
+      )}
+      {showPredictModal && item.toolId === "regression" && p._modelSpec && (
+        <RegressionPredictModal payload={p} onClose={() => setShowPredictModal(false)} />
       )}
     </div>
   );

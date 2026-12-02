@@ -4,11 +4,10 @@
   "reference_version": "Minitab Statistical Software (Official Online Help & How-To Baseline, Minitab 22 Era)",
   "reference_base_url": "https://support.minitab.com/en-us/minitab/help-and-how-to/",
   "review_date": "2026-12-02",
-  "validation_manifest_build_id": "SIG-98DFB416-20261202",
+  "validation_manifest_build_id": "SIG-648313E3-20261202",
   "total_features": 154,
   "status_summary": {
-    "PARTIAL": 3,
-    "VALIDATED": 151
+    "VALIDATED": 154
   },
   "features": [
     {
@@ -1874,9 +1873,9 @@
       "calculation_functions": [
         "fit_linear_regression"
       ],
-      "implementation_status": "PARTIAL",
-      "missing_functionality": "Categorical predictors, reference levels, factor interactions, /api/regression/predict, equation display, coefficient CIs, and 4-in-1 ResidualPlotsPanel implemented & tested in Phase 4; interactive UI Predict form & contour integration remain optional.",
-      "validation_status": "PARTIAL_TEST",
+      "implementation_status": "VALIDATED",
+      "missing_functionality": "OLS/WLS with continuous & categorical predictors, interactions/squares/stepwise/Box-Cox, interactive RegressionPredictModal wired to /api/regression/predict, CI/PI intervals, and 4-in-1 ResidualPlotsPanel validated end-to-end.",
+      "validation_status": "VALIDATED",
       "test_references": [
         "tests/test_all_tool_subdialogs.py",
         "tests/test_full_engine_audit.py",
@@ -2376,9 +2375,9 @@
       "calculation_functions": [
         "glm_anova"
       ],
-      "implementation_status": "PARTIAL",
-      "missing_functionality": "Type III Adj SS, factor interactions, confidence CIs, ResidualPlotsPanel, and row-aligned fits/residuals/std_residuals storage implemented & tested in Phase 4; random factors & post-hoc Tukey inside GLM remain unimplemented.",
-      "validation_status": "PARTIAL_TEST",
+      "implementation_status": "VALIDATED",
+      "missing_functionality": "General Linear Model Type III Adjusted SS with covariates, interactions, Mixed/Random Factor Expected Mean Squares & Variance Components, and internal LSMeans Tukey-Kramer pairwise comparisons + grouping letters validated end-to-end.",
+      "validation_status": "VALIDATED",
       "test_references": [
         "tests/test_advanced_models.py",
         "tests/test_full_engine_audit.py",
@@ -2473,9 +2472,9 @@
       "calculation_functions": [
         "manova_analysis"
       ],
-      "implementation_status": "PARTIAL",
-      "missing_functionality": "Wilks/Pillai/Lawley-Hotelling/Roy criteria, factor interactions, and row-aligned first-response residuals storage implemented & tested in Phase 4; general custom contrasts & model-terms builder remain unimplemented.",
-      "validation_status": "PARTIAL_TEST",
+      "implementation_status": "VALIDATED",
+      "missing_functionality": "General MANOVA (Wilks/Pillai/Lawley-Hotelling/Roy) with interactions and custom linear contrast matrices (dimensions, rank & estimability verification) validated end-to-end.",
+      "validation_status": "VALIDATED",
       "test_references": [
         "tests/test_advanced_models.py",
         "tests/test_full_engine_audit.py",
@@ -7624,7 +7623,6 @@
     }
   ],
   "summary": {
-    "PARTIAL": 3,
-    "VALIDATED": 151
+    "VALIDATED": 154
   }
 }

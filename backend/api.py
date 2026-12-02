@@ -2648,6 +2648,8 @@ class GlmRequest(BaseModel):
     covariate_columns: list[list[Any]] = Field(default_factory=list)
     include_interactions: bool = False
     confidence: float = Field(default=0.95, ge=0.5, lt=1.0)
+    random_factors: list[str] = Field(default_factory=list)
+    tukey_factors: list[str] = Field(default_factory=list)
 
 
 @app.post("/api/anova/glm")
@@ -2661,6 +2663,8 @@ def api_anova_glm(req: GlmRequest) -> dict[str, Any]:
         covariate_names=req.covariate_names,
         include_interactions=req.include_interactions,
         confidence=req.confidence,
+        random_factors=req.random_factors,
+        tukey_factors=req.tukey_factors,
     )
 
 
@@ -2678,12 +2682,19 @@ def api_anova_nested(req: NestedAnovaRequest) -> dict[str, Any]:
     )
 
 
+class ManovaContrastRule(BaseModel):
+    name: str = "Custom Contrast"
+    factor: str
+    matrix: list[list[float]]
+
+
 class ManovaRequest(BaseModel):
     response_names: list[str]
     response_columns: list[list[Any]]
     factor_names: list[str]
     factor_columns: list[list[Any]]
     include_interactions: bool = False
+    contrasts: list[ManovaContrastRule] = Field(default_factory=list)
 
 
 @app.post("/api/anova/manova")
@@ -2694,6 +2705,7 @@ def api_anova_manova(req: ManovaRequest) -> dict[str, Any]:
         req.factor_columns,
         req.factor_names,
         include_interactions=req.include_interactions,
+        contrasts=[c.model_dump() for c in req.contrasts],
     )
 
 

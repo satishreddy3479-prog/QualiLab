@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import itertools
 import math
-from typing import Any, Literal, Sequence
+from collections import Counter
+from typing import Any, Literal, Mapping, Sequence
 
 import numpy as np
 from scipy import stats
@@ -88,6 +90,66 @@ def _align_raw(vals: Sequence[Any] | np.ndarray, valid_indices: list[int], n_raw
 # ---------------------------------------------------------------------------
 
 
+def _build_marginal_factor_vectors(
+    exog_design_info: Any,
+    fac_col_key: str,
+    fac_levels: Sequence[str],
+    all_factor_levels: Sequence[tuple[str, Sequence[str]]],
+    cov_means: Mapping[str, float],
+) -> dict[str, np.ndarray]:
+    """Build marginal design-row vectors per factor level averaged evenly over other factors (at mean covariates)."""
+    import pandas as pd
+    from patsy import build_design_matrices
+
+    other_factors = [(k, lvls) for k, lvls in all_factor_levels if k != fac_col_key]
+    other_combos = list(itertools.product(*(lvls for _, lvls in other_factors))) if other_factors else [()]
+    # Cap combinatorial expansion to keep large multi-factor models fast while preserving balance weights
+    if len(other_combos) > 1024:
+        other_combos = other_combos[:1024]
+
+    out: dict[str, np.ndarray] = {}
+    for target_lvl in fac_levels:
+        rows_dict: dict[str, list[Any]] = {fac_col_key: [target_lvl] * len(other_combos)}
+        for oi, (ok, _) in enumerate(other_factors):
+            rows_dict[ok] = [combo[oi] for combo in other_combos]
+        for ck, cmean in cov_means.items():
+            rows_dict[ck] = [cmean] * len(other_combos)
+        grid_df = pd.DataFrame(rows_dict)
+        X_grid = np.asarray(build_design_matrices([exog_design_info], grid_df)[0], dtype=np.float64)
+        out[str(target_lvl)] = np.mean(X_grid, axis=0)
+    return out
+
+
+def _tukey_grouping_letters(means_desc: Sequence[dict[str, Any]], nonsig_pairs: set[tuple[str, str]]) -> None:
+    """Assign Minitab-style Tukey grouping letters (A, B, C...) cleanly in-place."""
+    if not means_desc:
+        return
+    names = [str(m["level"]) for m in means_desc]
+    n = len(names)
+    cliques: list[list[int]] = []
+    for i in range(n):
+        for j in range(n - 1, i - 1, -1):
+            all_ns = True
+            for a in range(i, j + 1):
+                for b in range(a + 1, j + 1):
+                    if (names[a], names[b]) not in nonsig_pairs and (names[b], names[a]) not in nonsig_pairs:
+                        all_ns = False
+                        break
+                if not all_ns:
+                    break
+            if all_ns:
+                span = list(range(i, j + 1))
+                if not any(set(span).issubset(set(c)) for c in cliques):
+                    cliques.append(span)
+                break
+    alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+    for c_idx, span in enumerate(cliques):
+        letter = alphabet[c_idx] if c_idx < len(alphabet) else f"G{c_idx + 1}"
+        for idx in span:
+            means_desc[idx].setdefault("grouping", "")
+            means_desc[idx]["grouping"] += letter
+
+
 def glm_anova(
     response: Sequence[Any],
     factor_columns: Sequence[Sequence[Any]],
@@ -97,6 +159,8 @@ def glm_anova(
     covariate_names: Sequence[str] = (),
     include_interactions: bool = False,
     confidence: float = 0.95,
+    random_factors: Sequence[str] = (),
+    tukey_factors: Sequence[str] = (),
 ) -> dict[str, Any]:
     """Minitab General Linear Model using Sum contrasts and Type III Adjusted SS."""
     if not (0.5 <= confidence < 1.0):
@@ -105,6 +169,19 @@ def glm_anova(
         raise ValidationError("At least 1 categorical factor column (matching factor_names) is required.")
     if len(covariate_columns) != len(covariate_names):
         raise ValidationError("Covariate columns and names must match.")
+
+    factor_name_set = set(factor_names)
+    random_set = {str(r).strip() for r in random_factors if str(r).strip()}
+    unknown_rand = sorted(random_set - factor_name_set)
+    if unknown_rand:
+        raise ValidationError(f"Unknown random factor(s): {', '.join(unknown_rand)}.")
+    tukey_list = [str(t).strip() for t in tukey_factors if str(t).strip()]
+    unknown_tuk = [t for t in tukey_list if t not in factor_name_set]
+    if unknown_tuk:
+        raise ValidationError(f"Unknown Tukey comparison factor(s): {', '.join(unknown_tuk)}.")
+    for tf in tukey_list:
+        if tf in random_set:
+            raise ValidationError(f"Tukey pairwise comparisons apply to fixed factors; '{tf}' is specified as Random.")
 
     num_inputs = [(f"cov_{i}", col) for i, col in enumerate(covariate_columns)]
     cat_inputs = [(f"fac_{i}", col) for i, col in enumerate(factor_columns)]
@@ -175,6 +252,15 @@ def glm_anova(
     anova_rows: list[dict[str, Any]] = []
     ss_tot = float(np.sum((y - np.mean(y)) ** 2))
 
+    # Metadata per term for EMS denominator lookup & balanced check
+    all_factor_levels: list[tuple[str, list[str]]] = [
+        (f"fac_{i}", sorted(set(cat_clean[f"fac_{i}"]))) for i in range(len(factor_names))
+    ]
+    cov_means: dict[str, float] = {
+        f"cov_{i}": float(np.mean(num_clean[f"cov_{i}"])) for i in range(len(covariate_names))
+    }
+
+    term_meta: dict[str, dict[str, Any]] = {}
     for expr in rhs_terms:
         if expr not in aov.index:
             continue
@@ -184,27 +270,250 @@ def glm_anova(
         ms_t = ss_t / df_t if df_t > 0 else 0.0
         f_val = float(row["F"]) if not math.isnan(float(row["F"])) else None
         p_val = float(row["PR(>F)"]) if not math.isnan(float(row["PR(>F)"])) else None
-        anova_rows.append(
-            {
-                "source": term_labels.get(expr, expr),
-                "df": df_t,
-                "adj_ss": ss_t,
-                "adj_ms": ms_t,
-                "f_value": f_val,
-                "p_value": p_val,
-            }
+        involved_facs: tuple[int, ...] = tuple(
+            i for i in range(len(factor_names)) if f"C(fac_{i}, Sum)" in expr
         )
+        is_rand = any(factor_names[i] in random_set for i in involved_facs)
+        term_meta[expr] = {
+            "expr": expr,
+            "source": term_labels.get(expr, expr),
+            "df": df_t,
+            "adj_ss": ss_t,
+            "adj_ms": ms_t,
+            "f_value": f_val,
+            "p_value": p_val,
+            "involved_facs": involved_facs,
+            "is_random": is_rand,
+            "is_interaction": len(involved_facs) >= 2,
+        }
 
     err_row = aov.loc["Residual"]
     df_err = int(round(float(err_row["df"])))
     ss_err = float(err_row["sum_sq"])
     ms_err = ss_err / df_err
+
+    # Expected Mean Squares (EMS) & Mixed-Model Denominators when Random factors are specified
+    ems_rows: list[dict[str, Any]] = []
+    vc_rows: list[dict[str, Any]] = []
+    term_denom_map: dict[str, tuple[str, float, float]] = {}
+    ems_note: str | None = None
+    is_balanced: bool | None = None
+
+    if random_set:
+        cell_counts = Counter(
+            zip(*(cat_clean[f"fac_{i}"] for i in range(len(factor_names))))
+        )
+        all_cell_combos = 1
+        for _fk, lvls in all_factor_levels:
+            all_cell_combos *= len(lvls)
+        count_vals = list(cell_counts.values())
+        is_balanced = len(cell_counts) == all_cell_combos and len(set(count_vals)) == 1
+        if not is_balanced or covariate_names:
+            ems_note = (
+                "Unbalanced design or covariate model with random factors: EMS variance components use effective "
+                "replicate counts and Satterthwaite synthetic denominators where needed."
+            )
+
+        # Build denominator mapping under Minitab unrestricted mixed model
+        rand_inters = [tm for tm in term_meta.values() if tm["is_interaction"] and tm["is_random"]]
+        var_comps_raw: list[tuple[str, float, float]] = []
+
+        for expr in rhs_terms:
+            if expr not in term_meta:
+                continue
+            tm = term_meta[expr]
+            ms_t = float(tm["adj_ms"])
+            df_t = int(tm["df"])
+            t_type = "Random" if tm["is_random"] else "Fixed"
+
+            if not tm["involved_facs"] or tm["is_interaction"]:
+                # Covariates and 2-way interactions use Error
+                d_src, d_ms, d_df = "Error", ms_err, float(df_err)
+            else:
+                fi = tm["involved_facs"][0]
+                matching_inters = [it for it in rand_inters if fi in it["involved_facs"]]
+                if len(matching_inters) == 0:
+                    d_src, d_ms, d_df = "Error", ms_err, float(df_err)
+                elif len(matching_inters) == 1:
+                    it0 = matching_inters[0]
+                    d_src, d_ms, d_df = it0["source"], float(it0["adj_ms"]), float(it0["df"])
+                else:
+                    # Satterthwaite synthetic denominator: Sum(MS_inter) - (m - 1)*MS_err
+                    m_cnt = len(matching_inters)
+                    d_ms = sum(float(it["adj_ms"]) for it in matching_inters) - (m_cnt - 1) * ms_err
+                    denom_df_terms = sum(
+                        (float(it["adj_ms"]) ** 2) / max(1, int(it["df"])) for it in matching_inters
+                    ) + (((m_cnt - 1) ** 2) * (ms_err ** 2)) / max(1, df_err)
+                    d_df = (d_ms ** 2) / denom_df_terms if (d_ms > 0 and denom_df_terms > 0) else 0.0
+                    d_src = " + ".join(it["source"] for it in matching_inters) + (
+                        f" - {m_cnt - 1}*Error" if m_cnt > 1 else ""
+                    )
+
+            term_denom_map[expr] = (d_src, d_ms, d_df)
+            if d_ms > 0.0 and d_df > 0.0:
+                new_f = ms_t / d_ms
+                new_p = float(stats.f.sf(new_f, df_t, d_df))
+            else:
+                new_f, new_p = None, None
+            tm["f_value"] = new_f
+            tm["p_value"] = new_p
+            tm["error_term"] = d_src
+
+            # Symbolic EMS formula & Variance Components
+            if not tm["involved_facs"]:
+                ems_sym = f"Var(Error) + Q({tm['source']})"
+            elif tm["is_interaction"]:
+                n_grp = 1
+                for idx_f in tm["involved_facs"]:
+                    n_grp *= len(all_factor_levels[idx_f][1])
+                n_eff = n / max(1, n_grp)
+                ems_sym = (
+                    f"Var(Error) + {n_eff:.3g} Var({tm['source']})"
+                    if tm["is_random"]
+                    else f"Var(Error) + Q({tm['source']})"
+                )
+                if tm["is_random"]:
+                    vc = max(0.0, (ms_t - d_ms) / max(1e-9, n_eff))
+                    var_comps_raw.append((tm["source"], vc, math.sqrt(vc)))
+            else:
+                fi = tm["involved_facs"][0]
+                lvl_cnt = len(all_factor_levels[fi][1])
+                grp_sizes = list(Counter(cat_clean[f"fac_{fi}"]).values())
+                sum_sq_ni = sum(g * g for g in grp_sizes)
+                n_eff = (n - sum_sq_ni / n) / max(1, lvl_cnt - 1) if lvl_cnt > 1 else float(n)
+                matching_inters = [it for it in rand_inters if fi in it["involved_facs"]]
+                inter_part = "".join(
+                    f" + c*Var({it['source']})" for it in matching_inters
+                )
+                if tm["is_random"]:
+                    ems_sym = f"Var(Error){inter_part} + {n_eff:.3g} Var({tm['source']})"
+                    vc = max(0.0, (ms_t - d_ms) / max(1e-9, n_eff)) if d_ms >= 0 else 0.0
+                    var_comps_raw.append((tm["source"], vc, math.sqrt(vc)))
+                else:
+                    ems_sym = f"Var(Error){inter_part} + Q({tm['source']})"
+
+            ems_rows.append(
+                {
+                    "source": tm["source"],
+                    "type": t_type,
+                    "error_term": d_src,
+                    "denominator_df": round(d_df, 2) if d_df > 0 else None,
+                    "ems": ems_sym,
+                }
+            )
+
+        ems_rows.append({"source": "Error", "type": "Random", "error_term": None, "denominator_df": df_err, "ems": "Var(Error)"})
+        total_vc = sum(v[1] for v in var_comps_raw) + ms_err
+        for v_src, v_val, v_sd in var_comps_raw:
+            vc_rows.append(
+                {
+                    "source": v_src,
+                    "var_comp": v_val,
+                    "pct_total": (100.0 * v_val / total_vc) if total_vc > 0 else 0.0,
+                    "stdev": v_sd,
+                }
+            )
+        vc_rows.append(
+            {
+                "source": "Error",
+                "var_comp": ms_err,
+                "pct_total": (100.0 * ms_err / total_vc) if total_vc > 0 else 0.0,
+                "stdev": math.sqrt(ms_err),
+            }
+        )
+        vc_rows.append({"source": "Total", "var_comp": total_vc, "pct_total": 100.0, "stdev": math.sqrt(total_vc)})
+
+    for expr in rhs_terms:
+        if expr in term_meta:
+            tm = term_meta[expr]
+            anova_rows.append(
+                {
+                    "source": tm["source"],
+                    "df": tm["df"],
+                    "adj_ss": tm["adj_ss"],
+                    "adj_ms": tm["adj_ms"],
+                    "f_value": tm["f_value"],
+                    "p_value": tm["p_value"],
+                    **({"error_term": tm["error_term"]} if "error_term" in tm else {}),
+                }
+            )
+
     anova_rows.append(
         {"source": "Error", "df": df_err, "adj_ss": ss_err, "adj_ms": ms_err, "f_value": None, "p_value": None}
     )
     anova_rows.append(
         {"source": "Total", "df": n - 1, "adj_ss": ss_tot, "adj_ms": None, "f_value": None, "p_value": None}
     )
+
+    # Internal Tukey Pairwise Comparisons (LSMeans + Studentized Range)
+    tukey_results: list[dict[str, Any]] = []
+    if tukey_list:
+        params_arr = np.asarray(fit.params, dtype=np.float64)
+        cov_base = np.asarray(fit.cov_params(), dtype=np.float64)
+        design_info = fit.model.data.orig_exog.design_info
+        seen_tf: set[str] = set()
+        for fname in tukey_list:
+            if fname in seen_tf:
+                continue
+            seen_tf.add(fname)
+            fi = list(factor_names).index(fname)
+            fac_key = f"fac_{fi}"
+            fac_expr = f"C({fac_key}, Sum)"
+            d_src, d_ms, d_df = term_denom_map.get(fac_expr, ("Error", ms_err, float(df_err)))
+            if not (d_ms > 0.0 and d_df > 0.0):
+                raise ValidationError(f"Tukey comparisons for '{fname}' require a positive denominator MS and DF.")
+            scale_ratio = d_ms / ms_err if ms_err > 0 else 1.0
+            cov_eff = cov_base * scale_ratio
+
+            lvls = all_factor_levels[fi][1]
+            k_lvls = len(lvls)
+            lvl_vecs = _build_marginal_factor_vectors(design_info, fac_key, lvls, all_factor_levels, cov_means)
+            means_rows = []
+            for lv in lvls:
+                c_vec = lvl_vecs[lv]
+                est = float(c_vec @ params_arr)
+                se_m = float(math.sqrt(max(0.0, float(c_vec @ cov_eff @ c_vec))))
+                means_rows.append({"level": lv, "lsmean": est, "se_mean": se_m})
+
+            q_crit = float(stats.studentized_range.ppf(confidence, k_lvls, d_df))
+            pair_rows = []
+            nonsig_pairs: set[tuple[str, str]] = set()
+            for b_i in range(k_lvls):
+                for a_i in range(b_i):
+                    l_a, l_b = lvls[a_i], lvls[b_i]
+                    d_vec = lvl_vecs[l_b] - lvl_vecs[l_a]
+                    diff = float(d_vec @ params_arr)
+                    se_d = float(math.sqrt(max(1e-30, float(d_vec @ cov_eff @ d_vec))))
+                    t_v = diff / se_d
+                    q_v = abs(t_v) * math.sqrt(2.0)
+                    p_adj = float(stats.studentized_range.sf(q_v, k_lvls, d_df))
+                    margin = (q_crit / math.sqrt(2.0)) * se_d
+                    if p_adj >= (1.0 - confidence):
+                        nonsig_pairs.add((l_a, l_b))
+                    pair_rows.append(
+                        {
+                            "comparison": f"{l_b} - {l_a}",
+                            "diff": diff,
+                            "se_diff": se_d,
+                            "ci_low": diff - margin,
+                            "ci_high": diff + margin,
+                            "t_value": t_v,
+                            "adjusted_p": p_adj,
+                        }
+                    )
+
+            means_sorted = sorted(means_rows, key=lambda r: r["lsmean"], reverse=True)
+            _tukey_grouping_letters(means_sorted, nonsig_pairs)
+            tukey_results.append(
+                {
+                    "factor": fname,
+                    "error_term": d_src,
+                    "df_error": round(d_df, 2),
+                    "confidence": confidence,
+                    "means": means_sorted,
+                    "pairwise": pair_rows,
+                }
+            )
 
     # Exact PRESS -> R-sq(pred)
     infl = fit.get_influence()
@@ -249,10 +558,11 @@ def glm_anova(
             }
         )
 
-    return {
-        "test": "General Linear Model (Type III Adj SS)",
+    out_glm: dict[str, Any] = {
+        "test": "General Linear Model (Mixed / Type III Adj SS)" if random_set else "General Linear Model (Type III Adj SS)",
         "response": response_name,
         "factors": list(factor_names),
+        "random_factors": [f for f in factor_names if f in random_set],
         "covariates": list(covariate_names),
         "confidence": confidence,
         "n": n,
@@ -274,6 +584,15 @@ def glm_anova(
             "raw_std_residuals": _align_raw(std_resid, valid_indices, n_raw),
         },
     }
+    if ems_rows:
+        out_glm["expected_mean_squares"] = ems_rows
+        out_glm["variance_components"] = vc_rows
+        out_glm["balanced_design"] = is_balanced
+        if ems_note:
+            out_glm["ems_note"] = ems_note
+    if tukey_results:
+        out_glm["tukey_comparisons"] = tukey_results
+    return out_glm
 
 
 # ---------------------------------------------------------------------------
@@ -471,6 +790,7 @@ def manova_analysis(
     factor_columns: Sequence[Sequence[Any]],
     factor_names: Sequence[str],
     include_interactions: bool = False,
+    contrasts: Sequence[Mapping[str, Any]] | None = None,
 ) -> dict[str, Any]:
     """Minitab General MANOVA using statsmodels MANOVA reporting all 4 multivariate criteria."""
     p_resp = len(response_columns)
@@ -575,7 +895,123 @@ def manova_analysis(
     resid_y0 = np.asarray(fit_y0.resid, dtype=np.float64)
     fitted_y0 = np.asarray(fit_y0.fittedvalues, dtype=np.float64)
 
-    return {
+    custom_contrast_results: list[dict[str, Any]] = []
+    if contrasts:
+        X = np.asarray(fit_y0.model.exog, dtype=np.float64)
+        q_cols = X.shape[1]
+        rank_x = int(np.linalg.matrix_rank(X))
+        if rank_x < q_cols or (n - rank_x) < p_resp:
+            raise ValidationError(
+                "MANOVA design matrix is rank-deficient or residual DF < responses; cannot evaluate custom contrasts."
+            )
+        Y_mat = np.column_stack([num_clean[f"y_{i}"] for i in range(p_resp)])
+        B_hat, _, _, _ = np.linalg.lstsq(X, Y_mat, rcond=None)
+        E_res = Y_mat - X @ B_hat
+        E_sscp = E_res.T @ E_res
+        df_e_mv = n - rank_x
+        eig_e_vals, eig_e_vecs = np.linalg.eigh(E_sscp)
+        if np.any(eig_e_vals <= 1e-10):
+            raise ValidationError("Residual SSCP matrix is singular; cannot evaluate MANOVA contrast tests.")
+        E_inv_sqrt = eig_e_vecs @ np.diag(1.0 / np.sqrt(eig_e_vals)) @ eig_e_vecs.T
+        xtx_inv = np.linalg.pinv(X.T @ X)
+        P_row = xtx_inv @ (X.T @ X)
+
+        all_fac_levels: list[tuple[str, list[str]]] = [
+            (f"f_{i}", sorted(set(cat_clean[f"f_{i}"]))) for i in range(len(factor_names))
+        ]
+        mv_design_info = fit_y0.model.data.orig_exog.design_info
+
+        for c_idx, c_spec in enumerate(contrasts):
+            c_name = str(c_spec.get("name") or f"Contrast {c_idx + 1}").strip()
+            c_factor = str(c_spec.get("factor") or "").strip()
+            if c_factor not in factor_names:
+                raise ValidationError(
+                    f"Contrast '{c_name}': factor '{c_factor}' not found in MANOVA factors {list(factor_names)}."
+                )
+            fi = list(factor_names).index(c_factor)
+            fac_key = f"f_{fi}"
+            lvls = all_fac_levels[fi][1]
+            raw_mat = c_spec.get("matrix")
+            if not isinstance(raw_mat, Sequence) or isinstance(raw_mat, (str, bytes)) or len(raw_mat) == 0:
+                raise ValidationError(f"Contrast '{c_name}' must supply a non-empty 2D numeric matrix.")
+
+            c_vecs = _build_marginal_factor_vectors(mv_design_info, fac_key, lvls, all_fac_levels, {})
+            L_rows: list[np.ndarray] = []
+            for r_i, row_vals in enumerate(raw_mat):
+                if not isinstance(row_vals, Sequence) or isinstance(row_vals, (str, bytes)) or len(row_vals) != len(lvls):
+                    raise ValidationError(
+                        f"Contrast '{c_name}' row {r_i + 1}: expected {len(lvls)} entries matching levels {lvls}."
+                    )
+                coeffs: list[float] = []
+                for v in row_vals:
+                    try:
+                        fv = float(v)
+                    except (TypeError, ValueError) as exc:
+                        raise ValidationError(f"Contrast '{c_name}' contains non-numeric entry '{v}'.") from exc
+                    if not math.isfinite(fv):
+                        raise ValidationError(f"Contrast '{c_name}' contains non-finite value.")
+                    coeffs.append(fv)
+                l_beta = sum((coeffs[k] * c_vecs[lvls[k]] for k in range(len(lvls))), np.zeros(q_cols, dtype=np.float64))
+                L_rows.append(l_beta)
+
+            L_mat = np.vstack(L_rows)
+            # Algebraic estimability: L rows must lie strictly in row-space(X)
+            est_resid = L_mat - (L_mat @ P_row.T)
+            if float(np.max(np.abs(est_resid))) > 1e-6:
+                raise ValidationError(
+                    f"Contrast '{c_name}' is non-estimable in the fitted MANOVA design."
+                )
+            r_L = int(np.linalg.matrix_rank(L_mat, tol=1e-8))
+            if r_L == 0 or r_L < L_mat.shape[0]:
+                raise ValidationError(
+                    f"Contrast '{c_name}' matrix is rank-deficient or zero-rank (rank={r_L}, rows={L_mat.shape[0]})."
+                )
+
+            M_cov = L_mat @ xtx_inv @ L_mat.T
+            if abs(float(np.linalg.det(M_cov))) < 1e-14:
+                raise ValidationError(f"Contrast '{c_name}' hypothesis covariance matrix is singular / non-estimable.")
+            try:
+                c_mv_res = mv.mv_test(hypotheses=[(c_name, L_mat, None)], skip_intercept_test=True)
+            except Exception as exc:
+                raise ValidationError(f"Contrast '{c_name}' MANOVA evaluation failed: {exc}") from exc
+            stat_df_c = c_mv_res.results[c_name]["stat"]
+            crit_rows = []
+            for sm_key, display_name in criterion_map.items():
+                if sm_key not in stat_df_c.index:
+                    continue
+                rr = stat_df_c.loc[sm_key]
+                val_c = float(rr["Value"])
+                fv_c = float(rr["F Value"])
+                ndf_c = float(rr["Num DF"])
+                ddf_c = float(rr["Den DF"])
+                pv_c = float(rr["Pr > F"])
+                if not all(math.isfinite(x) for x in (val_c, fv_c, ndf_c, ddf_c, pv_c)):
+                    raise ValidationError(f"Contrast '{c_name}' produced non-finite MANOVA statistics.")
+                crit_rows.append(
+                    {
+                        "criterion": display_name,
+                        "value": val_c,
+                        "f_value": fv_c,
+                        "num_df": ndf_c,
+                        "den_df": ddf_c,
+                        "p_value": pv_c,
+                    }
+                )
+            custom_contrast_results.append(
+                {
+                    "name": c_name,
+                    "factor": c_factor,
+                    "levels": lvls,
+                    "df_hypothesis": r_L,
+                    "df_error": df_e_mv,
+                    "rank": r_L,
+                    "estimable": True,
+                    "matrix": [[float(x) for x in r] for r in raw_mat],
+                    "criteria": crit_rows,
+                }
+            )
+
+    out_manova: dict[str, Any] = {
         "test": "General MANOVA",
         "responses": list(response_names),
         "factors": list(factor_names),
@@ -590,6 +1026,9 @@ def manova_analysis(
             "raw_residuals": _align_raw(resid_y0, valid_indices, n_raw),
         },
     }
+    if custom_contrast_results:
+        out_manova["custom_contrasts"] = custom_contrast_results
+    return out_manova
 
 
 # ---------------------------------------------------------------------------

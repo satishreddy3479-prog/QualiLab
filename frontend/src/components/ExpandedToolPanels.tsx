@@ -813,15 +813,25 @@ export async function runExpandedTool(
     case "glm": {
       if (multiCols.length < 1) throw new Error("Select at least 1 categorical Factor column.");
       const resp = getSlice(primaryCol);
+      const factorNames = multiCols.map(colLabel);
+      const parseCommaList = (s: string | undefined) =>
+        (s ?? "")
+          .split(",")
+          .map((x) => x.trim())
+          .filter((x) => x && factorNames.includes(x));
+      const randFactors = parseCommaList(extra.glmRandomFactors);
+      const tukFactors = parseCommaList(extra.glmTukeyFactors);
       const data = await postStat<Record<string, unknown>>("/api/anova/glm", {
         response_name: colLabel(primaryCol),
         response: resp,
-        factor_names: multiCols.map(colLabel),
+        factor_names: factorNames,
         factor_columns: multiCols.map((id) => getSlice(id, resp.length)),
         covariate_names: ctx.multiCols2.map(colLabel),
         covariate_columns: ctx.multiCols2.map((id) => getSlice(id, resp.length)),
         include_interactions: opts.glmInter === "yes" || opts.glmInter === true,
         confidence: conf,
+        random_factors: randFactors,
+        tukey_factors: tukFactors,
       });
       onResult(`General Linear Model: ${colLabel(primaryCol)}`, toolId, data);
       return;
@@ -842,12 +852,42 @@ export async function runExpandedTool(
       if (multiCols.length < 2) throw new Error("Select at least 2 continuous Response columns.");
       if (ctx.multiCols2.length < 1) throw new Error("Select at least 1 Factor column.");
       const maxLen = Math.max(...multiCols.map((id) => getSlice(id).length));
+      const factorNames = ctx.multiCols2.map(colLabel);
+      const contrastsPayload: { name: string; factor: string; matrix: number[][] }[] = [];
+      const rawMatrix = (extra.manovaContrastMatrix ?? "").trim();
+      if (rawMatrix) {
+        const targetFac = (extra.manovaContrastFactor ?? "").trim() || factorNames[0];
+        const rows = rawMatrix
+          .split(/\r?\n|;/)
+          .map((line) => line.trim())
+          .filter(Boolean)
+          .map((line, rIdx) => {
+            const nums = line
+              .split(/[\s,]+/)
+              .filter(Boolean)
+              .map((tok) => {
+                const n = Number(tok);
+                if (!Number.isFinite(n)) throw new Error(`MANOVA Contrast Row ${rIdx + 1}: invalid number '${tok}'.`);
+                return n;
+              });
+            if (nums.length === 0) throw new Error(`MANOVA Contrast Row ${rIdx + 1} cannot be empty.`);
+            return nums;
+          });
+        if (rows.length > 0) {
+          contrastsPayload.push({
+            name: (extra.manovaContrastName ?? "").trim() || `Contrast on ${targetFac}`,
+            factor: targetFac,
+            matrix: rows,
+          });
+        }
+      }
       const data = await postStat<Record<string, unknown>>("/api/anova/manova", {
         response_names: multiCols.map(colLabel),
         response_columns: multiCols.map((id) => getSlice(id, maxLen)),
-        factor_names: ctx.multiCols2.map(colLabel),
+        factor_names: factorNames,
         factor_columns: ctx.multiCols2.map((id) => getSlice(id, maxLen)),
         include_interactions: opts.glmInter === "yes" || opts.glmInter === true,
+        contrasts: contrastsPayload,
       });
       onResult(`General MANOVA (${multiCols.map(colLabel).join(", ")})`, toolId, data);
       return;
@@ -1507,6 +1547,89 @@ export const ExpandedToolFields: React.FC<{ ctx: ExpandedPanelContext }> = ({ ct
           />
           Include 2-Way Factor Interactions (Type III SS)
         </label>
+      )}
+
+      {toolId === "glm" && multiCols.length > 0 && (
+        <div style={{ display: "grid", gap: 6, padding: "6px 8px", background: "var(--surface-sub, rgba(148,163,184,0.08))", borderRadius: 4, fontSize: 12 }}>
+          <div style={{ fontWeight: 600 }}>GLM Random Factors &amp; Tukey Pairwise Comparisons:</div>
+          {multiCols.map((id) => {
+            const fname = colLabel(id);
+            const randList = (extra.glmRandomFactors ?? "").split(",").map((x) => x.trim()).filter(Boolean);
+            const tukList = (extra.glmTukeyFactors ?? "").split(",").map((x) => x.trim()).filter(Boolean);
+            const isRand = randList.includes(fname);
+            const isTuk = tukList.includes(fname);
+            const toggleIn = (key: string, curr: string[], active: boolean) => {
+              const next = active ? curr.filter((x) => x !== fname) : [...curr, fname];
+              setExtraVal(key, next.join(", "));
+            };
+            return (
+              <div key={id} style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
+                <span>{fname}</span>
+                <div style={{ display: "flex", gap: 12 }}>
+                  <label style={{ display: "flex", alignItems: "center", gap: 4 }}>
+                    <input
+                      type="checkbox"
+                      checked={isRand}
+                      onChange={() => {
+                        toggleIn("glmRandomFactors", randList, isRand);
+                        if (!isRand && isTuk) toggleIn("glmTukeyFactors", tukList, true);
+                      }}
+                    />
+                    Random Factor (EMS)
+                  </label>
+                  <label style={{ display: "flex", alignItems: "center", gap: 4, opacity: isRand ? 0.5 : 1 }}>
+                    <input
+                      type="checkbox"
+                      disabled={isRand}
+                      checked={isTuk && !isRand}
+                      onChange={() => toggleIn("glmTukeyFactors", tukList, isTuk)}
+                    />
+                    Tukey Comparisons
+                  </label>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
+
+      {toolId === "manova" && multiCols2.length > 0 && (
+        <div style={{ display: "grid", gap: 6, padding: "6px 8px", background: "var(--surface-sub, rgba(148,163,184,0.08))", borderRadius: 4, fontSize: 12 }}>
+          <div style={{ fontWeight: 600 }}>Optional Custom Linear Contrast Matrix (L):</div>
+          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
+            <div className="field-row" style={{ margin: 0 }}>
+              <label>Factor for Contrast:</label>
+              <select
+                className="mt-select"
+                value={extra.manovaContrastFactor ?? colLabel(multiCols2[0])}
+                onChange={(e) => setExtraVal("manovaContrastFactor", e.target.value)}
+              >
+                {multiCols2.map((id) => (
+                  <option key={id} value={colLabel(id)}>{colLabel(id)}</option>
+                ))}
+              </select>
+            </div>
+            <div className="field-row" style={{ margin: 0 }}>
+              <label>Contrast Label:</label>
+              <input
+                className="mt-input"
+                placeholder="e.g. Level 1 vs Rest"
+                value={extra.manovaContrastName ?? ""}
+                onChange={(e) => setExtraVal("manovaContrastName", e.target.value)}
+              />
+            </div>
+          </div>
+          <div className="field-row" style={{ margin: 0 }}>
+            <label>Contrast Row(s) across sorted factor levels (comma-separated, one row per line):</label>
+            <textarea
+              className="mt-input"
+              rows={2}
+              placeholder="e.g. 1, -0.5, -0.5"
+              value={extra.manovaContrastMatrix ?? ""}
+              onChange={(e) => setExtraVal("manovaContrastMatrix", e.target.value)}
+            />
+          </div>
+        </div>
       )}
 
       {toolId === "ordinal-logistic" && (
