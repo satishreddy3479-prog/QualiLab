@@ -10,7 +10,7 @@ import math
 from typing import Any, Literal, Sequence
 
 import numpy as np
-from scipy import stats
+from scipy import optimize, stats
 
 from stat_engine.capability.nonnormal import _anderson_darling_from_cdf, _fit_single_dist
 from stat_engine.core.validation import ValidationError, parse_numeric_series
@@ -189,13 +189,126 @@ ProbPlotDist = Literal[
     "weibull",
     "weibull_3p",
     "lognormal",
+    "lognormal_3p",
     "exponential",
+    "exponential_2p",
     "gamma",
+    "gamma_3p",
     "logistic",
     "loglogistic",
+    "loglogistic_3p",
     "smallest_extreme_value",
     "largest_extreme_value",
 ]
+
+
+def _fit_threshold_distribution(arr: np.ndarray, distribution: str) -> tuple[Any, dict[str, float]]:
+    """Estimate valid threshold (< min(arr)) and scale/shape parameters via bounded profile MLE."""
+    x_min = float(np.min(arr))
+    span = float(np.ptp(arr))
+    if span <= 0.0 or not math.isfinite(span):
+        raise ValidationError("Threshold distribution fitting requires non-constant finite data.")
+
+    if distribution == "exponential_2p":
+        n = int(arr.size)
+        if n < 2:
+            raise ValidationError("2-Parameter Exponential requires at least 2 observations.")
+        # Minitab BLUE / adjusted MLE ensures threshold < min(x) so CDF(x_1) > 0 and all points are valid
+        scale_2p = (n / (n - 1.0)) * (float(np.mean(arr)) - x_min)
+        if not (math.isfinite(scale_2p) and scale_2p > 0.0):
+            raise ValidationError("Failed to estimate positive scale for 2-Parameter Exponential.")
+        thresh_2p = x_min - scale_2p / n
+        dist = stats.expon(loc=float(thresh_2p), scale=float(scale_2p))
+        return dist, {"scale": float(scale_2p), "threshold": float(thresh_2p)}
+
+    lo_bound = x_min - max(50.0 * span, 1.0)
+    hi_bound = x_min - max(1e-6 * span, 1e-9 * max(1.0, abs(x_min)))
+    if not (lo_bound < hi_bound):
+        raise ValidationError(f"Degenerate data span prevents fitting '{distribution}'.")
+
+    if distribution == "lognormal_3p":
+        def _neg_ll(theta: float) -> float:
+            y = arr - theta
+            if np.any(y <= 0.0):
+                return 1e30
+            ly = np.log(y)
+            sd = float(np.std(ly, ddof=0))
+            if sd <= 1e-8 or not math.isfinite(sd):
+                return 1e30
+            n_val = float(y.size)
+            ll = -n_val * math.log(sd) - 0.5 * n_val - 0.5 * n_val * math.log(2.0 * math.pi) - float(np.sum(ly))
+            return -ll if math.isfinite(ll) else 1e30
+
+        opt = optimize.minimize_scalar(_neg_ll, bounds=(lo_bound, hi_bound), method="bounded")
+        theta = float(opt.x)
+        y = arr - theta
+        if not opt.success or opt.fun >= 1e29 or theta >= x_min or np.any(y <= 0.0):
+            raise ValidationError("3-Parameter Lognormal MLE failed to converge to a valid threshold < min(data).")
+        ly = np.log(y)
+        mu = float(np.mean(ly))
+        sigma = float(np.std(ly, ddof=1))
+        if not (math.isfinite(mu) and math.isfinite(sigma) and sigma > 0.0):
+            raise ValidationError("Invalid 3-Parameter Lognormal parameter estimates.")
+        dist = stats.lognorm(s=sigma, loc=theta, scale=math.exp(mu))
+        return dist, {"location_mu": mu, "scale_sigma": sigma, "threshold": theta}
+
+    if distribution == "gamma_3p":
+        def _neg_ll_gamma(theta: float) -> float:
+            y = arr - theta
+            if np.any(y <= 0.0):
+                return 1e30
+            try:
+                shape, _l, scale = stats.gamma.fit(y, floc=0)
+                if not (math.isfinite(shape) and math.isfinite(scale) and shape > 1e-4 and scale > 1e-12):
+                    return 1e30
+                ll = float(np.sum(stats.gamma.logpdf(y, a=shape, loc=0.0, scale=scale)))
+                return -ll if math.isfinite(ll) else 1e30
+            except Exception:
+                return 1e30
+
+        opt = optimize.minimize_scalar(_neg_ll_gamma, bounds=(lo_bound, hi_bound), method="bounded")
+        theta = float(opt.x)
+        y = arr - theta
+        if not opt.success or opt.fun >= 1e29 or theta >= x_min or np.any(y <= 0.0):
+            raise ValidationError("3-Parameter Gamma MLE failed to converge to a valid threshold < min(data).")
+        shape, _l, scale = stats.gamma.fit(y, floc=0)
+        if not (math.isfinite(shape) and math.isfinite(scale) and shape > 0.0 and scale > 0.0):
+            raise ValidationError("Invalid 3-Parameter Gamma parameter estimates.")
+        dist = stats.gamma(a=float(shape), loc=theta, scale=float(scale))
+        return dist, {"shape": float(shape), "scale": float(scale), "threshold": theta}
+
+    if distribution == "loglogistic_3p":
+        def _neg_ll_loglog(theta: float) -> float:
+            y = arr - theta
+            if np.any(y <= 0.0):
+                return 1e30
+            try:
+                shape, _l, scale = stats.fisk.fit(y, floc=0)
+                if not (math.isfinite(shape) and math.isfinite(scale) and shape > 1e-4 and scale > 1e-12):
+                    return 1e30
+                ll = float(np.sum(stats.fisk.logpdf(y, c=shape, loc=0.0, scale=scale)))
+                return -ll if math.isfinite(ll) else 1e30
+            except Exception:
+                return 1e30
+
+        opt = optimize.minimize_scalar(_neg_ll_loglog, bounds=(lo_bound, hi_bound), method="bounded")
+        theta = float(opt.x)
+        y = arr - theta
+        if not opt.success or opt.fun >= 1e29 or theta >= x_min or np.any(y <= 0.0):
+            raise ValidationError("3-Parameter Loglogistic MLE failed to converge to a valid threshold < min(data).")
+        shape, _l, scale = stats.fisk.fit(y, floc=0)
+        if not (math.isfinite(shape) and math.isfinite(scale) and shape > 0.0 and scale > 0.0):
+            raise ValidationError("Invalid 3-Parameter Loglogistic parameter estimates.")
+        dist = stats.fisk(c=float(shape), loc=theta, scale=float(scale))
+        return dist, {
+            "location_mu": float(math.log(scale)),
+            "scale_sigma": float(1.0 / shape),
+            "shape": float(shape),
+            "scale": float(scale),
+            "threshold": theta,
+        }
+
+    raise ValidationError(f"Unsupported threshold distribution '{distribution}'.")
 
 
 def compute_multi_probability_plot(
@@ -258,6 +371,11 @@ def compute_multi_probability_plot(
         _ks_stat, ks_p = stats.kstest(x_sorted, dist.cdf)
         p_val = float(ks_p)
         params = {"shape": float(shape_3p), "scale": float(scale_3p), "threshold": float(loc_3p)}
+    elif distribution in ("lognormal_3p", "exponential_2p", "gamma_3p", "loglogistic_3p"):
+        dist, params = _fit_threshold_distribution(arr, distribution)
+        ad_stat = _anderson_darling_from_cdf(dist.cdf(x_sorted))
+        _ks_stat, ks_p = stats.kstest(x_sorted, dist.cdf)
+        p_val = float(ks_p)
     elif distribution == "smallest_extreme_value":
         loc_sev, scale_sev = stats.gumbel_l.fit(arr)
         dist = stats.gumbel_l(loc=float(loc_sev), scale=float(scale_sev))

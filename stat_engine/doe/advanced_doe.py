@@ -10,6 +10,7 @@ import numpy as np
 from scipy import stats
 
 from stat_engine.core.validation import ValidationError, is_missing
+from stat_engine.data_calc.rng_state import get_rng
 
 
 # ---------------------------------------------------------------------------
@@ -83,7 +84,7 @@ def create_mixture_design(
     n_runs = len(all_points)
     order_idx = list(range(n_runs))
     if randomize:
-        rng = np.random.default_rng(seed)
+        rng = get_rng(seed)
         rng.shuffle(order_idx)
 
     std_out = [idx + 1 for idx in order_idx]

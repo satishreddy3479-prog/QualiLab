@@ -408,6 +408,7 @@ def test_every_post_endpoint_covered_and_finite():
         "/api/calc/patterned-date-arbitrary": {"dates_iso": ["2026-01-01", "2026-02-01"]},
         "/api/calc/mesh": {"x_low": 0, "x_high": 1, "nx": 3, "y_low": 0, "y_high": 1, "ny": 3},
         "/api/calc/indicator": {"values": ["A", "B", "A"], "column_name": "Grp"},
+        "/api/calc/set-base": {"seed": None},
         "/api/calc/sample-columns": {"columns": [[1, 2, 3, 4]], "n": 2, "replace": False, "seed": 1},
         "/api/calc/random-dist": {"n": 10, "distribution": "normal", "params": {"mean": 0, "stdev": 1}, "seed": 1},
         "/api/calc/resample/boot-1sample": {"values": [1, 2, 3, 4, 5], "stat": "mean", "n_boot": 100, "confidence": 0.95, "seed": 1},

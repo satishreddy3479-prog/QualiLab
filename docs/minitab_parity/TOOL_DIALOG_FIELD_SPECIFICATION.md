@@ -1,24 +1,24 @@
 # Tool Dialog & Subdialog Field Specification
 
 - **Audit Date:** `2026-12-02`
-- **Registry Baseline:** `154` mapped features (`148 VALIDATED`, `6 PARTIAL`, `0 NEEDS_CORRECTION`)
+- **Registry Baseline:** `154` mapped features (`151 VALIDATED`, `3 PARTIAL`, `0 NEEDS_CORRECTION`)
 
 ## Architectural Trace Across Dialog Host Components
 
 1. **Calc Workflow (`frontend/src/components/CalcToolDialog.tsx`)**:
-   - Covers `Calculator...`, `Column Statistics...`, `Row Statistics...`, `Standardize...`, `Make Patterned Data` (4 variants), `Make Mesh Data...`, `Make Indicator Variables...`, `Set Base...`, `Sample From Columns...`, `Random Data` (26 distributions), `Resampling` (5 bootstrap/randomization modes), `Probability Distributions` (24 distributions with PDF/PMF, CDF, Inverse CDF, dual discrete bounds, decimal `precision`, and optional column storage), and `Matrices` (7 operations).
+   - Covers `Calculator...` (categorized Math & Stats, Lag/Lead/Diff, Date/Time, Text catalog), `Column Statistics...`, `Row Statistics...`, `Standardize...`, `Make Patterned Data` (4 variants), `Make Mesh Data...`, `Make Indicator Variables...`, `Set Base...` (synced with `/api/calc/set-base` PCG64 stream), `Sample From Columns...`, `Random Data` (26 distributions), `Resampling` (5 bootstrap/randomization modes), `Probability Distributions` (24 distributions with PDF/PMF, CDF, Inverse CDF, dual discrete bounds, decimal `precision`, and optional column storage), and `Matrices` (7 operations).
 2. **Data & DOE Creation Dialog (`frontend/src/components/WorksheetToolDialog.tsx`)**:
-   - Covers `Stack`, `Unstack`, `Sort`, `Multi-Level Sort`, `Subset`, `Split`, `Recode`, and DOE worksheet generators (`Factorial`, `RSM CCD/Box-Behnken`, `Taguchi L4/L8/L9/L12/L16/L18/L27/L32`, `Mixture Simplex-Centroid/Lattice`, `D-Optimal`).
+   - Covers `Stack`, `Unstack`, `Sort`, `Multi-Level Sort`, `Subset`, `Split`, `Recode` (Individual Values & Numeric Interval Ranges), and DOE worksheet generators (`Factorial`, `RSM CCD/Box-Behnken`, `Taguchi L4/L8/L9/L12/L16/L18/L27/L32`, `Mixture Simplex-Centroid/Lattice`, `D-Optimal`).
 3. **Core & Expanded Stat Dialog Host (`frontend/src/components/AnalysisDialog.tsx` + `SubDialogModal.tsx` + `ExpandedToolPanels.tsx` + `toolSubdialogs.ts`)**:
    - `TOOL_SUBDIALOG_MAP` defines subdialog buttons, defaults, and `storageOptions` across `12` `SubDialogKey` tabs (`statistics`, `options`, `estimate`, `transform`, `comparisons`, `terms`, `stepwise`, `graphs`, `tests`, `stages`, `storage`, `chart_options`).
    - `AnalysisDialog.tsx` computes `effectiveSubState` (`merged = { ...subState, ...extra }`), forwards it to `ExpandedToolPanels` (`subState: effectiveSubState`), syncs string fields bidirectionally via `applySubState` / `syncKeys`, and runs `extractStorageColumns` (`frontend/src/utils/worksheetStorage.ts`) to store fitted values, residuals, control limits, S/N ratios, means, coordinates, and scores into the active worksheet.
-   - Remaining unimplemented UI sub-options (6 `PARTIAL` items): Calculator lag/date/text function browser (`CALC-01`), global server RNG stream (`CALC-12`), interval recode rules (`DATA-06`), interactive Regression Predict modal (`STAT-18`), GLM random factors/internal Tukey (`STAT-27`), and MANOVA custom contrasts (`STAT-29`). (`STAT-03`..`STAT-06`, `STAT-11`, `STAT-25`, `STAT-89`..`STAT-91` secondary Histogram/Boxplot/Individual plots completed in P1.)
+   - Remaining unimplemented UI sub-options (3 `PARTIAL` items): interactive Regression Predict modal (`STAT-18`), GLM random factors/internal Tukey (`STAT-27`), and MANOVA custom contrasts (`STAT-29`). (`CALC-01`, `CALC-12`, `DATA-06`, and `GRAPH-10` 3P/2P variants completed in Phase 2.)
 
 ## Subdialog & Feature Matrix (Live Code Verification)
 
 | Feature ID | QualiLab Menu Path | Dialog Host | Subdialog Buttons / Controls | Storage Keys | Status |
 |---|---|---|---|---|---|
-| `CALC-01` | Calc > Calculator... | `App.tsx` | Embedded inside CalcToolDialog | Target worksheet column | `PARTIAL` |
+| `CALC-01` | Calc > Calculator... | `App.tsx` | Embedded inside CalcToolDialog | Target worksheet column | `VALIDATED` |
 | `CALC-02` | Calc > Column Statistics... | `App.tsx` | Embedded inside CalcToolDialog | Session summary or constant | `VALIDATED` |
 | `CALC-03` | Calc > Row Statistics... | `App.tsx` | Embedded inside CalcToolDialog | Store result in new column | `VALIDATED` |
 | `CALC-04` | Calc > Standardize... | `App.tsx` | Embedded inside CalcToolDialog | Store standardized columns | `VALIDATED` |
@@ -29,7 +29,7 @@
 | `CALC-09` | Calc > Make Patterned Data > Arbitrary Set of Date/Time Values... | `App.tsx` | Embedded inside CalcToolDialog | Store date column | `VALIDATED` |
 | `CALC-10` | Calc > Make Mesh Data... | `App.tsx` | Embedded inside CalcToolDialog | Stores paired X and Y columns | `VALIDATED` |
 | `CALC-11` | Calc > Make Indicator Variables... | `App.tsx` | Embedded inside CalcToolDialog | Stores indicator columns in worksheet | `VALIDATED` |
-| `CALC-12` | Calc > Set Base... | `App.tsx` | Embedded inside CalcToolDialog | None | `PARTIAL` |
+| `CALC-12` | Calc > Set Base... | `App.tsx` | Embedded inside CalcToolDialog | None | `VALIDATED` |
 | `CALC-13` | Calc > Random Data > Sample From Columns... | `App.tsx` | Embedded inside CalcToolDialog | Store sampled columns | `VALIDATED` |
 | `CALC-14` | Calc > Random Data > [26 Distributions]... | `App.tsx` | Embedded inside CalcToolDialog | Store generated column(s) | `VALIDATED` |
 | `CALC-15` | Calc > Resampling > Bootstrapping (1-Sample, 2-Sample) & Randomization Tests (1-Mean, 1-Prop, 2-Means) | `App.tsx` | Embedded inside CalcToolDialog | Session output card + optional column store | `VALIDATED` |
@@ -40,7 +40,7 @@
 | `DATA-03` | Data > Sort... | `App.tsx` | Inline WorksheetToolDialog | New columns or new worksheet tab | `VALIDATED` |
 | `DATA-04` | Data > Subset Worksheet... | `App.tsx` | Inline WorksheetToolDialog | New columns or new worksheet tab | `VALIDATED` |
 | `DATA-05` | Data > Split Worksheet... | `App.tsx` | Inline WorksheetToolDialog | New columns or new worksheet tab | `VALIDATED` |
-| `DATA-06` | Data > Recode > To Numeric / Text... | `App.tsx` | Inline WorksheetToolDialog | New columns or new worksheet tab | `PARTIAL` |
+| `DATA-06` | Data > Recode > To Numeric / Text... | `App.tsx` | Inline WorksheetToolDialog | New columns or new worksheet tab | `VALIDATED` |
 | `STAT-01` | Stat > Basic Statistics > Display Descriptive Statistics... | `App.tsx` | Inline controls | None | `VALIDATED` |
 | `STAT-02` | Stat > Basic Statistics > Graphical Summary... | `App.tsx` | Options... | None | `VALIDATED` |
 | `STAT-03` | Stat > Basic Statistics > 1-Sample Z... | `App.tsx` | Options..., Graphs... | None | `VALIDATED` |

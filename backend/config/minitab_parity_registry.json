@@ -4,11 +4,11 @@
   "reference_version": "Minitab Statistical Software (Official Online Help & How-To Baseline, Minitab 22 Era)",
   "reference_base_url": "https://support.minitab.com/en-us/minitab/help-and-how-to/",
   "review_date": "2026-12-02",
-  "validation_manifest_build_id": "SIG-83E5809E-20261202",
+  "validation_manifest_build_id": "SIG-98DFB416-20261202",
   "total_features": 154,
   "status_summary": {
-    "PARTIAL": 6,
-    "VALIDATED": 148
+    "PARTIAL": 3,
+    "VALIDATED": 151
   },
   "features": [
     {
@@ -46,13 +46,14 @@
       "calculation_functions": [
         "evaluate_column_expression"
       ],
-      "implementation_status": "PARTIAL",
-      "missing_functionality": "Supports expression evaluation; lacks Minitab full function catalog picker (e.g. lag/date/text subsets).",
-      "validation_status": "AUDIT_OPEN",
+      "implementation_status": "VALIDATED",
+      "missing_functionality": "AST-safe expression evaluator & categorized CalcToolDialog function catalog picker (Math & Stats, Lag/Lead/Diff, Date/Time Year/Month/Day/Weekday/Hour/Minute/DateDiff/DateAdd, Text Upper/Lower/Trim/Len/Left/Right/Mid/Concat/Replace/Find) validated end-to-end.",
+      "validation_status": "VALIDATED",
       "test_references": [
         "tests/test_audit_fixes.py",
         "tests/test_full_engine_audit.py",
-        "tests/test_phase2_modules.py"
+        "tests/test_phase2_modules.py",
+        "tests/test_stat_menu_complete.py"
       ]
     },
     {
@@ -528,11 +529,12 @@
       "backend_handler": "client-side",
       "calculation_module": "client-side",
       "calculation_functions": [],
-      "implementation_status": "PARTIAL",
-      "missing_functionality": "Applied to client RNG calls (Random Data, Sample, Resampling, DOE randomization); no global server-side persistent RNG stream.",
-      "validation_status": "AUDIT_OPEN",
+      "implementation_status": "VALIDATED",
+      "missing_functionality": "Shared server PCG64 RNG stream manager (/api/calc/set-base & /api/calc/rng-status) synchronized with Set Base UI state across Random Data, Sample From Columns, Resampling, and DOE randomization.",
+      "validation_status": "VALIDATED",
       "test_references": [
-        "frontend/src/components/CalcToolDialog.tsx"
+        "frontend/src/components/CalcToolDialog.tsx",
+        "tests/test_stat_menu_complete.py"
       ]
     },
     {
@@ -1008,12 +1010,13 @@
       "calculation_functions": [
         "recode_values"
       ],
-      "implementation_status": "PARTIAL",
-      "missing_functionality": "Range/interval recode rules and 'Use variable names in subscripts' UI customization.",
-      "validation_status": "TESTED",
+      "implementation_status": "VALIDATED",
+      "missing_functionality": "Individual value mappings plus structured numeric Interval Range Recode rules (inclusive/exclusive endpoints, open bounds, missing_to, default_to) in WorksheetToolDialog and /api/data/recode validated end-to-end.",
+      "validation_status": "VALIDATED",
       "test_references": [
         "tests/test_full_engine_audit.py",
-        "tests/test_worksheet_excel.py"
+        "tests/test_worksheet_excel.py",
+        "tests/test_stat_menu_complete.py"
       ]
     },
     {
@@ -6666,8 +6669,8 @@
         "compute_multi_probability_plot"
       ],
       "implementation_status": "VALIDATED",
-      "missing_functionality": "None \u2014 supports 10 Minitab probability distributions (including 3-Parameter Weibull threshold, Gamma, Logistic, Loglogistic, SEV, LEV) with Benard median ranks and Beta order-statistic confidence bands.",
-      "validation_status": "TESTED",
+      "missing_functionality": "Supports all 14 Minitab probability distributions (Normal, Weibull, 3P Weibull, Lognormal, 3P Lognormal, Exponential, 2P Exponential, Gamma, 3P Gamma, Logistic, Loglogistic, 3P Loglogistic, SEV, LEV) with Benard median ranks & Beta order-statistic bands.",
+      "validation_status": "VALIDATED",
       "test_references": [
         "tests/test_full_engine_audit.py",
         "tests/test_graph_suite.py",
@@ -7621,7 +7624,7 @@
     }
   ],
   "summary": {
-    "PARTIAL": 6,
-    "VALIDATED": 148
+    "PARTIAL": 3,
+    "VALIDATED": 151
   }
 }

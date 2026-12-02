@@ -1018,6 +1018,130 @@ def test_p1_secondary_plots():
     assert math.isclose(aov_grps[2]["mean"], float(np.mean(g_c)), rel_tol=1e-12)
 
 
+def test_p3_probability_calc_rng_recode():
+    """Phase 2 (P3): 3P/2P probability plots, Calc lag/date/text catalog, RNG stream, and interval recode."""
+    import numpy as np
+
+    # 1. 4 threshold distributions in Probability Plot Suite (shifted above threshold=100)
+    rng = np.random.default_rng(12345)
+    threshold_true = 100.0
+    shifted_samples = {
+        "lognormal_3p": (threshold_true + np.exp(0.5 + 0.4 * rng.standard_normal(40))).tolist(),
+        "gamma_3p": (threshold_true + rng.gamma(shape=3.0, scale=4.0, size=40)).tolist(),
+        "exponential_2p": (threshold_true + rng.exponential(scale=5.0, size=40)).tolist(),
+        "loglogistic_3p": (threshold_true + 10.0 * (rng.uniform(0.02, 0.98, size=40) ** (-1.0 / 3.0) - 1.0) ** (-1.0) if False else (threshold_true + np.exp(1.2 + 0.35 * rng.logistic(size=40)))).tolist(),
+    }
+    for dist_name, sample_vals in shifted_samples.items():
+        r = client.post(
+            "/api/graph/probability-plot-suite",
+            json={"variable_name": dist_name, "values": sample_vals, "distribution": dist_name, "confidence": 0.95},
+        )
+        assert r.status_code == 200, f"{dist_name} failed: {r.text}"
+        d = r.json()
+        assert d["distribution"] == dist_name
+        assert d["n"] == len(sample_vals)
+        assert math.isfinite(d["anderson_darling"]["ad"])
+        assert d["params"]["threshold"] < min(sample_vals)
+        assert len(d["fit_line"]["x"]) == 120
+        assert len(d["confidence_bands"]["x_low"]) == len(sample_vals)
+        assert all(math.isfinite(x) for x in d["fit_line"]["x"])
+
+    # Constant or too-few observations must fail safely with 422
+    assert client.post(
+        "/api/graph/probability-plot-suite",
+        json={"variable_name": "Const", "values": [5.0, 5.0, 5.0, 5.0, 5.0], "distribution": "lognormal_3p"},
+    ).status_code == 422
+    assert client.post(
+        "/api/graph/probability-plot-suite",
+        json={"variable_name": "Tiny", "values": [1.0, 2.0, 3.0], "distribution": "exponential_2p"},
+    ).status_code == 422
+
+    # 2. Calc Lag, Date, and Text Expression Catalog
+    cols = {
+        "C1": ["10", "15", "22", "*"],
+        "D1": ["2025-01-10", "2025-03-05", "2025-12-25", "*"],
+        "D2": ["2025-01-17", "2025-03-10", "2025-12-30", "2025-12-31"],
+        "T1": ["  alpha ", "Beta-12", "gamma", "*"],
+    }
+    assert client.post("/api/calc/evaluate", json={"expression": "LAG(C1, 1)", "columns": cols}).json()["values"] == ["*", "10", "15", "22"]
+    assert client.post("/api/calc/evaluate", json={"expression": "LEAD(C1, 1)", "columns": cols}).json()["values"] == ["15", "22", "*", "*"]
+    assert client.post("/api/calc/evaluate", json={"expression": "DIFF(C1, 1)", "columns": cols}).json()["values"] == ["*", "5.0", "7.0", "*"]
+    assert client.post("/api/calc/evaluate", json={"expression": "YEAR(D1)", "columns": cols}).json()["values"] == ["2025.0", "2025.0", "2025.0", "*"]
+    assert client.post("/api/calc/evaluate", json={"expression": "MONTH(D1)", "columns": cols}).json()["values"] == ["1.0", "3.0", "12.0", "*"]
+    assert client.post("/api/calc/evaluate", json={"expression": "DATEDIFF(D2, D1)", "columns": cols}).json()["values"] == ["7.0", "5.0", "5.0", "*"]
+    r_dadd = client.post("/api/calc/evaluate", json={"expression": "DATEADD(D1, 5)", "columns": cols}).json()
+    assert r_dadd["values"] == ["2025-01-15", "2025-03-10", "2025-12-30", "*"] and r_dadd["type"] == "text"
+    assert client.post("/api/calc/evaluate", json={"expression": "UPPER(TRIM(T1))", "columns": cols}).json() == {"values": ["ALPHA", "BETA-12", "GAMMA", "*"], "type": "text"}
+    assert client.post("/api/calc/evaluate", json={"expression": "LEN(TRIM(T1))", "columns": cols}).json() == {"values": ["5.0", "7.0", "5.0", "*"], "type": "numeric"}
+    assert client.post("/api/calc/evaluate", json={"expression": "MID(TRIM(T1), 2, 3)", "columns": cols}).json()["values"] == ["lph", "eta", "amm", "*"]
+    assert client.post("/api/calc/evaluate", json={"expression": 'CONCAT(TRIM(T1), "-", C1)', "columns": cols}).json()["values"] == ["alpha-10", "Beta-12-15", "gamma-22", "*"]
+    assert client.post("/api/calc/evaluate", json={"expression": 'FIND("et", T1)', "columns": cols}).json()["values"] == ["0.0", "2.0", "0.0", "*"]
+    assert client.post("/api/calc/evaluate", json={"expression": "YEAR(T1)", "columns": cols}).status_code == 422
+
+    # 3. Server PCG64 RNG Stream Policy & Reproducibility (Set Base)
+    r_sb = client.post("/api/calc/set-base", json={"seed": 42})
+    assert r_sb.status_code == 200 and r_sb.json()["stream_active"] is True and r_sb.json()["base_seed"] == 42
+    d1 = client.post("/api/calc/random-dist", json={"n": 6, "distribution": "normal", "params": {"mean": 0, "stdev": 1}}).json()["columns"][0]
+    d2 = client.post("/api/calc/random-dist", json={"n": 6, "distribution": "normal", "params": {"mean": 0, "stdev": 1}}).json()["columns"][0]
+    assert d1 != d2
+    st_mid = client.get("/api/calc/rng-status").json()
+    assert st_mid["draw_count"] == 2
+    # Isolated explicit-seed call must not disturb stream draw_count
+    iso_a = client.post("/api/calc/random-dist", json={"n": 5, "distribution": "uniform", "params": {"low": 0, "high": 1}, "seed": 777}).json()["columns"][0]
+    iso_b = client.post("/api/calc/random-dist", json={"n": 5, "distribution": "uniform", "params": {"low": 0, "high": 1}, "seed": 777}).json()["columns"][0]
+    assert iso_a == iso_b
+    assert client.get("/api/calc/rng-status").json()["draw_count"] == 2
+    # Resetting base=42 replays the exact two-step sequence [d1, d2]
+    assert client.post("/api/calc/set-base", json={"seed": 42}).status_code == 200
+    d1_rep = client.post("/api/calc/random-dist", json={"n": 6, "distribution": "normal", "params": {"mean": 0, "stdev": 1}}).json()["columns"][0]
+    d2_rep = client.post("/api/calc/random-dist", json={"n": 6, "distribution": "normal", "params": {"mean": 0, "stdev": 1}}).json()["columns"][0]
+    assert d1 == d1_rep and d2 == d2_rep
+    assert client.post("/api/calc/set-base", json={"seed": None}).json()["stream_active"] is False
+
+    # 4. Data Interval-Range Recode with boundaries and missing values
+    rec = client.post(
+        "/api/data/recode",
+        json={
+            "values": ["-5", "0", "49.9", "50", "100", "120", "*"],
+            "mappings": [],
+            "interval_rules": [
+                {"lower": None, "upper": 0.0, "lower_inclusive": True, "upper_inclusive": False, "to_val": "Neg"},
+                {"lower": 0.0, "upper": 50.0, "lower_inclusive": True, "upper_inclusive": False, "to_val": "Low"},
+                {"lower": 50.0, "upper": 100.0, "lower_inclusive": True, "upper_inclusive": True, "to_val": "OK"},
+            ],
+            "missing_to": "Missing",
+            "default_to": "Out",
+        },
+    )
+    assert rec.status_code == 200
+    assert rec.json() == {"values": ["Neg", "Low", "Low", "OK", "OK", "Out", "Missing"], "type": "text"}
+    # Missing cells preserved when missing_to omitted
+    rec_keep_miss = client.post(
+        "/api/data/recode",
+        json={
+            "values": ["10", "*", ""],
+            "interval_rules": [{"lower": 0, "upper": 20, "lower_inclusive": True, "upper_inclusive": True, "to_val": "1"}],
+        },
+    )
+    assert rec_keep_miss.status_code == 200 and rec_keep_miss.json()["values"] == ["1", "*"]
+    # Invalid interval bounds rejected cleanly
+    assert client.post(
+        "/api/data/recode",
+        json={
+            "values": ["10"],
+            "interval_rules": [{"lower": 20, "upper": 10, "lower_inclusive": True, "upper_inclusive": True, "to_val": "Bad"}],
+        },
+    ).status_code == 422
+    assert client.post(
+        "/api/data/recode",
+        json={
+            "values": ["10"],
+            "interval_rules": [{"lower": 10, "upper": 10, "lower_inclusive": True, "upper_inclusive": False, "to_val": "Empty"}],
+        },
+    ).status_code == 422
+
+
+
 
 
 

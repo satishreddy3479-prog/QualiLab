@@ -114,7 +114,20 @@ export const GraphBuilderDialog: React.FC<GraphBuilderDialogProps> = ({
   const [showCi, setShowCi] = useState<boolean>(true);
   const [fitDist, setFitDist] = useState<"none" | "normal" | "lognormal" | "weibull">("normal");
   const [probPlotDist, setProbPlotDist] = useState<
-    "normal" | "weibull" | "weibull_3p" | "lognormal" | "exponential" | "gamma" | "logistic" | "loglogistic" | "smallest_extreme_value" | "largest_extreme_value"
+    | "normal"
+    | "weibull"
+    | "weibull_3p"
+    | "lognormal"
+    | "lognormal_3p"
+    | "exponential"
+    | "exponential_2p"
+    | "gamma"
+    | "gamma_3p"
+    | "logistic"
+    | "loglogistic"
+    | "loglogistic_3p"
+    | "smallest_extreme_value"
+    | "largest_extreme_value"
   >("normal");
   const [showDensity, setShowDensity] = useState<boolean>(true);
   const [barMode, setBarMode] = useState<"simple" | "clustered" | "stacked" | "stacked100">("clustered");
@@ -1274,10 +1287,14 @@ export const GraphBuilderDialog: React.FC<GraphBuilderDialogProps> = ({
                   <option value="weibull">Weibull</option>
                   <option value="weibull_3p">3-Parameter Weibull (Threshold)</option>
                   <option value="lognormal">Lognormal</option>
+                  <option value="lognormal_3p">3-Parameter Lognormal (Threshold)</option>
                   <option value="exponential">Exponential</option>
+                  <option value="exponential_2p">2-Parameter Exponential (Threshold)</option>
                   <option value="gamma">Gamma</option>
+                  <option value="gamma_3p">3-Parameter Gamma (Threshold)</option>
                   <option value="logistic">Logistic</option>
                   <option value="loglogistic">Loglogistic</option>
+                  <option value="loglogistic_3p">3-Parameter Loglogistic (Threshold)</option>
                   <option value="smallest_extreme_value">Smallest Extreme Value (SEV)</option>
                   <option value="largest_extreme_value">Largest Extreme Value (LEV)</option>
                 </select>

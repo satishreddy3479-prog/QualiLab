@@ -7,6 +7,7 @@ from typing import Any, Literal, Sequence
 import numpy as np
 
 from stat_engine.core.validation import ValidationError, parse_numeric_series
+from stat_engine.data_calc.rng_state import get_rng
 
 BootStatKind = Literal["mean", "median", "stdev", "variance", "iqr", "sum"]
 AltKind = Literal["two-sided", "greater", "less"]
@@ -45,7 +46,7 @@ def bootstrap_1sample(
     min_req = 2 if stat in ("stdev", "variance") else 1
     arr, n_miss = parse_numeric_series(values, variable_name, min_valid=min_req)
     n = int(arr.size)
-    rng = np.random.default_rng(seed)
+    rng = get_rng(seed)
 
     idx = rng.integers(0, n, size=(n_boot, n))
     samples = arr[idx]
@@ -90,7 +91,7 @@ def bootstrap_2sample_means(
 
     a1, m1 = parse_numeric_series(values1, name1, min_valid=1)
     a2, m2 = parse_numeric_series(values2, name2, min_valid=1)
-    rng = np.random.default_rng(seed)
+    rng = get_rng(seed)
 
     s1 = a1[rng.integers(0, a1.size, size=(n_boot, a1.size))]
     s2 = a2[rng.integers(0, a2.size, size=(n_boot, a2.size))]
@@ -145,7 +146,7 @@ def randomization_test_1mean(
     arr, n_miss = parse_numeric_series(values, variable_name, min_valid=2)
     centered = arr - float(null_mean)
     obs = float(np.mean(arr))
-    rng = np.random.default_rng(seed)
+    rng = get_rng(seed)
     signs = rng.choice([-1.0, 1.0], size=(n_perm, arr.size))
     null_means = float(null_mean) + np.mean(signs * centered[None, :], axis=1)
     p_val = _perm_pvalue(null_means, obs, float(null_mean), alternative)
@@ -181,7 +182,7 @@ def randomization_test_1prop(
         raise ValidationError("Number of simulations must be between 100 and 50,000.")
 
     obs_p = float(events / trials)
-    rng = np.random.default_rng(seed)
+    rng = get_rng(seed)
     sim_props = rng.binomial(n=trials, p=null_p, size=n_sim) / float(trials)
     p_val = _perm_pvalue(sim_props, obs_p, float(null_p), alternative)
 
@@ -216,7 +217,7 @@ def randomization_test_2means(
     pooled = np.concatenate([a1, a2])
     obs_diff = float(np.mean(a1) - np.mean(a2))
 
-    rng = np.random.default_rng(seed)
+    rng = get_rng(seed)
     total_sum = float(np.sum(pooled))
     n2 = int(a2.size)
     null_diffs = np.empty(n_perm, dtype=np.float64)

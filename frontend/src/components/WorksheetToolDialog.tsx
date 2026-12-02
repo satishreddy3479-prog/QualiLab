@@ -73,7 +73,16 @@ export const WorksheetToolDialog: React.FC<Props> = ({
   const [sortAllCols, setSortAllCols] = useState<boolean>(true);
   const [subsetOp, setSubsetOp] = useState<"gt" | "lt" | "eq" | "neq" | "contains" | "not_missing">("gt");
   const [subsetVal, setSubsetVal] = useState<string>("0");
+  const [recodeMode, setRecodeMode] = useState<"individual" | "interval">("individual");
   const [recodeRulesText, setRecodeRulesText] = useState<string>("Pass -> 1\nFail -> 0");
+  const [recodeIntervals, setRecodeIntervals] = useState<
+    Array<{ lower: string; upper: string; lower_inclusive: boolean; upper_inclusive: boolean; to_val: string }>
+  >([
+    { lower: "0", upper: "50", lower_inclusive: true, upper_inclusive: false, to_val: "Low" },
+    { lower: "50", upper: "100", lower_inclusive: true, upper_inclusive: true, to_val: "High" },
+  ]);
+  const [recodeMissingTo, setRecodeMissingTo] = useState<string>("");
+  const [recodeDefaultTo, setRecodeDefaultTo] = useState<string>("");
 
   // Calc Patterned / Random / Expression
   const [startVal, setStartVal] = useState("1");
@@ -252,23 +261,68 @@ export const WorksheetToolDialog: React.FC<Props> = ({
       } else if (toolId === "data-recode") {
         const srcCol = worksheet.columns.find((c) => c.id === primaryCol);
         if (!srcCol) throw new Error("Select a source column to recode.");
-        const mappings = recodeRulesText
-          .split("\n")
-          .map((l) => l.trim())
-          .filter(Boolean)
-          .map((line) => {
-            const sep = line.includes("->") ? "->" : line.includes("=") ? "=" : null;
-            if (!sep) throw new Error(`Rule "${line}" must use "->" or "=" (e.g. Pass -> 1).`);
-            const [from_val, to_val] = line.split(sep, 2);
-            return { from_val: from_val.trim(), to_val: to_val.trim() };
+        if (recodeMode === "interval") {
+          if (recodeIntervals.length === 0) {
+            throw new Error("Add at least one numeric interval rule.");
+          }
+          const interval_rules = recodeIntervals.map((r, idx) => {
+            const hasLo = r.lower.trim() !== "";
+            const hasHi = r.upper.trim() !== "";
+            if (!hasLo && !hasHi) {
+              throw new Error(`Interval row ${idx + 1} needs at least a lower or upper endpoint.`);
+            }
+            const lo = hasLo ? Number(r.lower) : null;
+            const hi = hasHi ? Number(r.upper) : null;
+            if ((lo !== null && !Number.isFinite(lo)) || (hi !== null && !Number.isFinite(hi))) {
+              throw new Error(`Interval row ${idx + 1} endpoints must be finite numbers.`);
+            }
+            if (lo !== null && hi !== null && lo > hi) {
+              throw new Error(`Interval row ${idx + 1}: lower (${lo}) cannot exceed upper (${hi}).`);
+            }
+            if (lo !== null && hi !== null && lo === hi && !(r.lower_inclusive && r.upper_inclusive)) {
+              throw new Error(`Interval row ${idx + 1}: equal endpoints (${lo}) require inclusive bounds on both sides.`);
+            }
+            if (!r.to_val.trim()) {
+              throw new Error(`Interval row ${idx + 1} requires a recoded target value.`);
+            }
+            return {
+              lower: lo,
+              upper: hi,
+              lower_inclusive: r.lower_inclusive,
+              upper_inclusive: r.upper_inclusive,
+              to_val: r.to_val.trim(),
+            };
           });
-        if (mappings.length === 0) throw new Error("Specify at least one recode mapping rule.");
-        const res = await postStat<{ values: string[]; type: "numeric" | "text" }>("/api/data/recode", {
-          values: trimTrailing(srcCol.values),
-          mappings,
-        });
-        writeSingleCol(targetColId, `${srcCol.name || srcCol.id}_Recoded`, res.values, res.type === "text" ? "text" : "numeric");
-        onStatus(`Recoded ${srcCol.id} into ${targetColId}.`);
+          const res = await postStat<{ values: string[]; type: "numeric" | "text" }>("/api/data/recode", {
+            values: trimTrailing(srcCol.values),
+            mappings: [],
+            interval_rules,
+            missing_to: recodeMissingTo.trim() || null,
+            default_to: recodeDefaultTo.trim() || null,
+          });
+          writeSingleCol(targetColId, `${srcCol.name || srcCol.id}_Recoded`, res.values, res.type === "text" ? "text" : "numeric");
+          onStatus(`Recoded ${srcCol.id} into ${targetColId} by interval range.`);
+        } else {
+          const mappings = recodeRulesText
+            .split("\n")
+            .map((l) => l.trim())
+            .filter(Boolean)
+            .map((line) => {
+              const sep = line.includes("->") ? "->" : line.includes("=") ? "=" : null;
+              if (!sep) throw new Error(`Rule "${line}" must use "->" or "=" (e.g. Pass -> 1).`);
+              const [from_val, to_val] = line.split(sep, 2);
+              return { from_val: from_val.trim(), to_val: to_val.trim() };
+            });
+          if (mappings.length === 0) throw new Error("Specify at least one recode mapping rule.");
+          const res = await postStat<{ values: string[]; type: "numeric" | "text" }>("/api/data/recode", {
+            values: trimTrailing(srcCol.values),
+            mappings,
+            missing_to: recodeMissingTo.trim() || null,
+            default_to: recodeDefaultTo.trim() || null,
+          });
+          writeSingleCol(targetColId, `${srcCol.name || srcCol.id}_Recoded`, res.values, res.type === "text" ? "text" : "numeric");
+          onStatus(`Recoded ${srcCol.id} into ${targetColId}.`);
+        }
       } else if (toolId === "calc-patterned") {
         const res = await postStat<{ values: number[] }>("/api/calc/patterned", {
           start: Number(startVal),
@@ -606,8 +660,121 @@ export const WorksheetToolDialog: React.FC<Props> = ({
                   <input className="mt-input" readOnly value={primaryCol} />
                 </div>
                 <div className="field-row">
-                  <label>Mapping Rules (one per line: <code>Old -&gt; New</code>):</label>
-                  <textarea className="mt-input" rows={4} value={recodeRulesText} onChange={(e) => setRecodeRulesText(e.target.value)} />
+                  <label>Recode Method:</label>
+                  <div style={{ display: "flex", gap: 12, fontSize: 12 }}>
+                    <label style={{ display: "flex", alignItems: "center", gap: 4 }}>
+                      <input
+                        type="radio"
+                        name="recodeMode"
+                        checked={recodeMode === "individual"}
+                        onChange={() => setRecodeMode("individual")}
+                      />
+                      Individual Values
+                    </label>
+                    <label style={{ display: "flex", alignItems: "center", gap: 4 }}>
+                      <input
+                        type="radio"
+                        name="recodeMode"
+                        checked={recodeMode === "interval"}
+                        onChange={() => setRecodeMode("interval")}
+                      />
+                      Range of Values (Intervals)
+                    </label>
+                  </div>
+                </div>
+                {recodeMode === "individual" ? (
+                  <div className="field-row">
+                    <label>Mapping Rules (one per line: <code>Old -&gt; New</code>):</label>
+                    <textarea className="mt-input" rows={4} value={recodeRulesText} onChange={(e) => setRecodeRulesText(e.target.value)} />
+                  </div>
+                ) : (
+                  <div style={{ display: "grid", gap: 6 }}>
+                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                      <span style={{ fontSize: 12, fontWeight: 600 }}>Numeric Interval Rules (evaluated top-to-bottom):</span>
+                      <button
+                        type="button"
+                        className="tool-btn compact"
+                        onClick={() =>
+                          setRecodeIntervals((prev) => [
+                            ...prev,
+                            { lower: "", upper: "", lower_inclusive: true, upper_inclusive: true, to_val: "" },
+                          ])
+                        }
+                      >
+                        + Add Interval
+                      </button>
+                    </div>
+                    {recodeIntervals.map((r, idx) => (
+                      <div key={idx} style={{ display: "grid", gridTemplateColumns: "82px 58px 82px 58px 1fr 28px", gap: 4, alignItems: "center" }}>
+                        <input
+                          className="mt-input"
+                          placeholder="-∞"
+                          value={r.lower}
+                          onChange={(e) =>
+                            setRecodeIntervals((prev) => prev.map((it, i) => (i === idx ? { ...it, lower: e.target.value } : it)))
+                          }
+                        />
+                        <select
+                          className="mt-select"
+                          value={r.lower_inclusive ? "ge" : "gt"}
+                          onChange={(e) =>
+                            setRecodeIntervals((prev) =>
+                              prev.map((it, i) => (i === idx ? { ...it, lower_inclusive: e.target.value === "ge" } : it))
+                            )
+                          }
+                        >
+                          <option value="ge">&le; x</option>
+                          <option value="gt">&lt; x</option>
+                        </select>
+                        <input
+                          className="mt-input"
+                          placeholder="+∞"
+                          value={r.upper}
+                          onChange={(e) =>
+                            setRecodeIntervals((prev) => prev.map((it, i) => (i === idx ? { ...it, upper: e.target.value } : it)))
+                          }
+                        />
+                        <select
+                          className="mt-select"
+                          value={r.upper_inclusive ? "le" : "lt"}
+                          onChange={(e) =>
+                            setRecodeIntervals((prev) =>
+                              prev.map((it, i) => (i === idx ? { ...it, upper_inclusive: e.target.value === "le" } : it))
+                            )
+                          }
+                        >
+                          <option value="le">&le; hi</option>
+                          <option value="lt">&lt; hi</option>
+                        </select>
+                        <input
+                          className="mt-input"
+                          placeholder="Recoded value"
+                          value={r.to_val}
+                          onChange={(e) =>
+                            setRecodeIntervals((prev) => prev.map((it, i) => (i === idx ? { ...it, to_val: e.target.value } : it)))
+                          }
+                        />
+                        <button
+                          type="button"
+                          className="tool-btn compact"
+                          title="Remove interval"
+                          onClick={() => setRecodeIntervals((prev) => prev.filter((_, i) => i !== idx))}
+                        >
+                          ×
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+                <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
+                  <div className="field-row">
+                    <label>Missing (* / blank) recode as (optional):</label>
+                    <input className="mt-input" placeholder="Leave blank to preserve *" value={recodeMissingTo} onChange={(e) => setRecodeMissingTo(e.target.value)} />
+                  </div>
+                  <div className="field-row">
+                    <label>Unmatched values recode as (optional):</label>
+                    <input className="mt-input" placeholder="Leave blank to preserve original" value={recodeDefaultTo} onChange={(e) => setRecodeDefaultTo(e.target.value)} />
+                  </div>
                 </div>
               </>
             )}

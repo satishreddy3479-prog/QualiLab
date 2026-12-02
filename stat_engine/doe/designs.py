@@ -13,6 +13,7 @@ import numpy as np
 from scipy import stats
 
 from stat_engine.core.validation import ValidationError, is_missing
+from stat_engine.data_calc.rng_state import get_rng
 
 # Standard minimum-aberration Box-Hunter-Hunter generators keyed by (k_factors, p_fraction)
 # Base factors are A=0, B=1, ...; tuples give factor indices multiplied to form generated col
@@ -85,7 +86,7 @@ def create_factorial_design(
     std_order = list(range(1, n_runs + 1))
     order_idx = list(range(n_runs))
     if randomize:
-        rng = np.random.default_rng(seed)
+        rng = get_rng(seed)
         rng.shuffle(order_idx)
 
     actual_cols: dict[str, list[float]] = {name: [] for name in factor_names}
@@ -183,7 +184,7 @@ def create_rsm_design(
     n_runs = len(coded_runs)
     order_idx = list(range(n_runs))
     if randomize:
-        np.random.default_rng(seed).shuffle(order_idx)
+        get_rng(seed).shuffle(order_idx)
 
     actual_cols: dict[str, list[float]] = {name: [] for name in factor_names}
     std_out = []

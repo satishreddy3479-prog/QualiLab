@@ -8,6 +8,7 @@ import numpy as np
 from scipy import stats as sp_stats
 
 from stat_engine.core.validation import ValidationError, is_missing
+from stat_engine.data_calc.rng_state import get_rng
 
 RandomDistName = Literal[
     "chi2",
@@ -65,7 +66,7 @@ def sample_from_columns(
             f"Cannot sample {n} rows without replacement from {max_len} available rows."
         )
 
-    rng = np.random.default_rng(seed)
+    rng = get_rng(seed)
     chosen_idx = rng.choice(max_len, size=n, replace=replace)
     sampled_cols = [
         ["*" if i >= len(col) or is_missing(col[i]) else str(col[i]) for i in chosen_idx]
@@ -96,7 +97,7 @@ def generate_random_distribution(
     """Generate deterministic NumPy/SciPy random samples for all 26 supported distributions."""
     if n < 1 or n > 100_000:
         raise ValidationError("Row count n must be between 1 and 100,000.")
-    rng = np.random.default_rng(seed)
+    rng = get_rng(seed)
 
     if distribution == "normal":
         mu = _f(params, "mean", 0.0)

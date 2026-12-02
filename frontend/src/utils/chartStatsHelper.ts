@@ -105,10 +105,14 @@ export interface GraphSummaryInputSpec {
     | "weibull"
     | "weibull_3p"
     | "lognormal"
+    | "lognormal_3p"
     | "exponential"
+    | "exponential_2p"
     | "gamma"
+    | "gamma_3p"
     | "logistic"
     | "loglogistic"
+    | "loglogistic_3p"
     | "smallest_extreme_value"
     | "largest_extreme_value";
   parallelNormalize?: boolean;

@@ -393,16 +393,77 @@ def split_worksheet_by_group(
 
 def recode_values(
     values: Sequence[Any],
-    mappings: Sequence[tuple[str, str]],
+    mappings: Sequence[tuple[str, str]] = (),
+    interval_rules: Sequence[Mapping[str, Any]] = (),
+    missing_to: str | None = None,
+    default_to: str | None = None,
 ) -> tuple[list[str], str]:
+    """Recode individual values and/or numeric interval ranges with explicit boundary and missing handling."""
     exact_map = {src.strip().lower(): dst for src, dst in mappings if src.strip() != ""}
+
+    validated_intervals: list[tuple[float | None, float | None, bool, bool, str]] = []
+    for rule in interval_rules:
+        raw_lo = rule.get("lower")
+        raw_hi = rule.get("upper")
+        lo: float | None = float(raw_lo) if raw_lo is not None and str(raw_lo).strip() != "" else None
+        hi: float | None = float(raw_hi) if raw_hi is not None and str(raw_hi).strip() != "" else None
+        lo_inc = bool(rule.get("lower_inclusive", True))
+        hi_inc = bool(rule.get("upper_inclusive", True))
+        to_val = str(rule.get("to_val", "")).strip()
+        if lo is not None and not math.isfinite(lo):
+            raise ValidationError("Interval lower bound must be finite.")
+        if hi is not None and not math.isfinite(hi):
+            raise ValidationError("Interval upper bound must be finite.")
+        if lo is None and hi is None:
+            raise ValidationError("Interval rule requires at least one endpoint (lower or upper).")
+        if lo is not None and hi is not None:
+            if lo > hi:
+                raise ValidationError(f"Interval lower bound ({lo}) cannot exceed upper bound ({hi}).")
+            if lo == hi and not (lo_inc and hi_inc):
+                raise ValidationError(f"Empty degenerate interval with equal endpoints ({lo}) must be inclusive on both ends.")
+        if to_val == "":
+            raise ValidationError("Each interval recode rule requires a non-empty target value.")
+        validated_intervals.append((lo, hi, lo_inc, hi_inc, to_val))
+
     out: list[str] = []
     for raw in values:
         s = "" if raw is None else str(raw).strip()
+        if is_missing(raw):
+            if missing_to is not None and str(missing_to).strip() != "":
+                out.append(str(missing_to).strip())
+            elif "*" in exact_map:
+                out.append(exact_map["*"])
+            else:
+                out.append("*" if s == "*" else "")
+            continue
+
         if s.lower() in exact_map:
             out.append(exact_map[s.lower()])
-        else:
-            out.append(s)
+            continue
+
+        matched_interval = False
+        if validated_intervals:
+            try:
+                num = float(s)
+            except ValueError as exc:
+                raise ValidationError(f"Interval recode requires numeric values or explicit mapping; got '{s}'.") from exc
+            if not math.isfinite(num):
+                out.append("*" if missing_to is None else str(missing_to).strip())
+                continue
+            for lo, hi, lo_inc, hi_inc, dst in validated_intervals:
+                ok_lo = True if lo is None else (num >= lo if lo_inc else num > lo)
+                ok_hi = True if hi is None else (num <= hi if hi_inc else num < hi)
+                if ok_lo and ok_hi:
+                    out.append(dst)
+                    matched_interval = True
+                    break
+
+        if not matched_interval:
+            if default_to is not None and str(default_to).strip() != "":
+                out.append(str(default_to).strip())
+            else:
+                out.append(s)
+
     # Trim trailing empties cleanly
     end = len(out)
     while end > 0 and out[end - 1] == "":

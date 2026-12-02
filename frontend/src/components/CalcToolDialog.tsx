@@ -48,9 +48,62 @@ const STAT_OPTIONS = [
   { value: "ssq", label: "Sum of squares" },
 ] as const;
 
-const CALC_FUNCTIONS = [
-  "ABS", "SQRT", "SQ", "LOG", "LN", "EXP", "ROUND", "CEIL", "FLOOR", "SIGN",
-  "SIN", "COS", "TAN", "MEAN", "SUM", "STDEV", "VAR", "MIN", "MAX", "MEDIAN", "RANGE", "COUNT",
+interface CalcCatalogEntry {
+  name: string;
+  category: "Math & Stats" | "Lag & Shift" | "Date / Time" | "Text";
+  template: string;
+  hint: string;
+}
+
+const CALC_CATALOG: CalcCatalogEntry[] = [
+  // Math & Stats
+  { name: "ABS", category: "Math & Stats", template: "ABS()", hint: "Absolute value" },
+  { name: "SQRT", category: "Math & Stats", template: "SQRT()", hint: "Square root" },
+  { name: "SQ", category: "Math & Stats", template: "SQ()", hint: "Square x^2" },
+  { name: "LOG", category: "Math & Stats", template: "LOG()", hint: "Natural logarithm ln(x)" },
+  { name: "LN", category: "Math & Stats", template: "LN()", hint: "Natural logarithm ln(x)" },
+  { name: "LOG10", category: "Math & Stats", template: "LOG10()", hint: "Base-10 logarithm" },
+  { name: "EXP", category: "Math & Stats", template: "EXP()", hint: "e^x" },
+  { name: "ROUND", category: "Math & Stats", template: "ROUND()", hint: "Round to nearest integer" },
+  { name: "CEIL", category: "Math & Stats", template: "CEIL()", hint: "Ceiling integer" },
+  { name: "FLOOR", category: "Math & Stats", template: "FLOOR()", hint: "Floor integer" },
+  { name: "SIGN", category: "Math & Stats", template: "SIGN()", hint: "Sign (-1, 0, +1)" },
+  { name: "SIN", category: "Math & Stats", template: "SIN()", hint: "Sine (radians)" },
+  { name: "COS", category: "Math & Stats", template: "COS()", hint: "Cosine (radians)" },
+  { name: "TAN", category: "Math & Stats", template: "TAN()", hint: "Tangent (radians)" },
+  { name: "MEAN", category: "Math & Stats", template: "MEAN()", hint: "Column mean" },
+  { name: "SUM", category: "Math & Stats", template: "SUM()", hint: "Column sum" },
+  { name: "STDEV", category: "Math & Stats", template: "STDEV()", hint: "Sample standard deviation" },
+  { name: "VAR", category: "Math & Stats", template: "VAR()", hint: "Sample variance" },
+  { name: "MIN", category: "Math & Stats", template: "MIN()", hint: "Column minimum" },
+  { name: "MAX", category: "Math & Stats", template: "MAX()", hint: "Column maximum" },
+  { name: "MEDIAN", category: "Math & Stats", template: "MEDIAN()", hint: "Column median" },
+  { name: "RANGE", category: "Math & Stats", template: "RANGE()", hint: "MAX - MIN" },
+  { name: "COUNT", category: "Math & Stats", template: "COUNT()", hint: "Count non-missing values" },
+  // Lag & Shift
+  { name: "LAG", category: "Lag & Shift", template: "LAG(C1, 1)", hint: "Shift values down by k rows" },
+  { name: "LEAD", category: "Lag & Shift", template: "LEAD(C1, 1)", hint: "Shift values up by k rows" },
+  { name: "DIFF", category: "Lag & Shift", template: "DIFF(C1, 1)", hint: "Lag difference C1[i] - C1[i-k]" },
+  // Date / Time
+  { name: "YEAR", category: "Date / Time", template: "YEAR(C1)", hint: "Extract 4-digit year" },
+  { name: "MONTH", category: "Date / Time", template: "MONTH(C1)", hint: "Extract month (1-12)" },
+  { name: "DAY", category: "Date / Time", template: "DAY(C1)", hint: "Extract day of month (1-31)" },
+  { name: "WEEKDAY", category: "Date / Time", template: "WEEKDAY(C1)", hint: "ISO weekday (1=Mon..7=Sun)" },
+  { name: "HOUR", category: "Date / Time", template: "HOUR(C1)", hint: "Extract hour (0-23)" },
+  { name: "MINUTE", category: "Date / Time", template: "MINUTE(C1)", hint: "Extract minute (0-59)" },
+  { name: "DATEDIFF", category: "Date / Time", template: "DATEDIFF(C2, C1)", hint: "Difference in days (date1 - date2)" },
+  { name: "DATEADD", category: "Date / Time", template: "DATEADD(C1, 7)", hint: "Add days to ISO date column" },
+  // Text
+  { name: "UPPER", category: "Text", template: "UPPER(C1)", hint: "Convert text to UPPERCASE" },
+  { name: "LOWER", category: "Text", template: "LOWER(C1)", hint: "Convert text to lowercase" },
+  { name: "TRIM", category: "Text", template: "TRIM(C1)", hint: "Strip leading/trailing spaces" },
+  { name: "LEN", category: "Text", template: "LEN(C1)", hint: "Character length" },
+  { name: "LEFT", category: "Text", template: "LEFT(C1, 3)", hint: "Leftmost n characters" },
+  { name: "RIGHT", category: "Text", template: "RIGHT(C1, 3)", hint: "Rightmost n characters" },
+  { name: "MID", category: "Text", template: "MID(C1, 1, 3)", hint: "Substring (1-based start, length)" },
+  { name: "CONCAT", category: "Text", template: 'CONCAT(C1, "-", C2)', hint: "Concatenate columns/strings" },
+  { name: "REPLACE", category: "Text", template: 'REPLACE(C1, "old", "new")', hint: "Replace substring" },
+  { name: "FIND", category: "Text", template: 'FIND("sub", C1)', hint: "1-based index of substring (0 if absent)" },
 ];
 
 function trimTrailing(values: string[]): string[] {
@@ -203,6 +256,8 @@ export const CalcToolDialog: React.FC<Props> = ({
 
   // Set Base & RNG Seed
   const [baseSeedInput, setBaseSeedInput] = useState<string>(calcSeed !== null ? String(calcSeed) : "");
+  const [perRunSeedInput, setPerRunSeedInput] = useState<string>("");
+  const [calcFnCategory, setCalcFnCategory] = useState<"All" | "Math & Stats" | "Lag & Shift" | "Date / Time" | "Text">("All");
   const [sampleN, setSampleN] = useState<string>("30");
   const [sampleReplace, setSampleReplace] = useState<boolean>(false);
 
@@ -373,10 +428,11 @@ export const CalcToolDialog: React.FC<Props> = ({
   };
 
   const effectiveSeed = (): number | null => {
-    if (baseSeedInput.trim() === "") return calcSeed;
-    const parsed = Number(baseSeedInput);
+    // Blank per-run override delegates to the persistent global server PCG64 stream when Set Base is active.
+    if (perRunSeedInput.trim() === "") return null;
+    const parsed = Number(perRunSeedInput);
     if (!Number.isInteger(parsed) || parsed < 0) {
-      throw new Error("RNG seed must be a non-negative integer.");
+      throw new Error("Per-run RNG seed must be a non-negative integer.");
     }
     return parsed;
   };
@@ -390,15 +446,17 @@ export const CalcToolDialog: React.FC<Props> = ({
 
       if (toolId === "calc-set-base") {
         if (baseSeedInput.trim() === "") {
+          await postStat("/api/calc/set-base", { seed: null });
           onSetCalcSeed(null);
-          onStatus("Cleared RNG Base (random sequences will vary each run).");
+          onStatus("Cleared RNG Base (server PCG64 stream reset to unseeded random draws).");
         } else {
           const s = Number(baseSeedInput);
           if (!Number.isInteger(s) || s < 0) {
             throw new Error("RNG Base must be a non-negative integer.");
           }
+          await postStat("/api/calc/set-base", { seed: s });
           onSetCalcSeed(s);
-          onStatus(`Set global RNG Base seed to ${s}.`);
+          onStatus(`Set global server PCG64 RNG Base seed to ${s}.`);
         }
         onClose();
         return;
@@ -413,11 +471,13 @@ export const CalcToolDialog: React.FC<Props> = ({
             colMap[trimmed] = c.values;
           }
         });
-        const res = await postStat<{ values: string[] }>("/api/calc/evaluate", {
+        const res = await postStat<{ values: string[]; type?: "numeric" | "text" }>("/api/calc/evaluate", {
           expression: expr,
           columns: colMap,
         });
-        writeColumnsStartingAt(targetColId, [{ name: expr.slice(0, 16), type: "numeric", values: res.values }]);
+        writeColumnsStartingAt(targetColId, [
+          { name: expr.slice(0, 16), type: res.type === "text" ? "text" : "numeric", values: res.values },
+        ]);
         onStatus(`Stored expression result in ${targetColId}.`);
       } else if (toolId === "calc-col-stats") {
         const src = getCol(singleCol);
@@ -1005,16 +1065,31 @@ export const CalcToolDialog: React.FC<Props> = ({
                   <input className="mt-input" value={expr} onChange={(e) => setExpr(e.target.value)} />
                 </div>
                 <div>
-                  <div className="panel-title" style={{ marginBottom: 4 }}>Functions (click to insert)</div>
-                  <div style={{ display: "flex", flexWrap: "wrap", gap: 4 }}>
-                    {CALC_FUNCTIONS.map((fn) => (
+                  <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, marginBottom: 4 }}>
+                    <div className="panel-title" style={{ marginBottom: 0 }}>Functions Catalog (click to insert)</div>
+                    <select
+                      className="mt-select"
+                      style={{ maxWidth: 160, fontSize: 11.5, padding: "2px 6px" }}
+                      value={calcFnCategory}
+                      onChange={(e) => setCalcFnCategory(e.target.value as any)}
+                    >
+                      <option value="All">All Categories</option>
+                      <option value="Math & Stats">Math &amp; Stats</option>
+                      <option value="Lag & Shift">Lag &amp; Shift</option>
+                      <option value="Date / Time">Date / Time</option>
+                      <option value="Text">Text</option>
+                    </select>
+                  </div>
+                  <div style={{ display: "flex", flexWrap: "wrap", gap: 4, maxHeight: 140, overflowY: "auto" }}>
+                    {CALC_CATALOG.filter((fn) => calcFnCategory === "All" || fn.category === calcFnCategory).map((fn) => (
                       <button
-                        key={fn}
+                        key={fn.name}
                         type="button"
                         className="tool-btn compact"
-                        onClick={() => setExpr((prev) => `${prev ? prev + " " : ""}${fn}()`)}
+                        title={`${fn.category}: ${fn.template} — ${fn.hint}`}
+                        onClick={() => setExpr((prev) => `${prev ? prev + " " : ""}${fn.template}`)}
                       >
-                        {fn}
+                        {fn.name}
                       </button>
                     ))}
                   </div>
@@ -1504,15 +1579,15 @@ export const CalcToolDialog: React.FC<Props> = ({
 
           {needsSeedInput && (
             <div className="field-row">
-              <label>RNG Seed (optional; uses Set Base if blank):</label>
+              <label>Per-Run Seed Override (optional; blank = active Set Base stream):</label>
               <input
                 type="number"
                 min={0}
                 step={1}
                 className="mt-input"
-                value={baseSeedInput}
-                onChange={(e) => setBaseSeedInput(e.target.value)}
-                placeholder={calcSeed !== null ? `Using Set Base (${calcSeed})` : "Random (unseeded)"}
+                value={perRunSeedInput}
+                onChange={(e) => setPerRunSeedInput(e.target.value)}
+                placeholder={calcSeed !== null ? `Using PCG64 Stream (Base ${calcSeed})` : "Random (unseeded OS entropy)"}
               />
             </div>
           )}

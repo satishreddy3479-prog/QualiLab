@@ -55,8 +55,11 @@ _LAZY_IMPORTS: dict[str, tuple[str, str]] = {
     "compute_capability_normal": ("stat_engine.capability.normal", "compute_capability_normal"),
     "compute_capability_sixpack_normal": ("stat_engine.capability.normal", "compute_capability_sixpack_normal"),
     "evaluate_column_expression": ("stat_engine.data_calc.operations", "evaluate_column_expression"),
+    "evaluate_column_expression_with_type": ("stat_engine.data_calc.operations", "evaluate_column_expression_with_type"),
     "generate_patterned_data": ("stat_engine.data_calc.operations", "generate_patterned_data"),
     "generate_random_data": ("stat_engine.data_calc.operations", "generate_random_data"),
+    "get_rng_status": ("stat_engine.data_calc.rng_state", "get_rng_status"),
+    "set_rng_base": ("stat_engine.data_calc.rng_state", "set_rng_base"),
     "sort_worksheet_columns": ("stat_engine.data_calc.operations", "sort_worksheet_columns"),
     "stack_columns": ("stat_engine.data_calc.operations", "stack_columns"),
     "unstack_column": ("stat_engine.data_calc.operations", "unstack_column"),
@@ -1357,9 +1360,24 @@ def api_random(req: RandomDataRequest) -> dict[str, Any]:
     return {"values": generate_random_data(req.n, req.distribution, req.param1, req.param2, req.seed)}
 
 
+class SetBaseRequest(BaseModel):
+    seed: int | None = None
+
+
+@app.post("/api/calc/set-base")
+def api_calc_set_base(req: SetBaseRequest) -> dict[str, Any]:
+    return set_rng_base(req.seed)
+
+
+@app.get("/api/calc/rng-status")
+def api_calc_rng_status() -> dict[str, Any]:
+    return get_rng_status()
+
+
 @app.post("/api/calc/evaluate")
 def api_calc_eval(req: CalcExprRequest) -> dict[str, Any]:
-    return {"values": evaluate_column_expression(req.expression, req.columns)}
+    vals, col_type = evaluate_column_expression_with_type(req.expression, req.columns)
+    return {"values": vals, "type": col_type}
 
 
 @app.post("/api/calc/column-statistics")
@@ -1577,9 +1595,20 @@ class RecodeRule(BaseModel):
     to_val: str
 
 
+class RecodeIntervalRule(BaseModel):
+    lower: float | None = None
+    upper: float | None = None
+    lower_inclusive: bool = True
+    upper_inclusive: bool = True
+    to_val: str
+
+
 class RecodeRequest(BaseModel):
     values: list[Any]
-    mappings: list[RecodeRule]
+    mappings: list[RecodeRule] = Field(default_factory=list)
+    interval_rules: list[RecodeIntervalRule] = Field(default_factory=list)
+    missing_to: str | None = None
+    default_to: str | None = None
 
 
 @app.post("/api/data/multi-sort")
@@ -1610,7 +1639,11 @@ def api_split(req: SplitRequest) -> dict[str, Any]:
 @app.post("/api/data/recode")
 def api_recode(req: RecodeRequest) -> dict[str, Any]:
     values, col_type = recode_values(
-        req.values, [(m.from_val, m.to_val) for m in req.mappings]
+        req.values,
+        [(m.from_val, m.to_val) for m in req.mappings],
+        interval_rules=[r.model_dump() for r in req.interval_rules],
+        missing_to=req.missing_to,
+        default_to=req.default_to,
     )
     return {"values": values, "type": col_type}
 
@@ -3166,10 +3199,14 @@ class ProbPlotSuiteRequest(BaseModel):
         "weibull",
         "weibull_3p",
         "lognormal",
+        "lognormal_3p",
         "exponential",
+        "exponential_2p",
         "gamma",
+        "gamma_3p",
         "logistic",
         "loglogistic",
+        "loglogistic_3p",
         "smallest_extreme_value",
         "largest_extreme_value",
     ] = "normal"

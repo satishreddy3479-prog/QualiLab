@@ -27,9 +27,8 @@
 
 ## 3. Graph > Probability Plot Parity (`GRAPH-10`)
 
-- `compute_multi_probability_plot` (`backend/graph_suite.py`) + `/api/graph/probability-plot-suite` + `GraphBuilderDialog.tsx` (`probPlotDist`) supports **`10`** continuous distributions:
-  `normal`, `weibull`, `weibull_3p` (3-Parameter Weibull with fitted threshold `< min(x)`), `lognormal`, `exponential`, `gamma`, `logistic`, `loglogistic`, `smallest_extreme_value` (SEV), and `largest_extreme_value` (LEV) with Benard median ranks `(i - 0.3)/(n + 0.4)` and Beta order-statistic confidence bands (`VALIDATED`).
-- **Remaining Minitab Difference (Explicitly Unimplemented):** `3-Parameter Lognormal`, `3-Parameter Gamma`, `2-Parameter Exponential`, and `3-Parameter Loglogistic` threshold variants in Minitab Probability Plot are not yet selectable in `probPlotDist`.
+- `compute_multi_probability_plot` (`backend/graph_suite.py`) + `/api/graph/probability-plot-suite` + `GraphBuilderDialog.tsx` (`probPlotDist`) supports all **`14`** Minitab continuous distributions:
+  `normal`, `weibull`, `weibull_3p` (3-Parameter Weibull with threshold `< min(x)`), `lognormal`, `lognormal_3p` (3-Parameter Lognormal with bounded profile MLE threshold), `exponential`, `exponential_2p` (2-Parameter Exponential with adjusted threshold MLE), `gamma`, `gamma_3p` (3-Parameter Gamma with bounded profile MLE threshold), `logistic`, `loglogistic`, `loglogistic_3p` (3-Parameter Loglogistic with bounded profile MLE threshold), `smallest_extreme_value` (SEV), and `largest_extreme_value` (LEV) with Benard median ranks `(i - 0.3)/(n + 0.4)` and Beta order-statistic confidence bands (`VALIDATED`).
 
 ## 4. Complete Graph Inventory (`GRAPH_MENU_GROUPS`)
 

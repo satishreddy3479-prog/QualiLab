@@ -1,7 +1,7 @@
 # Statistical Method & Convention Differences (QualiLab vs Minitab)
 
 - **Audit Date:** `2026-12-02`
-- **Engine Validation Manifest:** `SIG-83E5809E-20261202` (`292/292` checks passed: `31/31` NIST StRD + `73/73` reference cases + `188/188` pytest checks)
+- **Engine Validation Manifest:** `SIG-98DFB416-20261202` (`293/293` checks passed: `31/31` NIST StRD + `73/73` reference cases + `189/189` pytest checks)
 
 | Area | Current QualiLab Implementation | Minitab Reference Convention | Live Status / Differences |
 |---|---|---|---|
@@ -16,5 +16,5 @@
 | SPC Variable Charts (`I-MR`, `Xbar-R`, `Xbar-S`) | `stat_engine/spc/charts.py` supports `avg_mr`/`med_mr`/`mssd`/`rbar`/`sbar`/`pooled`, `c4/d2` unbiasing, across-rows, stages, omit points, 8 Nelson tests with custom `K`, and Box-Cox (`optimal`/`lambda_0`/`lambda_0.5`/`custom`) | Matches Minitab Control Charts for Variables | **Aligned** (`test_phase5_*` & `test_phase8_*` pass). |
 | Capability Within vs Overall | `compute_capability_normal` computes `Cp/Cpk` (Within via `Rbar/d2`, `Sbar/c4`, pooled SD, `MRbar/d2`, `MedMR/d3`, `MSSD`) and `Pp/Ppk/Cpm` (`Overall`, optional `unbias_overall`), plus Box-Cox & Johnson SB/SU/SL | Matches Minitab Normal & Nonnormal Capability | **Aligned** (`test_reference_cases.py` `Cp=0.58`, `Cpk=0.53`, `Pp=0.77`, `Ppk=0.69`). |
 | Taguchi Orthogonal Arrays | `create_taguchi_design` supports `L4`, `L8`, `L9`, `L12` ($2^{11}$ PB), `L16`, `L18` (mixed $2^1 \times 3^7$), `L27`, `L32`; `analyze_taguchi_snr` computes Larger/Smaller/Nominal S/N + additive optimal prediction | Matches Minitab Taguchi Design Create & Analyze | **Aligned** (`test_phase6_doe_parity` proves exact pairwise orthogonality across all 8 arrays). |
-| Probability Plot Distributions (`GRAPH-10`) | `compute_multi_probability_plot` supports 10 distributions including 3-Parameter Weibull, Gamma, Logistic, Loglogistic, SEV, and LEV | Minitab Probability Plot also offers 3-P Lognormal, 3-P Gamma, 2-P Exponential, and 3-P Loglogistic | **10/14 Minitab probability-plot dists aligned**; 4 shifted-threshold variants not yet exposed. |
+| Probability Plot Distributions (`GRAPH-10`) | `compute_multi_probability_plot` supports all 14 Minitab distributions including 3-P Weibull, 3-P Lognormal, 2-P Exponential, 3-P Gamma, Logistic, Loglogistic, 3-P Loglogistic, SEV, and LEV | Minitab Probability Plot distribution catalog | **14/14 Minitab probability-plot distributions aligned (`VALIDATED`)**. |
 | Hypothesis Card Secondary Plots | `descriptive` + all 9 P1 tools (`STAT-03`..`STAT-06`, `STAT-11`, `STAT-25`, `STAT-89`..`STAT-91`) render opt-in `HistogramChartSvg`, `BoxplotSvg` / `MultiGroupBoxplotSvg`, and `IndividualValuePlotSvg` from backend `plot_data` (`include_plots=True`, no fabrication for summarized inputs) | Minitab hypothesis/ANOVA/nonparametric cards allow optional Histogram, Boxplot, and Individual Value graphs | **Aligned (`VALIDATED` in P1)** (`6` total `PARTIAL` items remain; `0` silent misrouting or `NEEDS_CORRECTION` issues). |
