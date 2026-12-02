@@ -277,144 +277,414 @@ def compute_multi_probability_plot(
     }
 
 
+def _resolve_plot_dist(
+    distribution: str, params: dict[str, Any]
+) -> tuple[Any, bool, float, float, str, int | None, int | None]:
+    """Resolve SciPy distribution, plotting window, and human subtitle for all supported distributions."""
+    d = distribution.lower()
+
+    def _p(key: str, default: float) -> float:
+        return float(params.get(key, default))
+
+    if d == "normal":
+        mu, sd = _p("mean", 0.0), _p("stdev", 1.0)
+        if sd <= 0:
+            raise ValidationError("Normal stdev must be > 0.")
+        dist = stats.norm(loc=mu, scale=sd)
+        return dist, False, mu - 4.0 * sd, mu + 4.0 * sd, f"Normal, μ={mu:g}, σ={sd:g}", None, None
+
+    if d == "t":
+        df = _p("df", 10.0)
+        if df <= 0:
+            raise ValidationError("Student's t df must be > 0.")
+        dist = stats.t(df=df)
+        x_lo = max(float(dist.ppf(0.0005)), -8.0)
+        x_hi = min(float(dist.ppf(0.9995)), 8.0)
+        return dist, False, x_lo, x_hi, f"t, df={df:g}", None, None
+
+    if d == "chi2":
+        df = _p("df", 5.0)
+        if df <= 0:
+            raise ValidationError("Chi-Square df must be > 0.")
+        dist = stats.chi2(df=df)
+        return dist, False, 0.0, float(dist.ppf(0.999)), f"Chi-Square, df={df:g}", None, None
+
+    if d == "f":
+        dfn, dfd = _p("dfn", 3.0), _p("dfd", 20.0)
+        if dfn <= 0 or dfd <= 0:
+            raise ValidationError("F-distribution numerator/denominator df must be > 0.")
+        dist = stats.f(dfn=dfn, dfd=dfd)
+        return dist, False, 0.0, min(float(dist.ppf(0.995)), 25.0), f"F, df1={dfn:g}, df2={dfd:g}", None, None
+
+    if d == "weibull":
+        shape, scale = _p("shape", 2.0), _p("scale", 10.0)
+        if shape <= 0 or scale <= 0:
+            raise ValidationError("Weibull shape and scale must be > 0.")
+        dist = stats.weibull_min(c=shape, loc=0.0, scale=scale)
+        return dist, False, 0.0, float(dist.ppf(0.998)), f"Weibull, shape={shape:g}, scale={scale:g}", None, None
+
+    if d == "uniform":
+        lo, hi = _p("low", 0.0), _p("high", 1.0)
+        if hi <= lo:
+            raise ValidationError("Uniform upper bound must be > lower bound.")
+        dist = stats.uniform(loc=lo, scale=hi - lo)
+        pad = 0.15 * (hi - lo)
+        return dist, False, lo - pad, hi + pad, f"Uniform, low={lo:g}, high={hi:g}", None, None
+
+    if d == "exponential":
+        scale = _p("scale", 1.0)
+        if scale <= 0:
+            raise ValidationError("Exponential scale/mean must be > 0.")
+        dist = stats.expon(scale=scale)
+        return dist, False, 0.0, float(dist.ppf(0.998)), f"Exponential, scale={scale:g}", None, None
+
+    if d == "gamma":
+        shape, scale = _p("shape", 2.0), _p("scale", 1.0)
+        if shape <= 0 or scale <= 0:
+            raise ValidationError("Gamma shape and scale must be > 0.")
+        dist = stats.gamma(a=shape, scale=scale)
+        return dist, False, 0.0, float(dist.ppf(0.998)), f"Gamma, shape={shape:g}, scale={scale:g}", None, None
+
+    if d == "beta":
+        a, b = _p("a", 2.0), _p("b", 2.0)
+        if a <= 0 or b <= 0:
+            raise ValidationError("Beta parameters must be > 0.")
+        dist = stats.beta(a=a, b=b)
+        return dist, False, 0.0, 1.0, f"Beta, α={a:g}, β={b:g}", None, None
+
+    if d == "lognormal":
+        loc_mu, scale_sd = _p("loc", 0.0), _p("scale", 1.0)
+        if scale_sd <= 0:
+            raise ValidationError("Lognormal scale (sigma) must be > 0.")
+        dist = stats.lognorm(s=scale_sd, scale=float(math.exp(loc_mu)))
+        return dist, False, 0.0, float(dist.ppf(0.995)), f"Lognormal, loc={loc_mu:g}, scale={scale_sd:g}", None, None
+
+    if d == "loglogistic":
+        shape, scale = _p("shape", 2.0), _p("scale", 1.0)
+        if shape <= 0 or scale <= 0:
+            raise ValidationError("Loglogistic shape and scale must be > 0.")
+        dist = stats.fisk(c=shape, scale=scale)
+        return dist, False, 0.0, min(float(dist.ppf(0.992)), scale * 12.0), f"Loglogistic, shape={shape:g}, scale={scale:g}", None, None
+
+    if d == "logistic":
+        loc, scale = _p("loc", 0.0), _p("scale", 1.0)
+        if scale <= 0:
+            raise ValidationError("Logistic scale must be > 0.")
+        dist = stats.logistic(loc=loc, scale=scale)
+        return dist, False, float(dist.ppf(0.001)), float(dist.ppf(0.999)), f"Logistic, loc={loc:g}, scale={scale:g}", None, None
+
+    if d == "laplace":
+        loc, scale = _p("loc", 0.0), _p("scale", 1.0)
+        if scale <= 0:
+            raise ValidationError("Laplace scale must be > 0.")
+        dist = stats.laplace(loc=loc, scale=scale)
+        return dist, False, float(dist.ppf(0.001)), float(dist.ppf(0.999)), f"Laplace, loc={loc:g}, scale={scale:g}", None, None
+
+    if d == "cauchy":
+        loc, scale = _p("loc", 0.0), _p("scale", 1.0)
+        if scale <= 0:
+            raise ValidationError("Cauchy scale must be > 0.")
+        dist = stats.cauchy(loc=loc, scale=scale)
+        return dist, False, loc - 8.0 * scale, loc + 8.0 * scale, f"Cauchy, loc={loc:g}, scale={scale:g}", None, None
+
+    if d == "lev":
+        loc, scale = _p("loc", 0.0), _p("scale", 1.0)
+        if scale <= 0:
+            raise ValidationError("Largest Extreme Value scale must be > 0.")
+        dist = stats.gumbel_r(loc=loc, scale=scale)
+        return dist, False, float(dist.ppf(0.001)), float(dist.ppf(0.998)), f"Largest Extreme Value, loc={loc:g}, scale={scale:g}", None, None
+
+    if d == "sev":
+        loc, scale = _p("loc", 0.0), _p("scale", 1.0)
+        if scale <= 0:
+            raise ValidationError("Smallest Extreme Value scale must be > 0.")
+        dist = stats.gumbel_l(loc=loc, scale=scale)
+        return dist, False, float(dist.ppf(0.002)), float(dist.ppf(0.999)), f"Smallest Extreme Value, loc={loc:g}, scale={scale:g}", None, None
+
+    if d == "triangular":
+        lo, mode, hi = _p("low", 0.0), _p("mode", 0.5), _p("high", 1.0)
+        if not (lo <= mode <= hi) or hi <= lo:
+            raise ValidationError("Triangular requires lower <= mode <= upper and upper > lower.")
+        dist = stats.triang(c=(mode - lo) / (hi - lo), loc=lo, scale=hi - lo)
+        return dist, False, lo, hi, f"Triangular, low={lo:g}, mode={mode:g}, high={hi:g}", None, None
+
+    if d == "binomial":
+        n_trials = int(_p("trials", _p("n", 20)))
+        p_suc = _p("p", 0.3)
+        if n_trials < 1 or not (0.0 < p_suc < 1.0):
+            raise ValidationError("Binomial requires n >= 1 and 0 < p < 1.")
+        dist = stats.binom(n=n_trials, p=p_suc)
+        q_lo = max(0, int(math.floor(float(dist.ppf(0.0002)))) - 1)
+        if q_lo <= 2:
+            q_lo = 0
+        q_hi = min(n_trials, int(math.ceil(float(dist.ppf(0.9998)))) + 1)
+        return dist, True, float(q_lo), float(q_hi), f"Binomial, n={n_trials}, p={p_suc:g}", 0, n_trials
+
+    if d == "poisson":
+        lam = _p("mean", 5.0)
+        if lam <= 0:
+            raise ValidationError("Poisson mean (lambda) must be > 0.")
+        dist = stats.poisson(mu=lam)
+        q_lo = max(0, int(math.floor(float(dist.ppf(0.0002)))) - 1)
+        if q_lo <= 2:
+            q_lo = 0
+        q_hi = max(8, int(math.ceil(float(dist.ppf(0.9998)))) + 1)
+        return dist, True, float(q_lo), float(q_hi), f"Poisson, μ={lam:g}", 0, None
+
+    if d == "geometric":
+        p_suc = _p("p", 0.5)
+        if not (0.0 < p_suc < 1.0):
+            raise ValidationError("Geometric p must be in (0, 1).")
+        dist = stats.geom(p=p_suc)
+        q_hi = max(6, int(math.ceil(float(dist.ppf(0.999)))) + 1)
+        return dist, True, 1.0, float(q_hi), f"Geometric, p={p_suc:g}", 1, None
+
+    if d == "negbinomial":
+        r_val, p_suc = _p("r", 5.0), _p("p", 0.5)
+        if r_val <= 0 or not (0.0 < p_suc < 1.0):
+            raise ValidationError("Negative Binomial requires r > 0 and 0 < p < 1.")
+        dist = stats.nbinom(n=r_val, p=p_suc)
+        q_lo = max(0, int(math.floor(float(dist.ppf(0.0002)))) - 1)
+        if q_lo <= 2:
+            q_lo = 0
+        q_hi = max(8, int(math.ceil(float(dist.ppf(0.9995)))) + 1)
+        return dist, True, float(q_lo), float(q_hi), f"Negative Binomial, r={r_val:g}, p={p_suc:g}", 0, None
+
+    if d == "hypergeometric":
+        pop_n = int(_p("pop_n", 50))
+        m_good = int(_p("m_good", 20))
+        samp_n = int(_p("sample_n", 10))
+        if pop_n < 1 or m_good < 0 or m_good > pop_n or samp_n < 1 or samp_n > pop_n:
+            raise ValidationError("Hypergeometric requires 0 <= M <= N and 1 <= n <= N.")
+        dist = stats.hypergeom(M=pop_n, n=m_good, N=samp_n)
+        lo_sup = max(0, samp_n + m_good - pop_n)
+        hi_sup = min(samp_n, m_good)
+        q_lo = max(lo_sup, int(math.floor(float(dist.ppf(0.0002)))) - 1)
+        q_hi = min(hi_sup, int(math.ceil(float(dist.ppf(0.9998)))) + 1)
+        return dist, True, float(q_lo), float(q_hi), f"Hypergeometric, N={pop_n}, M={m_good}, n={samp_n}", lo_sup, hi_sup
+
+    raise ValidationError(f"Unsupported distribution '{distribution}'.")
+
+
+def _safe_mean_sd(dist: Any) -> tuple[float | None, float | None]:
+    try:
+        m = float(dist.mean())
+        sd = float(dist.std())
+        return (m if math.isfinite(m) else None), (sd if math.isfinite(sd) else None)
+    except Exception:
+        return None, None
+
+
 def compute_probability_distribution_plot(
-    distribution: Literal["normal", "t", "chi2", "f", "weibull", "binomial", "poisson"],
+    distribution: str,
     params: dict[str, float],
     shade_mode: Literal["x", "probability"] = "probability",
     tail: Literal["left", "right", "both", "middle"] = "right",
     x1: float | None = None,
     x2: float | None = None,
     prob: float | None = 0.05,
+    view_mode: Literal["single", "probability", "vary_params", "two_distributions"] = "probability",
+    compare_params: list[dict[str, float]] | None = None,
+    second_distribution: str | None = None,
+    second_params: dict[str, float] | None = None,
 ) -> dict[str, Any]:
-    """Compute exact PDF/PMF curve and shaded tail probabilities using scipy.stats."""
-    is_discrete = distribution in ("binomial", "poisson")
+    """Compute exact PDF/PMF curves/bars and optional shaded probabilities using scipy.stats."""
+    dist, is_discrete, x_min, x_max, subtitle, min_supp, max_supp = _resolve_plot_dist(distribution, params)
+    mean_v, sd_v = _safe_mean_sd(dist)
 
-    if distribution == "normal":
-        mu = float(params.get("mean", 0.0))
-        sd = float(params.get("stdev", 1.0))
-        if sd <= 0:
-            raise ValidationError("Normal stdev must be > 0.")
-        dist = stats.norm(loc=mu, scale=sd)
-        x_min, x_max = mu - 4.0 * sd, mu + 4.0 * sd
-    elif distribution == "t":
-        df = float(params.get("df", 10.0))
-        if df <= 0:
-            raise ValidationError("Student's t df must be > 0.")
-        dist = stats.t(df=df)
-        q_lo = float(dist.ppf(0.0005))
-        q_hi = float(dist.ppf(0.9995))
-        x_min, x_max = max(q_lo, -8.0), min(q_hi, 8.0)
-    elif distribution == "chi2":
-        df = float(params.get("df", 5.0))
-        if df <= 0:
-            raise ValidationError("Chi-Square df must be > 0.")
-        dist = stats.chi2(df=df)
-        x_min, x_max = 0.0, float(dist.ppf(0.999))
-    elif distribution == "f":
-        dfn = float(params.get("dfn", 3.0))
-        dfd = float(params.get("dfd", 20.0))
-        if dfn <= 0 or dfd <= 0:
-            raise ValidationError("F-distribution numerator/denominator df must be > 0.")
-        dist = stats.f(dfn=dfn, dfd=dfd)
-        x_min, x_max = 0.0, min(float(dist.ppf(0.995)), 25.0)
-    elif distribution == "weibull":
-        shape = float(params.get("shape", 2.0))
-        scale = float(params.get("scale", 10.0))
-        if shape <= 0 or scale <= 0:
-            raise ValidationError("Weibull shape and scale must be > 0.")
-        dist = stats.weibull_min(c=shape, loc=0.0, scale=scale)
-        x_min, x_max = 0.0, float(dist.ppf(0.998))
-    elif distribution == "binomial":
-        n_trials = int(params.get("n", 20))
-        p_suc = float(params.get("p", 0.3))
-        if n_trials < 1 or not (0.0 < p_suc < 1.0):
-            raise ValidationError("Binomial requires n >= 1 and 0 < p < 1.")
-        dist = stats.binom(n=n_trials, p=p_suc)
-        x_min, x_max = 0.0, float(n_trials)
-    elif distribution == "poisson":
-        lam = float(params.get("mean", 5.0))
-        if lam <= 0:
-            raise ValidationError("Poisson mean (lambda) must be > 0.")
-        dist = stats.poisson(mu=lam)
-        x_min, x_max = 0.0, max(12.0, float(dist.ppf(0.999)))
-    else:
-        raise ValidationError(f"Unsupported distribution '{distribution}'.")
+    # Multi-curve overlay modes: Vary Parameters or Two Distributions
+    if view_mode in ("vary_params", "two_distributions"):
+        specs: list[tuple[str, Any, bool, float, float, str, int | None, int | None]] = [
+            (distribution, dist, is_discrete, x_min, x_max, subtitle, min_supp, max_supp)
+        ]
+        if view_mode == "vary_params":
+            for extra_p in (compare_params or [])[:3]:
+                specs.append((distribution, *_resolve_plot_dist(distribution, extra_p)))
+        else:
+            d2 = second_distribution or distribution
+            p2 = second_params or params
+            specs.append((d2, *_resolve_plot_dist(d2, p2)))
 
-    # Resolve cutoff bounds (c_low, c_high) and exact shaded probability
+        all_discrete = all(s[2] for s in specs)
+        g_min = min(s[3] for s in specs)
+        g_max = max(s[4] for s in specs)
+
+        if all_discrete:
+            lo_i = int(math.floor(g_min))
+            hi_i = int(math.ceil(g_max))
+            if hi_i - lo_i > 120:
+                step_i = max(1, (hi_i - lo_i) // 100)
+                ks = np.arange(lo_i, hi_i + 1, step_i, dtype=int)
+            else:
+                ks = np.arange(lo_i, hi_i + 1, dtype=int)
+            series_out = [
+                {
+                    "label": s[5],
+                    "distribution": s[0],
+                    "is_discrete": True,
+                    "xs": ks.tolist(),
+                    "ys": np.nan_to_num(s[1].pmf(ks), nan=0.0, posinf=0.0, neginf=0.0).tolist(),
+                }
+                for s in specs
+            ]
+            return {
+                "distribution": distribution,
+                "view_mode": view_mode,
+                "subtitle": " vs ".join(s[5] for s in specs),
+                "is_discrete": True,
+                "tail": tail,
+                "shaded_prob": 0.0,
+                "c_low": None,
+                "c_high": None,
+                "mean": mean_v,
+                "stdev": sd_v,
+                "xs": ks.tolist(),
+                "ys": series_out[0]["ys"],
+                "extra_series": series_out,
+            }
+
+        xs = np.linspace(g_min, g_max, 240)
+        series_out = []
+        for s in specs:
+            d_name, d_obj, d_disc, *_ = s
+            if d_disc:
+                ks_f = np.round(xs).astype(int)
+                ys_arr = np.where(np.abs(xs - ks_f) < (g_max - g_min) / 240.0, d_obj.pmf(ks_f), 0.0)
+            else:
+                xs_eval = np.where((xs <= 0) & (d_name.lower() in ("chi2", "f", "weibull", "gamma", "exponential", "lognormal", "loglogistic")), 1e-6, xs)
+                ys_arr = np.nan_to_num(d_obj.pdf(xs_eval), nan=0.0, posinf=0.0, neginf=0.0)
+                finite_y = ys_arr[np.isfinite(ys_arr)]
+                if finite_y.size > 0:
+                    cap = float(np.percentile(finite_y, 98)) * 2.5
+                    if cap > 0:
+                        ys_arr = np.minimum(ys_arr, cap)
+            series_out.append({
+                "label": s[5],
+                "distribution": d_name,
+                "is_discrete": d_disc,
+                "xs": xs.tolist(),
+                "ys": ys_arr.tolist(),
+            })
+        return {
+            "distribution": distribution,
+            "view_mode": view_mode,
+            "subtitle": " vs ".join(s[5] for s in specs),
+            "is_discrete": False,
+            "tail": tail,
+            "shaded_prob": 0.0,
+            "c_low": None,
+            "c_high": None,
+            "mean": mean_v,
+            "stdev": sd_v,
+            "xs": xs.tolist(),
+            "ys": series_out[0]["ys"],
+            "extra_series": series_out,
+        }
+
+    # Resolve cutoff bounds (c_low, c_high) and exact shaded probability when view_mode == "probability"
     c_low: float | None = None
     c_high: float | None = None
     shaded_prob = 0.0
 
-    if shade_mode == "probability":
-        p_target = float(prob if prob is not None else 0.05)
-        if not (0.0 < p_target < 1.0):
-            raise ValidationError("Probability must be strictly between 0 and 1.")
-        if tail == "left":
-            c_low = float(dist.ppf(p_target))
-            shaded_prob = float(dist.cdf(c_low))
-        elif tail == "right":
-            c_high = float(dist.isf(p_target))
-            shaded_prob = float(dist.sf(c_high)) if not is_discrete else float(1.0 - dist.cdf(c_high - 1))
-        elif tail == "both":
-            c_low = float(dist.ppf(p_target / 2.0))
-            c_high = float(dist.isf(p_target / 2.0))
-            if is_discrete:
-                shaded_prob = float(dist.cdf(c_low) + (1.0 - dist.cdf(c_high - 1)))
-            else:
-                shaded_prob = float(dist.cdf(c_low) + dist.sf(c_high))
-        elif tail == "middle":
-            alpha_half = (1.0 - p_target) / 2.0
-            c_low = float(dist.ppf(alpha_half))
-            c_high = float(dist.isf(alpha_half))
-            if is_discrete:
-                shaded_prob = float(dist.cdf(c_high) - dist.cdf(c_low - 1))
-            else:
-                shaded_prob = float(dist.cdf(c_high) - dist.cdf(c_low))
-    else:
-        val1 = float(x1 if x1 is not None else (x_min + x_max) / 2.0)
-        val2 = float(x2 if x2 is not None else val1)
-        lo_x, hi_x = min(val1, val2), max(val1, val2)
-        if tail == "left":
-            c_low = val1
-            shaded_prob = float(dist.cdf(c_low))
-        elif tail == "right":
-            c_high = val1
-            shaded_prob = float(1.0 - dist.cdf(c_high - 1)) if is_discrete else float(dist.sf(c_high))
-        elif tail == "both":
-            c_low, c_high = lo_x, hi_x
-            if is_discrete:
-                shaded_prob = float(dist.cdf(c_low) + (1.0 - dist.cdf(c_high - 1)))
-            else:
-                shaded_prob = float(dist.cdf(c_low) + dist.sf(c_high))
-        elif tail == "middle":
-            c_low, c_high = lo_x, hi_x
-            if is_discrete:
-                shaded_prob = float(dist.cdf(c_high) - dist.cdf(c_low - 1))
-            else:
-                shaded_prob = float(dist.cdf(c_high) - dist.cdf(c_low))
+    if view_mode == "probability":
+        if shade_mode == "probability":
+            p_target = float(prob if prob is not None else 0.05)
+            if not (0.0 < p_target < 1.0):
+                raise ValidationError("Probability must be strictly between 0 and 1.")
+            if tail == "left":
+                c_low = float(dist.ppf(p_target))
+                shaded_prob = float(dist.cdf(c_low))
+            elif tail == "right":
+                c_high = float(dist.isf(p_target))
+                shaded_prob = float(dist.sf(c_high)) if not is_discrete else float(1.0 - dist.cdf(c_high - 1))
+            elif tail == "both":
+                c_low = float(dist.ppf(p_target / 2.0))
+                c_high = float(dist.isf(p_target / 2.0))
+                if is_discrete:
+                    shaded_prob = float(dist.cdf(c_low) + (1.0 - dist.cdf(c_high - 1)))
+                else:
+                    shaded_prob = float(dist.cdf(c_low) + dist.sf(c_high))
+            elif tail == "middle":
+                alpha_half = (1.0 - p_target) / 2.0
+                c_low = float(dist.ppf(alpha_half))
+                c_high = float(dist.isf(alpha_half))
+                if is_discrete:
+                    shaded_prob = float(dist.cdf(c_high) - dist.cdf(c_low - 1))
+                else:
+                    shaded_prob = float(dist.cdf(c_high) - dist.cdf(c_low))
+        else:
+            val1 = float(x1 if x1 is not None else (x_min + x_max) / 2.0)
+            val2 = float(x2 if x2 is not None else val1)
+            lo_x, hi_x = min(val1, val2), max(val1, val2)
+            if tail == "left":
+                c_low = val1
+                shaded_prob = float(dist.cdf(c_low))
+            elif tail == "right":
+                c_high = val1
+                shaded_prob = float(1.0 - dist.cdf(c_high - 1)) if is_discrete else float(dist.sf(c_high))
+            elif tail == "both":
+                c_low, c_high = lo_x, hi_x
+                if is_discrete:
+                    shaded_prob = float(dist.cdf(c_low) + (1.0 - dist.cdf(c_high - 1)))
+                else:
+                    shaded_prob = float(dist.cdf(c_low) + dist.sf(c_high))
+            elif tail == "middle":
+                c_low, c_high = lo_x, hi_x
+                if is_discrete:
+                    shaded_prob = float(dist.cdf(c_high) - dist.cdf(c_low - 1))
+                else:
+                    shaded_prob = float(dist.cdf(c_high) - dist.cdf(c_low))
 
     if is_discrete:
-        ks = np.arange(int(x_min), int(x_max) + 1, dtype=int)
-        pmf_vals = dist.pmf(ks)
-        shaded_flags = []
-        for k in ks:
-            if tail == "left" and c_low is not None:
-                shaded_flags.append(bool(k <= c_low + 1e-9))
-            elif tail == "right" and c_high is not None:
-                shaded_flags.append(bool(k >= c_high - 1e-9))
-            elif tail == "both" and c_low is not None and c_high is not None:
-                shaded_flags.append(bool(k <= c_low + 1e-9 or k >= c_high - 1e-9))
-            elif tail == "middle" and c_low is not None and c_high is not None:
-                shaded_flags.append(bool(c_low - 1e-9 <= k <= c_high + 1e-9))
-            else:
-                shaded_flags.append(False)
+        lo_k = int(x_min)
+        hi_k = int(x_max)
+        if c_low is not None:
+            cand = int(math.floor(c_low)) - 1
+            if min_supp is not None:
+                cand = max(min_supp, cand)
+            if hi_k - cand <= 160:
+                lo_k = min(lo_k, cand)
+        if c_high is not None:
+            cand = int(math.ceil(c_high)) + 1
+            if max_supp is not None:
+                cand = min(max_supp, cand)
+            if cand - lo_k <= 160:
+                hi_k = max(hi_k, cand)
+        if hi_k - lo_k > 180:
+            # Cap extreme span cleanly around mean / cutoffs
+            center = int(round(mean_v)) if mean_v is not None else (lo_k + hi_k) // 2
+            lo_k = max(min_supp if min_supp is not None else lo_k, center - 80)
+            hi_k = min(max_supp if max_supp is not None else hi_k, center + 80)
+
+        ks = np.arange(lo_k, hi_k + 1, dtype=int)
+        pmf_vals = np.nan_to_num(dist.pmf(ks), nan=0.0, posinf=0.0, neginf=0.0)
+        shaded_flags: list[bool] = []
+        if view_mode == "probability":
+            for k in ks:
+                if tail == "left" and c_low is not None:
+                    shaded_flags.append(bool(k <= c_low + 1e-9))
+                elif tail == "right" and c_high is not None:
+                    shaded_flags.append(bool(k >= c_high - 1e-9))
+                elif tail == "both" and c_low is not None and c_high is not None:
+                    shaded_flags.append(bool(k <= c_low + 1e-9 or k >= c_high - 1e-9))
+                elif tail == "middle" and c_low is not None and c_high is not None:
+                    shaded_flags.append(bool(c_low - 1e-9 <= k <= c_high + 1e-9))
+                else:
+                    shaded_flags.append(False)
+        else:
+            shaded_flags = [False] * int(ks.size)
+
         return {
             "distribution": distribution,
+            "view_mode": view_mode,
+            "subtitle": subtitle,
             "is_discrete": True,
             "tail": tail,
             "shaded_prob": float(np.clip(shaded_prob, 0.0, 1.0)),
             "c_low": c_low,
             "c_high": c_high,
+            "mean": mean_v,
+            "stdev": sd_v,
             "xs": ks.tolist(),
             "ys": pmf_vals.tolist(),
             "shaded_mask": shaded_flags,
@@ -425,14 +695,17 @@ def compute_probability_distribution_plot(
         x_min = min(x_min, c_low - 0.25 * max(abs(x_max - x_min), 1.0))
     if c_high is not None:
         x_max = max(x_max, c_high + 0.25 * max(abs(x_max - x_min), 1.0))
-    if distribution in ("chi2", "f", "weibull"):
+    if distribution.lower() in ("chi2", "f", "weibull", "gamma", "exponential", "lognormal", "loglogistic"):
         x_min = max(0.0, x_min)
 
     xs = np.linspace(x_min, x_max, 240)
-    # Guard singularity at x=0 for chi2(df<2) or weibull(shape<1)
-    xs_eval = np.where((xs <= 0) & (distribution in ("chi2", "f", "weibull")), 1e-6, xs)
+    # Guard singularity at x=0 for non-negative skewed distributions
+    xs_eval = np.where(
+        (xs <= 0) & (distribution.lower() in ("chi2", "f", "weibull", "gamma", "exponential", "lognormal", "loglogistic")),
+        1e-6,
+        xs,
+    )
     ys = np.nan_to_num(dist.pdf(xs_eval), nan=0.0, posinf=0.0, neginf=0.0)
-    # Cap extreme PDF spikes near 0
     finite_y = ys[np.isfinite(ys)]
     if finite_y.size > 0:
         cap = float(np.percentile(finite_y, 98)) * 2.5
@@ -440,25 +713,32 @@ def compute_probability_distribution_plot(
             ys = np.minimum(ys, cap)
 
     shaded_ys: list[float | None] = []
-    for x_val, y_val in zip(xs, ys):
-        in_shade = False
-        if tail == "left" and c_low is not None:
-            in_shade = x_val <= c_low
-        elif tail == "right" and c_high is not None:
-            in_shade = x_val >= c_high
-        elif tail == "both" and c_low is not None and c_high is not None:
-            in_shade = x_val <= c_low or x_val >= c_high
-        elif tail == "middle" and c_low is not None and c_high is not None:
-            in_shade = c_low <= x_val <= c_high
-        shaded_ys.append(float(y_val) if in_shade else None)
+    if view_mode == "probability":
+        for x_val, y_val in zip(xs, ys):
+            in_shade = False
+            if tail == "left" and c_low is not None:
+                in_shade = x_val <= c_low
+            elif tail == "right" and c_high is not None:
+                in_shade = x_val >= c_high
+            elif tail == "both" and c_low is not None and c_high is not None:
+                in_shade = x_val <= c_low or x_val >= c_high
+            elif tail == "middle" and c_low is not None and c_high is not None:
+                in_shade = c_low <= x_val <= c_high
+            shaded_ys.append(float(y_val) if in_shade else None)
+    else:
+        shaded_ys = [None] * int(xs.size)
 
     return {
         "distribution": distribution,
+        "view_mode": view_mode,
+        "subtitle": subtitle,
         "is_discrete": False,
         "tail": tail,
         "shaded_prob": float(np.clip(shaded_prob, 0.0, 1.0)),
         "c_low": c_low,
         "c_high": c_high,
+        "mean": mean_v,
+        "stdev": sd_v,
         "xs": xs.tolist(),
         "ys": ys.tolist(),
         "shaded_ys": shaded_ys,

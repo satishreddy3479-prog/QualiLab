@@ -974,17 +974,120 @@ export function buildGraphChartOption(
   if (ct === "prob-dist") {
     const pd = spec.probDistData;
     if (!pd) return { title: { text: "Computing Distribution...", left: "center", top: "middle" } };
+    const mode = pd.view_mode ?? "probability";
+    const isSingle = mode === "single";
+    const isMulti = (mode === "vary_params" || mode === "two_distributions") && Array.isArray(pd.extra_series) && pd.extra_series.length > 0;
+
     const pPct = (pd.shaded_prob * 100).toFixed(2);
     const cutoffTxt = [
       pd.c_low != null ? `x₁=${fmtVal(pd.c_low, 4)}` : "",
       pd.c_high != null ? `x₂=${fmtVal(pd.c_high, 4)}` : "",
     ].filter(Boolean).join(", ");
-    const subText = `Shaded P = ${pd.shaded_prob.toFixed(4)} (${pPct}%)${cutoffTxt ? ` • ${cutoffTxt}` : ""}`;
+    const subText = isSingle || isMulti
+      ? (pd.subtitle ?? pd.distribution.toUpperCase())
+      : `Shaded P = ${pd.shaded_prob.toFixed(4)} (${pPct}%)${cutoffTxt ? ` • ${cutoffTxt}` : ""}`;
+    const subStyle = isSingle || isMulti
+      ? { color: pal.muted, fontWeight: 500, fontSize: 11 }
+      : { color: pal.accent, fontWeight: 600, fontSize: 11 };
+
+    if (isMulti && pd.extra_series) {
+      const multi = pd.extra_series;
+      if (pd.is_discrete) {
+        const tickInterval = pd.xs.length > 24 ? Math.ceil(pd.xs.length / 10) - 1 : pd.xs.length > 10 ? 1 : 0;
+        return {
+          title: { text: title, subtext: subText, left: "center", top: 6, textStyle: { fontSize: 12.5, fontWeight: 600, color: pal.text }, subtextStyle: subStyle },
+          legend: { show: true, top: 44, left: "center", textStyle: { color: pal.text, fontSize: 10.5 } },
+          grid: { left: 18, right: 20, top: 82, bottom: 42, containLabel: true },
+          tooltip: {
+            trigger: "axis",
+            formatter: (par: any) => {
+              const first = Array.isArray(par) ? par[0] : par;
+              const idx = first?.dataIndex ?? -1;
+              return formatTooltipCard(
+                `X = ${pd.xs[idx]}`,
+                (Array.isArray(par) ? par : [par]).map((pItem: any) => ({
+                  label: pItem.seriesName ?? "P(X = x)",
+                  value: formatTooltipVal(Number(pItem.value), 6),
+                  color: pItem.color ?? pal.bar,
+                })),
+                subText
+              );
+            },
+          },
+          xAxis: {
+            type: "category",
+            name: "X",
+            nameLocation: "middle",
+            nameGap: 24,
+            data: pd.xs.map(String),
+            axisLabel: { color: pal.muted, fontSize: 10, interval: tickInterval },
+          },
+          yAxis: {
+            type: "value",
+            min: 0,
+            name: "Probability",
+            nameLocation: "middle",
+            nameGap: 48,
+            splitLine: { lineStyle: { color: pal.grid } },
+            axisLabel: { color: pal.muted, fontSize: 10 },
+          },
+          series: multi.map((s, sIdx) => ({
+            name: s.label,
+            type: "bar",
+            data: s.ys,
+            itemStyle: { color: palette[sIdx % palette.length], opacity: 0.85, borderRadius: [2, 2, 0, 0] },
+          })),
+        };
+      }
+
+      const maxMultiY = Math.max(
+        ...multi.flatMap((s) => s.ys.filter((v) => typeof v === "number" && Number.isFinite(v))),
+        1e-6
+      );
+      return {
+        title: { text: title, subtext: subText, left: "center", top: 6, textStyle: { fontSize: 12.5, fontWeight: 600, color: pal.text }, subtextStyle: subStyle },
+        legend: { show: true, top: 44, left: "center", textStyle: { color: pal.text, fontSize: 10.5 } },
+        grid: { left: 18, right: 20, top: 82, bottom: 40, containLabel: true },
+        tooltip: {
+          trigger: "axis",
+          formatter: (par: any) => {
+            const first = Array.isArray(par) ? par[0] : par;
+            const [xVal] = extractTooltipXY(first);
+            return formatAxisSeriesTooltip(par, {
+              header: () => `X = ${formatTooltipVal(xVal, 4)}`,
+              subheader: () => subText,
+              valueDigits: 5,
+            });
+          },
+        },
+        xAxis: { type: "value", scale: true, name: "X", nameLocation: "middle", nameGap: 24, splitLine: { lineStyle: { color: pal.grid } }, axisLabel: { color: pal.muted, fontSize: 10 } },
+        yAxis: {
+          type: "value",
+          min: 0,
+          max: Number((maxMultiY * 1.18).toPrecision(4)),
+          name: "Density",
+          nameLocation: "middle",
+          nameGap: 50,
+          splitLine: { lineStyle: { color: pal.grid } },
+          axisLabel: { color: pal.muted, fontSize: 10 },
+        },
+        series: multi.map((s, sIdx) => ({
+          name: s.label,
+          type: "line",
+          smooth: true,
+          symbol: "none",
+          data: s.xs.map((xv, i) => [xv, s.ys[i]]),
+          lineStyle: { color: palette[sIdx % palette.length], width: 2.2 },
+        })),
+      };
+    }
 
     if (pd.is_discrete) {
+      const tickInterval = pd.xs.length > 24 ? Math.ceil(pd.xs.length / 10) - 1 : pd.xs.length > 10 ? 1 : 0;
+      const maxDiscreteY = Math.max(...pd.ys.filter((v) => typeof v === "number" && Number.isFinite(v)), 1e-6);
       return {
-        title: { text: title, subtext: subText, left: "center", top: 6, textStyle: { fontSize: 12.5, fontWeight: 600, color: pal.text }, subtextStyle: { color: pal.accent, fontWeight: 600, fontSize: 11 } },
-        grid: { left: 18, right: 20, top: 68, bottom: 36, containLabel: true },
+        title: { text: title, subtext: subText, left: "center", top: 6, textStyle: { fontSize: 12.5, fontWeight: 600, color: pal.text }, subtextStyle: subStyle },
+        grid: { left: 18, right: 20, top: 66, bottom: 40, containLabel: true },
         tooltip: {
           trigger: "axis",
           formatter: (par: any) => {
@@ -993,26 +1096,48 @@ export function buildGraphChartOption(
             const xVal = pd.xs[idx];
             const prob = pd.ys[idx];
             if (prob == null || !Number.isFinite(prob)) return "";
-            const inShaded = Boolean(pd.shaded_mask?.[idx]);
-            return formatTooltipCard(
-              `X = ${formatTooltipVal(xVal, 4)}`,
-              [
-                { label: "P(X = x)", value: `${formatTooltipVal(prob, 4)} (${(prob * 100).toFixed(2)}%)`, color: inShaded ? pal.danger : pal.bar, bold: true },
-                { label: "Region", value: inShaded ? "Shaded" : "Unshaded" },
-              ],
-              subText
-            );
+            const inShaded = !isSingle && Boolean(pd.shaded_mask?.[idx]);
+            const rows: { label: string; value: string; color?: string; bold?: boolean }[] = [
+              { label: "P(X = x)", value: `${formatTooltipVal(prob, 6)} (${(prob * 100).toFixed(2)}%)`, color: inShaded ? pal.danger : pal.bar, bold: true },
+            ];
+            if (!isSingle) {
+              rows.push({ label: "Region", value: inShaded ? "Shaded" : "Unshaded" });
+            }
+            return formatTooltipCard(`X = ${formatTooltipVal(xVal, 0)}`, rows, subText);
           },
         },
-        xAxis: { type: "category", data: pd.xs.map(String), axisLabel: { color: pal.muted, fontSize: 10 } },
-        yAxis: { type: "value", min: 0, name: "Probability", nameLocation: "middle", nameGap: 48, splitLine: { lineStyle: { color: pal.grid } }, axisLabel: { color: pal.muted, fontSize: 10 } },
+        xAxis: {
+          type: "category",
+          name: "X",
+          nameLocation: "middle",
+          nameGap: 24,
+          data: pd.xs.map(String),
+          axisLabel: { color: pal.muted, fontSize: 10, interval: tickInterval },
+        },
+        yAxis: {
+          type: "value",
+          min: 0,
+          max: Number((maxDiscreteY * 1.15).toPrecision(3)),
+          name: "Probability",
+          nameLocation: "middle",
+          nameGap: 48,
+          splitLine: { lineStyle: { color: pal.grid } },
+          axisLabel: { color: pal.muted, fontSize: 10 },
+        },
         series: [
           {
-            name: "PMF",
+            name: "Probability",
             type: "bar",
+            barCategoryGap: "0%",
+            barGap: "0%",
             data: pd.ys.map((y, idx) => ({
               value: y,
-              itemStyle: { color: pd.shaded_mask?.[idx] ? pal.danger : pal.bar, borderRadius: [3, 3, 0, 0] },
+              itemStyle: {
+                color: !isSingle && pd.shaded_mask?.[idx] ? pal.danger : pal.bar,
+                borderColor: pal.barBorder,
+                borderWidth: 1,
+                borderRadius: 0,
+              },
             })),
           },
         ],
@@ -1020,28 +1145,30 @@ export function buildGraphChartOption(
     }
 
     const markLines: any[] = [];
-    const buildCutoffPill = (val: number, dist: number) => ({
-      xAxis: val,
-      lineStyle: { color: pal.danger, type: "dashed", width: 1.6 },
-      label: {
-        show: true,
-        formatter: fmtVal(val, 3),
-        position: "insideEndTop" as const,
-        distance: dist,
-        backgroundColor: pal.danger,
-        color: "#ffffff",
-        padding: [2, 6],
-        borderRadius: 3,
-        fontSize: 10,
-        fontWeight: 600,
-      },
-    });
-    if (pd.c_low != null) markLines.push(buildCutoffPill(pd.c_low, 6));
-    if (pd.c_high != null) markLines.push(buildCutoffPill(pd.c_high, pd.c_low != null ? 26 : 6));
+    if (!isSingle) {
+      const buildCutoffPill = (val: number, dist: number) => ({
+        xAxis: val,
+        lineStyle: { color: pal.danger, type: "dashed", width: 1.6 },
+        label: {
+          show: true,
+          formatter: fmtVal(val, 3),
+          position: "insideEndTop" as const,
+          distance: dist,
+          backgroundColor: pal.danger,
+          color: "#ffffff",
+          padding: [2, 6],
+          borderRadius: 3,
+          fontSize: 10,
+          fontWeight: 600,
+        },
+      });
+      if (pd.c_low != null) markLines.push(buildCutoffPill(pd.c_low, 6));
+      if (pd.c_high != null) markLines.push(buildCutoffPill(pd.c_high, pd.c_low != null ? 26 : 6));
+    }
     const maxPdfY = Math.max(...pd.ys.filter((v) => typeof v === "number" && Number.isFinite(v)), 1e-6);
 
     return {
-      title: { text: title, subtext: subText, left: "center", top: 6, textStyle: { fontSize: 12.5, fontWeight: 600, color: pal.text }, subtextStyle: { color: pal.accent, fontWeight: 600, fontSize: 11 } },
+      title: { text: title, subtext: subText, left: "center", top: 6, textStyle: { fontSize: 12.5, fontWeight: 600, color: pal.text }, subtextStyle: subStyle },
       grid: { left: 18, right: 20, top: 68, bottom: 38, containLabel: true },
       tooltip: {
         trigger: "axis",
@@ -1051,7 +1178,7 @@ export function buildGraphChartOption(
           return formatAxisSeriesTooltip(par, {
             header: () => `X = ${formatTooltipVal(xVal, 4)}`,
             subheader: () => subText,
-            valueDigits: 4,
+            valueDigits: 5,
           });
         },
       },
@@ -1067,15 +1194,19 @@ export function buildGraphChartOption(
         axisLabel: { color: pal.muted, fontSize: 10 },
       },
       series: [
-        {
-          name: "Shaded Probability",
-          type: "line",
-          symbol: "none",
-          connectNulls: false,
-          data: pd.xs.map((x, i) => [x, pd.shaded_ys?.[i] ?? null]),
-          lineStyle: { width: 0 },
-          areaStyle: { color: "rgba(225, 29, 72, 0.35)" },
-        },
+        ...(!isSingle
+          ? [
+              {
+                name: "Shaded Probability",
+                type: "line" as const,
+                symbol: "none",
+                connectNulls: false,
+                data: pd.xs.map((x, i) => [x, pd.shaded_ys?.[i] ?? null]),
+                lineStyle: { width: 0 },
+                areaStyle: { color: "rgba(225, 29, 72, 0.35)" },
+              },
+            ]
+          : []),
         {
           name: "Density",
           type: "line",
@@ -1083,6 +1214,7 @@ export function buildGraphChartOption(
           symbol: "none",
           data: pd.xs.map((x, i) => [x, pd.ys[i]]),
           lineStyle: { color: pal.accent, width: 2.2 },
+          ...(isSingle ? { areaStyle: { color: pal.accent, opacity: 0.1 } } : {}),
           markLine: markLines.length ? { silent: true, symbol: ["none", "none"], data: markLines } : undefined,
         },
       ],

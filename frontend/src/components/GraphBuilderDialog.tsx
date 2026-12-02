@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from "react";
-import { WorksheetColumn } from "../types/minitab";
+import { CalcProbDistKey, WorksheetColumn } from "../types/minitab";
+import { PROB_DISTRIBUTIONS } from "../utils/calcMenu";
 import {
   ContourGridResponse,
   CorrelogramResponse,
@@ -21,6 +22,7 @@ import { useDraggableDialog } from "../utils/useDraggableDialog";
 interface GraphBuilderDialogProps {
   isOpen: boolean;
   initialType?: GraphBuilderType | null;
+  initialVariation?: ChartVariation | null;
   onClose: () => void;
   columns: WorksheetColumn[];
   onAddOutput: (title: string, spec: GraphBuilderSpec) => void;
@@ -67,6 +69,26 @@ const PARETO_VARIATIONS: VariationCardDef[] = [
   { id: "pareto-by", title: "Multi-Pareto (BY)", sub: "Split across BY col" },
 ];
 
+const PROB_DIST_VARIATIONS: VariationCardDef[] = [
+  { id: "prob-single", title: "View Single", sub: "PDF/PMF curve or bars" },
+  { id: "prob-shaded", title: "View Probability", sub: "Shaded tail or middle area" },
+  { id: "prob-vary", title: "Vary Parameters", sub: "Compare parameter sets" },
+  { id: "prob-two", title: "Two Distributions", sub: "Overlay two distributions" },
+];
+
+function buildProbDefaults(key: CalcProbDistKey, variant = 0): Record<string, string> {
+  const meta = PROB_DISTRIBUTIONS.find((d) => d.key === key) ?? PROB_DISTRIBUTIONS[1];
+  const out: Record<string, string> = {};
+  meta.params.forEach((p, idx) => {
+    let val = p.defaultValue;
+    if (variant > 0 && idx === 0) {
+      val = key === "normal" ? 2 : key === "binomial" ? p.defaultValue + 5 : p.defaultValue * 1.5;
+    }
+    out[p.key] = String(val);
+  });
+  return out;
+}
+
 function getVariationsForChart(ct: GraphBuilderType): VariationCardDef[] {
   if (
     ct === "individual-value" ||
@@ -85,6 +107,7 @@ function getVariationsForChart(ct: GraphBuilderType): VariationCardDef[] {
   if (ct === "bar") return BAR_VARIATIONS;
   if (ct === "pie") return PIE_VARIATIONS;
   if (ct === "pareto") return PARETO_VARIATIONS;
+  if (ct === "prob-dist") return PROB_DIST_VARIATIONS;
   return [];
 }
 
@@ -93,6 +116,7 @@ function defaultVariationForChart(ct: GraphBuilderType): ChartVariation | undefi
   if (ct === "bar") return "counts-clustered";
   if (ct === "pie") return "counts-simple";
   if (ct === "pareto") return "pareto-single";
+  if (ct === "prob-dist") return "prob-single";
   if (getVariationsForChart(ct).length > 0) return "one-y-simple";
   return undefined;
 }
@@ -114,6 +138,7 @@ function parseNumericCell(raw: string | undefined): number | null {
 export const GraphBuilderDialog: React.FC<GraphBuilderDialogProps> = ({
   isOpen,
   initialType,
+  initialVariation,
   onClose,
   columns,
   onAddOutput,
@@ -171,9 +196,11 @@ export const GraphBuilderDialog: React.FC<GraphBuilderDialogProps> = ({
   const [customTitle, setCustomTitle] = useState<string>("");
 
   // Probability Distribution Plot controls
-  const [distKind, setDistKind] = useState<"normal" | "t" | "chi2" | "f" | "weibull" | "binomial" | "poisson">("normal");
-  const [distP1, setDistP1] = useState<string>("0");
-  const [distP2, setDistP2] = useState<string>("1");
+  const [distKind, setDistKind] = useState<CalcProbDistKey>("normal");
+  const [distParamMap, setDistParamMap] = useState<Record<string, string>>(() => buildProbDefaults("normal"));
+  const [distParamMap2, setDistParamMap2] = useState<Record<string, string>>(() => buildProbDefaults("normal", 1));
+  const [distKind2, setDistKind2] = useState<CalcProbDistKey>("t");
+  const [distParamMapTwo, setDistParamMapTwo] = useState<Record<string, string>>(() => buildProbDefaults("t"));
   const [shadeMode, setShadeMode] = useState<"x" | "probability">("probability");
   const [tail, setTail] = useState<"left" | "right" | "both" | "middle">("right");
   const [probVal, setProbVal] = useState<string>("0.05");
@@ -191,21 +218,27 @@ export const GraphBuilderDialog: React.FC<GraphBuilderDialogProps> = ({
   useEffect(() => {
     if (isOpen && initialType) {
       setChartType(initialType);
-      setVariation(defaultVariationForChart(initialType));
+      setVariation(initialVariation ?? defaultVariationForChart(initialType));
       setApiError(null);
     }
-  }, [isOpen, initialType]);
+  }, [isOpen, initialType, initialVariation]);
 
-  // Set sensible default parameter values when distribution switches
+  // Reset sensible parameter defaults when distribution switches
   useEffect(() => {
-    if (distKind === "normal") { setDistP1("0"); setDistP2("1"); setX1Val("1.96"); setX2Val("-1.96"); }
-    else if (distKind === "t") { setDistP1("10"); setX1Val("2.228"); setX2Val("-2.228"); }
-    else if (distKind === "chi2") { setDistP1("5"); setX1Val("11.07"); setX2Val("1.15"); }
-    else if (distKind === "f") { setDistP1("3"); setDistP2("20"); setX1Val("3.10"); setX2Val("0.20"); }
-    else if (distKind === "weibull") { setDistP1("2"); setDistP2("10"); setX1Val("12"); setX2Val("4"); }
-    else if (distKind === "binomial") { setDistP1("20"); setDistP2("0.3"); setX1Val("9"); setX2Val("3"); }
-    else if (distKind === "poisson") { setDistP1("5"); setX1Val("8"); setX2Val("2"); }
+    setDistParamMap(buildProbDefaults(distKind));
+    setDistParamMap2(buildProbDefaults(distKind, 1));
+    if (distKind === "normal") { setX1Val("1.96"); setX2Val("-1.96"); }
+    else if (distKind === "t") { setX1Val("2.228"); setX2Val("-2.228"); }
+    else if (distKind === "chi2") { setX1Val("11.07"); setX2Val("1.15"); }
+    else if (distKind === "f") { setX1Val("3.10"); setX2Val("0.20"); }
+    else if (distKind === "weibull") { setX1Val("2"); setX2Val("0.5"); }
+    else if (distKind === "binomial") { setX1Val("8"); setX2Val("2"); }
+    else if (distKind === "poisson") { setX1Val("8"); setX2Val("2"); }
   }, [distKind]);
+
+  useEffect(() => {
+    setDistParamMapTwo(buildProbDefaults(distKind2));
+  }, [distKind2]);
 
   const requiresNumericX =
     chartType === "scatter" ||
@@ -260,49 +293,70 @@ export const GraphBuilderDialog: React.FC<GraphBuilderDialogProps> = ({
     const run = async () => {
       try {
         if (chartType === "prob-dist") {
-          const p1 = Number(distP1);
-          const p2 = Number(distP2);
+          const activeVar = variation ?? defaultVariationForChart("prob-dist");
+          const viewMode: "single" | "probability" | "vary_params" | "two_distributions" =
+            activeVar === "prob-single"
+              ? "single"
+              : activeVar === "prob-vary"
+                ? "vary_params"
+                : activeVar === "prob-two"
+                  ? "two_distributions"
+                  : "probability";
+
+          const parseMap = (key: CalcProbDistKey, rawMap: Record<string, string>): Record<string, number> | null => {
+            const meta = PROB_DISTRIBUTIONS.find((d) => d.key === key);
+            if (!meta) return null;
+            const out: Record<string, number> = {};
+            for (const p of meta.params) {
+              const s = (rawMap[p.key] ?? "").trim();
+              const v = Number(s);
+              if (!s || !Number.isFinite(v)) return null;
+              out[p.key] = v;
+            }
+            return out;
+          };
+
+          const params1 = parseMap(distKind, distParamMap);
+          if (!params1) return;
+
           const probNum = Number(probVal);
           const x1Num = Number(x1Val);
           const x2Num = Number(x2Val);
-          const needsP2 =
-            distKind === "normal" ||
-            distKind === "f" ||
-            distKind === "weibull" ||
-            distKind === "binomial";
           const needsX2 = tail === "both" || tail === "middle";
           if (
-            !distP1.trim() ||
-            !Number.isFinite(p1) ||
-            (needsP2 && (!distP2.trim() || !Number.isFinite(p2))) ||
-            (shadeMode === "probability" && (!probVal.trim() || !Number.isFinite(probNum))) ||
-            (shadeMode === "x" &&
-              (!x1Val.trim() ||
-                !Number.isFinite(x1Num) ||
-                (needsX2 && (!x2Val.trim() || !Number.isFinite(x2Num)))))
+            viewMode === "probability" &&
+            ((shadeMode === "probability" && (!probVal.trim() || !Number.isFinite(probNum))) ||
+              (shadeMode === "x" &&
+                (!x1Val.trim() ||
+                  !Number.isFinite(x1Num) ||
+                  (needsX2 && (!x2Val.trim() || !Number.isFinite(x2Num))))))
           ) {
             return;
           }
-          const params: Record<string, number> =
-            distKind === "normal"
-              ? { mean: p1, stdev: p2 }
-              : distKind === "t" || distKind === "chi2"
-                ? { df: p1 }
-                : distKind === "f"
-                  ? { dfn: p1, dfd: p2 }
-                  : distKind === "weibull"
-                    ? { shape: p1, scale: p2 }
-                    : distKind === "binomial"
-                      ? { n: p1, p: p2 }
-                      : { mean: p1 };
+
+          let compareParams: Record<string, number>[] | undefined;
+          let secondParams: Record<string, number> | null = null;
+          if (viewMode === "vary_params") {
+            const p2 = parseMap(distKind, distParamMap2);
+            if (!p2) return;
+            compareParams = [p2];
+          } else if (viewMode === "two_distributions") {
+            secondParams = parseMap(distKind2, distParamMapTwo);
+            if (!secondParams) return;
+          }
+
           const res = await fetchProbDistPlot({
             distribution: distKind,
-            params,
+            params: params1,
             shade_mode: shadeMode,
             tail,
             prob: Number.isFinite(probNum) ? probNum : 0.05,
             x1: Number.isFinite(x1Num) ? x1Num : 0,
             x2: Number.isFinite(x2Num) ? x2Num : 0,
+            view_mode: viewMode,
+            compare_params: compareParams,
+            second_distribution: viewMode === "two_distributions" ? distKind2 : null,
+            second_params: secondParams,
           });
           if (!cancelled) setProbDistData(res);
           return;
@@ -354,9 +408,12 @@ export const GraphBuilderDialog: React.FC<GraphBuilderDialogProps> = ({
   }, [
     isOpen,
     chartType,
+    variation,
     distKind,
-    distP1,
-    distP2,
+    distParamMap,
+    distParamMap2,
+    distKind2,
+    distParamMapTwo,
     shadeMode,
     tail,
     probVal,
@@ -474,7 +531,9 @@ export const GraphBuilderDialog: React.FC<GraphBuilderDialogProps> = ({
     const defaultTitle =
       customTitle.trim() ||
       (chartType === "prob-dist"
-        ? `Probability Distribution Plot (${distKind.toUpperCase()})`
+        ? activeVariation === "prob-shaded"
+          ? `Probability Distribution Plot (${distKind.toUpperCase()})`
+          : "Distribution Plot"
         : chartType === "pareto"
           ? `Pareto Chart of ${xCol?.name || xCol?.id || "Defects"}${activeVariation === "pareto-by" && paretoByCol ? ` by ${paretoByCol.name || paretoByCol.id}` : ""}`
           : `${typeMeta?.label || "Chart"} of ${yTitleList.join(", ") || xCol?.name || xCol?.id || "Worksheet"}${showGroupLabel ? ` by ${activeGroupCols.map((g) => g.name).join(", ")}` : ""}`);
@@ -730,69 +789,116 @@ export const GraphBuilderDialog: React.FC<GraphBuilderDialogProps> = ({
               <>
                 <div className="gb-section-label">2. Distribution &amp; Parameters</div>
                 <div className="form-group">
-                  <label>Distribution</label>
-                  <select className="form-control" value={distKind} onChange={(e) => setDistKind(e.target.value as any)}>
-                    <option value="normal">Normal (Mean, StDev)</option>
-                    <option value="t">Student's t (DF)</option>
-                    <option value="chi2">Chi-Square (DF)</option>
-                    <option value="f">F Distribution (Num DF, Den DF)</option>
-                    <option value="weibull">Weibull (Shape, Scale)</option>
-                    <option value="binomial">Binomial (Trials n, Prob p)</option>
-                    <option value="poisson">Poisson (Mean λ)</option>
+                  <label>{activeVariation === "prob-two" ? "Distribution 1" : "Distribution"}</label>
+                  <select className="form-control" value={distKind} onChange={(e) => setDistKind(e.target.value as CalcProbDistKey)}>
+                    {PROB_DISTRIBUTIONS.map((d) => (
+                      <option key={d.key} value={d.key}>{d.label}</option>
+                    ))}
                   </select>
                 </div>
                 <div className="gb-row-2">
-                  <div className="form-group">
-                    <label>
-                      {distKind === "normal" ? "Mean (μ)" : distKind === "t" || distKind === "chi2" ? "DF" : distKind === "f" ? "Num DF" : distKind === "weibull" ? "Shape" : distKind === "binomial" ? "Trials (n)" : "Mean (λ)"}
-                    </label>
-                    <input className="form-control" value={distP1} onChange={(e) => setDistP1(e.target.value)} />
-                  </div>
-                  {(distKind === "normal" || distKind === "f" || distKind === "weibull" || distKind === "binomial") && (
-                    <div className="form-group">
-                      <label>
-                        {distKind === "normal" ? "StDev (σ)" : distKind === "f" ? "Den DF" : distKind === "weibull" ? "Scale" : "Event Prob (p)"}
-                      </label>
-                      <input className="form-control" value={distP2} onChange={(e) => setDistP2(e.target.value)} />
+                  {(PROB_DISTRIBUTIONS.find((d) => d.key === distKind)?.params ?? []).map((pm) => (
+                    <div key={pm.key} className="form-group">
+                      <label>{pm.label}</label>
+                      <input
+                        className="form-control"
+                        value={distParamMap[pm.key] ?? String(pm.defaultValue)}
+                        onChange={(e) =>
+                          setDistParamMap((prev) => ({ ...prev, [pm.key]: e.target.value }))
+                        }
+                      />
                     </div>
-                  )}
+                  ))}
                 </div>
-                <div className="gb-row-2">
-                  <div className="form-group">
-                    <label>Specify By</label>
-                    <select className="form-control" value={shadeMode} onChange={(e) => setShadeMode(e.target.value as any)}>
-                      <option value="probability">Probability</option>
-                      <option value="x">X Value(s)</option>
-                    </select>
-                  </div>
-                  <div className="form-group">
-                    <label>Shaded Area</label>
-                    <select className="form-control" value={tail} onChange={(e) => setTail(e.target.value as any)}>
-                      <option value="right">Right Tail</option>
-                      <option value="left">Left Tail</option>
-                      <option value="both">Both Tails</option>
-                      <option value="middle">Middle Area</option>
-                    </select>
-                  </div>
-                </div>
-                {shadeMode === "probability" ? (
-                  <div className="form-group">
-                    <label>Probability (0 &lt; p &lt; 1)</label>
-                    <input className="form-control" value={probVal} onChange={(e) => setProbVal(e.target.value)} />
-                  </div>
-                ) : (
-                  <div className="gb-row-2">
-                    <div className="form-group">
-                      <label>{tail === "both" || tail === "middle" ? "X₁ Value" : "X Value"}</label>
-                      <input className="form-control" value={x1Val} onChange={(e) => setX1Val(e.target.value)} />
+
+                {activeVariation === "prob-vary" && (
+                  <>
+                    <div className="gb-section-label" style={{ marginTop: 4 }}>Comparison Parameter Set 2</div>
+                    <div className="gb-row-2">
+                      {(PROB_DISTRIBUTIONS.find((d) => d.key === distKind)?.params ?? []).map((pm) => (
+                        <div key={`p2-${pm.key}`} className="form-group">
+                          <label>{pm.label}</label>
+                          <input
+                            className="form-control"
+                            value={distParamMap2[pm.key] ?? String(pm.defaultValue)}
+                            onChange={(e) =>
+                              setDistParamMap2((prev) => ({ ...prev, [pm.key]: e.target.value }))
+                            }
+                          />
+                        </div>
+                      ))}
                     </div>
-                    {(tail === "both" || tail === "middle") && (
+                  </>
+                )}
+
+                {activeVariation === "prob-two" && (
+                  <>
+                    <div className="gb-section-label" style={{ marginTop: 4 }}>Distribution 2</div>
+                    <div className="form-group">
+                      <label>Second Distribution</label>
+                      <select className="form-control" value={distKind2} onChange={(e) => setDistKind2(e.target.value as CalcProbDistKey)}>
+                        {PROB_DISTRIBUTIONS.map((d) => (
+                          <option key={`d2-${d.key}`} value={d.key}>{d.label}</option>
+                        ))}
+                      </select>
+                    </div>
+                    <div className="gb-row-2">
+                      {(PROB_DISTRIBUTIONS.find((d) => d.key === distKind2)?.params ?? []).map((pm) => (
+                        <div key={`d2p-${pm.key}`} className="form-group">
+                          <label>{pm.label}</label>
+                          <input
+                            className="form-control"
+                            value={distParamMapTwo[pm.key] ?? String(pm.defaultValue)}
+                            onChange={(e) =>
+                              setDistParamMapTwo((prev) => ({ ...prev, [pm.key]: e.target.value }))
+                            }
+                          />
+                        </div>
+                      ))}
+                    </div>
+                  </>
+                )}
+
+                {activeVariation === "prob-shaded" && (
+                  <>
+                    <div className="gb-row-2">
                       <div className="form-group">
-                        <label>X₂ Value</label>
-                        <input className="form-control" value={x2Val} onChange={(e) => setX2Val(e.target.value)} />
+                        <label>Specify By</label>
+                        <select className="form-control" value={shadeMode} onChange={(e) => setShadeMode(e.target.value as any)}>
+                          <option value="probability">Probability</option>
+                          <option value="x">X Value(s)</option>
+                        </select>
+                      </div>
+                      <div className="form-group">
+                        <label>Shaded Area</label>
+                        <select className="form-control" value={tail} onChange={(e) => setTail(e.target.value as any)}>
+                          <option value="right">Right Tail</option>
+                          <option value="left">Left Tail</option>
+                          <option value="both">Both Tails</option>
+                          <option value="middle">Middle Area</option>
+                        </select>
+                      </div>
+                    </div>
+                    {shadeMode === "probability" ? (
+                      <div className="form-group">
+                        <label>Probability (0 &lt; p &lt; 1)</label>
+                        <input className="form-control" value={probVal} onChange={(e) => setProbVal(e.target.value)} />
+                      </div>
+                    ) : (
+                      <div className="gb-row-2">
+                        <div className="form-group">
+                          <label>{tail === "both" || tail === "middle" ? "X₁ Value" : "X Value"}</label>
+                          <input className="form-control" value={x1Val} onChange={(e) => setX1Val(e.target.value)} />
+                        </div>
+                        {(tail === "both" || tail === "middle") && (
+                          <div className="form-group">
+                            <label>X₂ Value</label>
+                            <input className="form-control" value={x2Val} onChange={(e) => setX2Val(e.target.value)} />
+                          </div>
+                        )}
                       </div>
                     )}
-                  </div>
+                  </>
                 )}
               </>
             ) : (

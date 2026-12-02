@@ -58,7 +58,11 @@ export type ChartVariation =
   | "scatter-regression"
   | "scatter-reg-groups"
   | "pareto-single"
-  | "pareto-by";
+  | "pareto-by"
+  | "prob-single"
+  | "prob-shaded"
+  | "prob-vary"
+  | "prob-two";
 
 export interface GroupColEntry {
   name: string;
@@ -113,10 +117,15 @@ export interface GraphSummaryInputSpec {
   } | null;
   probDistData?: {
     distribution: string;
+    view_mode?: "single" | "probability" | "vary_params" | "two_distributions";
+    subtitle?: string;
+    mean?: number | null;
+    stdev?: number | null;
     shaded_prob: number;
     c_low?: number | null;
     c_high?: number | null;
     tail?: string;
+    extra_series?: { label: string; distribution: string; is_discrete: boolean }[];
   } | null;
   contourData?: {
     x_grid: number[];
@@ -979,17 +988,23 @@ export function computeGraphSummaryStats(
   // 4. Probability Distribution Plot
   if (ct === "prob-dist") {
     const pd = spec.probDistData;
+    const mode = pd?.view_mode ?? "probability";
     const rows: SummaryStatRow[] = [
       {
         label: "Distribution",
-        value: (pd?.distribution ?? spec.probDistType ?? "normal").toUpperCase(),
-      },
-      {
-        label: "Shaded P",
-        value: pd ? fmtStat(pd.shaded_prob, 4) : "*",
-        tone: "good",
+        value: pd?.subtitle || (pd?.distribution ?? spec.probDistType ?? "normal").toUpperCase(),
       },
     ];
+    if (mode === "single" || mode === "vary_params" || mode === "two_distributions") {
+      if (pd?.mean != null) rows.push({ label: "Mean", value: fmtStat(pd.mean, 4) });
+      if (pd?.stdev != null) rows.push({ label: "StDev", value: fmtStat(pd.stdev, 4) });
+      return { heading: "Distribution Plot", rows };
+    }
+    rows.push({
+      label: "Shaded P",
+      value: pd ? fmtStat(pd.shaded_prob, 4) : "*",
+      tone: "good",
+    });
     if (pd?.c_low != null) {
       rows.push({ label: "Cutoff X₁", value: fmtStat(pd.c_low, 4) });
     }
@@ -1564,6 +1579,20 @@ export function computeGraphBottomTable(
   if (ct === "prob-dist") {
     const pd = spec.probDistData;
     if (!pd) return null;
+    if (pd.view_mode === "single" || pd.view_mode === "vary_params" || pd.view_mode === "two_distributions") {
+      if (pd.extra_series && pd.extra_series.length > 0) {
+        return {
+          heading: "Probability Distribution Comparison",
+          headers: ["Curve", "Distribution", "Support Type"],
+          rows: pd.extra_series.map((s) => [s.label, s.distribution, s.is_discrete ? "Discrete (PMF)" : "Continuous (PDF)"]),
+        };
+      }
+      return {
+        heading: "Probability Distribution Summary",
+        headers: ["Distribution", "Specification", "Mean", "StDev"],
+        rows: [[pd.distribution, pd.subtitle ?? pd.distribution, pd.mean != null ? fmtStat(pd.mean, 4) : "*", pd.stdev != null ? fmtStat(pd.stdev, 4) : "*"]],
+      };
+    }
     const bounds =
       pd.c_low != null && pd.c_high != null
         ? `[${fmtStat(pd.c_low, 4)}, ${fmtStat(pd.c_high, 4)}]`

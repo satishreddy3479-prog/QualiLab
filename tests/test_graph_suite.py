@@ -182,6 +182,46 @@ def test_probability_distribution_plot_all_distributions_and_tails():
         assert resp.status_code == 200
         assert 0.0 <= resp.json()["shaded_prob"] <= 1.0
 
+    # View Single Binomial(n=500, p=0.01): frames active mass [0..14] instead of 0..500!
+    r_binom_single = client.post(
+        "/api/graph/probability-distribution",
+        json={"distribution": "binomial", "params": {"trials": 500, "p": 0.01}, "view_mode": "single"},
+    )
+    assert r_binom_single.status_code == 200
+    d_bs = r_binom_single.json()
+    assert d_bs["is_discrete"] is True
+    assert d_bs["view_mode"] == "single"
+    assert d_bs["subtitle"] == "Binomial, n=500, p=0.01"
+    assert d_bs["xs"][0] == 0 and d_bs["xs"][-1] <= 18
+    assert abs(d_bs["ys"][1] - (500.0 * 0.01 * (0.99 ** 499))) < 1e-10
+    assert all(m is False for m in d_bs["shaded_mask"])
+
+    # Vary Parameters & Two Distributions overlay
+    r_vary = client.post(
+        "/api/graph/probability-distribution",
+        json={
+            "distribution": "normal",
+            "params": {"mean": 0, "stdev": 1},
+            "view_mode": "vary_params",
+            "compare_params": [{"mean": 2, "stdev": 1.5}],
+        },
+    )
+    assert r_vary.status_code == 200
+    assert len(r_vary.json()["extra_series"]) == 2
+
+    r_two = client.post(
+        "/api/graph/probability-distribution",
+        json={
+            "distribution": "normal",
+            "params": {"mean": 0, "stdev": 1},
+            "view_mode": "two_distributions",
+            "second_distribution": "t",
+            "second_params": {"df": 5},
+        },
+    )
+    assert r_two.status_code == 200
+    assert len(r_two.json()["extra_series"]) == 2
+
 
 def test_contour_grid_tps_and_correlogram():
     xs, ys, zs = [], [], []

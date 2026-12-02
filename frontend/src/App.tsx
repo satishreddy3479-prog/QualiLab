@@ -67,6 +67,7 @@ import {
   isReadOnlyCalcTool,
 } from "./utils/calcMenu";
 import { ImportedColSpec } from "./utils/api";
+import type { ChartVariation } from "./utils/chartStatsHelper";
 import { buildRawAuditSnapshot, downloadBackendFile, downloadBlob } from "./utils/exportReport";
 import { StoredColumnEntry, applyStoredColumnsToWorksheet } from "./utils/worksheetStorage";
 import { CategoryMiniIcon, ToolMiniIcon } from "./components/MenuIcons";
@@ -305,6 +306,8 @@ export const App: React.FC = () => {
   const [showExportDialog, setShowExportDialog] = useState<boolean>(false);
   const [showGraphBuilder, setShowGraphBuilder] = useState<boolean>(false);
   const [graphInitialType, setGraphInitialType] = useState<GraphBuilderType | null>(null);
+  const [graphInitialVariation, setGraphInitialVariation] = useState<ChartVariation | null>(null);
+  const [graphProbExpanded, setGraphProbExpanded] = useState<boolean>(false);
   const [showCommandPalette, setShowCommandPalette] = useState<boolean>(false);
   const [pendingImportFile, setPendingImportFile] = useState<File | null>(null);
   const [wsHistory, setWsHistory] = useState<
@@ -1013,7 +1016,11 @@ export const App: React.FC = () => {
     window.addEventListener("mouseup", onUp);
   };
 
-  const openGraph = (type?: GraphBuilderType, forceInline = false) => {
+  const openGraph = (
+    type?: GraphBuilderType,
+    forceInline = false,
+    initialVar: ChartVariation | null = null
+  ) => {
     setOpenMenu(null);
     const nextType = type ?? null;
     setLastToolAction({ kind: "graph-builder", graphType: nextType });
@@ -1021,6 +1028,7 @@ export const App: React.FC = () => {
       void popoutToolWindow("graph-builder", { chartType: nextType }).then((opened) => {
         if (!opened) {
           setGraphInitialType(nextType);
+          setGraphInitialVariation(initialVar);
           setShowGraphBuilder(true);
           setStatusMsg("Popup blocked by browser — opened floating Graph Builder instead.");
         }
@@ -1028,6 +1036,7 @@ export const App: React.FC = () => {
       return;
     }
     setGraphInitialType(nextType);
+    setGraphInitialVariation(initialVar);
     setShowGraphBuilder(true);
   };
 
@@ -1660,6 +1669,16 @@ export const App: React.FC = () => {
                   </button>
                   {calcSubmenu === "prob" && (
                     <div className="menu-submenu">
+                      <button
+                        className="menu-entry"
+                        onClick={() => openGraph("prob-dist", false, "prob-single")}
+                      >
+                        <span className="menu-item-content">
+                          <span className="menu-icon-slot"><ToolMiniIcon id="prob-dist" category="Graph" /></span>
+                          <span>Distribution Plot (View Single)...</span>
+                        </span>
+                      </button>
+                      <div className="menu-divider" />
                       {PROB_DISTRIBUTIONS.map((d, idx) => {
                         const prev = PROB_DISTRIBUTIONS[idx - 1];
                         const needDiv = prev && prev.group !== d.group;
@@ -1785,16 +1804,53 @@ export const App: React.FC = () => {
                       </span>
                       <span>{grp.group}</span>
                     </div>
-                    {grp.items.map((it) => (
-                      <button key={it.id} className="menu-entry" onClick={() => openGraph(it.id)}>
-                        <span className="menu-item-content">
-                          <span className="menu-icon-slot">
-                            <ToolMiniIcon id={it.id} category={grp.group} />
+                    {grp.items.map((it) =>
+                      it.id === "prob-dist" ? (
+                        <React.Fragment key={it.id}>
+                          <button
+                            className="menu-entry"
+                            onMouseEnter={() => setGraphProbExpanded(true)}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setGraphProbExpanded((v) => !v);
+                            }}
+                          >
+                            <span className="menu-item-content">
+                              <span className="menu-icon-slot">
+                                <ToolMiniIcon id={it.id} category={grp.group} />
+                              </span>
+                              <span>{it.label}...</span>
+                            </span>
+                            <span className="menu-arrow">{graphProbExpanded ? "▾" : "▶"}</span>
+                          </button>
+                          {graphProbExpanded && (
+                            <div style={{ paddingLeft: 18, borderLeft: "2px solid var(--mt-accent-soft)", marginLeft: 16 }}>
+                              <button className="menu-entry" onClick={() => openGraph("prob-dist", false, "prob-single")}>
+                                <span className="menu-item-content"><span>View Single...</span></span>
+                              </button>
+                              <button className="menu-entry" onClick={() => openGraph("prob-dist", false, "prob-shaded")}>
+                                <span className="menu-item-content"><span>View Probability...</span></span>
+                              </button>
+                              <button className="menu-entry" onClick={() => openGraph("prob-dist", false, "prob-vary")}>
+                                <span className="menu-item-content"><span>Vary Parameters...</span></span>
+                              </button>
+                              <button className="menu-entry" onClick={() => openGraph("prob-dist", false, "prob-two")}>
+                                <span className="menu-item-content"><span>Two Distributions...</span></span>
+                              </button>
+                            </div>
+                          )}
+                        </React.Fragment>
+                      ) : (
+                        <button key={it.id} className="menu-entry" onClick={() => openGraph(it.id)}>
+                          <span className="menu-item-content">
+                            <span className="menu-icon-slot">
+                              <ToolMiniIcon id={it.id} category={grp.group} />
+                            </span>
+                            <span>{it.label}...</span>
                           </span>
-                          <span>{it.label}...</span>
-                        </span>
-                      </button>
-                    ))}
+                        </button>
+                      )
+                    )}
                   </React.Fragment>
                 ))}
               </div>
@@ -2567,6 +2623,7 @@ export const App: React.FC = () => {
           <GraphBuilderDialog
             isOpen={showGraphBuilder}
             initialType={graphInitialType}
+            initialVariation={graphInitialVariation}
             onClose={() => setShowGraphBuilder(false)}
             columns={activeWs.columns}
             onAddOutput={(title, spec) =>

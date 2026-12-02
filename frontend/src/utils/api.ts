@@ -136,17 +136,30 @@ export interface ProbPlotSuiteResponse {
   confidence_bands: { confidence: number; z: number[]; percent: number[]; x_low: number[]; x_high: number[] };
 }
 
+export interface ProbDistPlotSeries {
+  label: string;
+  distribution: string;
+  is_discrete: boolean;
+  xs: number[];
+  ys: number[];
+}
+
 export interface ProbDistPlotResponse {
-  distribution: "normal" | "t" | "chi2" | "f" | "weibull" | "binomial" | "poisson";
+  distribution: string;
+  view_mode?: "single" | "probability" | "vary_params" | "two_distributions";
+  subtitle?: string;
   is_discrete: boolean;
   tail: "left" | "right" | "both" | "middle";
   shaded_prob: number;
   c_low: number | null;
   c_high: number | null;
+  mean?: number | null;
+  stdev?: number | null;
   xs: number[];
   ys: number[];
   shaded_ys?: (number | null)[];
   shaded_mask?: boolean[];
+  extra_series?: ProbDistPlotSeries[];
 }
 
 export interface ContourGridResponse {
@@ -187,13 +200,17 @@ export const fetchProbPlotSuite = (
   });
 
 export const fetchProbDistPlot = (body: {
-  distribution: "normal" | "t" | "chi2" | "f" | "weibull" | "binomial" | "poisson";
+  distribution: string;
   params: Record<string, number>;
-  shade_mode: "x" | "probability";
-  tail: "left" | "right" | "both" | "middle";
+  shade_mode?: "x" | "probability";
+  tail?: "left" | "right" | "both" | "middle";
   x1?: number | null;
   x2?: number | null;
   prob?: number | null;
+  view_mode?: "single" | "probability" | "vary_params" | "two_distributions";
+  compare_params?: Record<string, number>[];
+  second_distribution?: string | null;
+  second_params?: Record<string, number> | null;
 }) => postStat<ProbDistPlotResponse>("/api/graph/probability-distribution", body);
 
 export const fetchContourGrid = (
