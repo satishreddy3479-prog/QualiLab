@@ -26,7 +26,7 @@ import {
 } from "lucide-react";
 import { useValidationStatus } from "./utils/chartVerification";
 import { CommandPalette, PaletteAction } from "./components/CommandPalette";
-import { GRAPH_MENU_GROUPS, GraphBuilderType } from "./utils/graphMenu";
+import { GRAPH_MENU_GROUPS, GraphBuilderType, getVariationsForChart } from "./utils/graphMenu";
 import { SAMPLE_DATASETS } from "./utils/sampleDatasets";
 import { OutputCard } from "./components/OutputCard";
 import { WorksheetGrid } from "./components/WorksheetGrid";
@@ -307,7 +307,11 @@ export const App: React.FC = () => {
   const [showGraphBuilder, setShowGraphBuilder] = useState<boolean>(false);
   const [graphInitialType, setGraphInitialType] = useState<GraphBuilderType | null>(null);
   const [graphInitialVariation, setGraphInitialVariation] = useState<ChartVariation | null>(null);
-  const [graphProbExpanded, setGraphProbExpanded] = useState<boolean>(false);
+  const [graphFlyout, setGraphFlyout] = useState<{
+    id: GraphBuilderType;
+    top: number;
+    left: number;
+  } | null>(null);
   const [showCommandPalette, setShowCommandPalette] = useState<boolean>(false);
   const [pendingImportFile, setPendingImportFile] = useState<File | null>(null);
   const [wsHistory, setWsHistory] = useState<
@@ -525,6 +529,8 @@ export const App: React.FC = () => {
   useEffect(() => {
     const close = () => {
       setOpenMenu(null);
+      setCalcSubmenu(null);
+      setGraphFlyout(null);
       setShowThemePicker(false);
     };
     window.addEventListener("click", close);
@@ -538,6 +544,8 @@ export const App: React.FC = () => {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
         e.preventDefault();
         setOpenMenu(null);
+        setCalcSubmenu(null);
+        setGraphFlyout(null);
         setShowCommandPalette((cur) => !cur);
       } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "e") {
         e.preventDefault();
@@ -1028,6 +1036,7 @@ export const App: React.FC = () => {
     initialVar: ChartVariation | null = null
   ) => {
     setOpenMenu(null);
+    setGraphFlyout(null);
     const nextType = type ?? null;
     setLastToolAction({ kind: "graph-builder", graphType: nextType });
     if (popoutTools && !forceInline) {
@@ -1301,7 +1310,11 @@ export const App: React.FC = () => {
           <div className="menu-item-wrap" key={menu}>
             <button
               className={`menu-trigger ${openMenu === menu ? "active" : ""}`}
-              onClick={() => setOpenMenu((cur) => (cur === menu ? null : menu))}
+              onClick={() => {
+                setCalcSubmenu(null);
+                setGraphFlyout(null);
+                setOpenMenu((cur) => (cur === menu ? null : menu));
+              }}
             >
               {menu}
             </button>
@@ -1802,76 +1815,108 @@ export const App: React.FC = () => {
               </div>
             )}
 
-            {openMenu === menu && menu === "Graph" && (
-              <div className="menu-dropdown graph-menu-dropdown" style={{ minWidth: 270 }}>
-                <button className="menu-entry" onClick={() => openGraph("scatter")}>
-                  <span className="menu-item-content" style={{ fontWeight: 600 }}>
-                    <span className="menu-icon-slot">
-                      <ToolMiniIcon id="graph-builder" category="Graph" />
-                    </span>
-                    <span>Graph Builder (Interactive)...</span>
-                  </span>
-                </button>
-                {GRAPH_MENU_GROUPS.map((grp) => (
-                  <React.Fragment key={grp.group}>
-                    <div className="menu-divider" />
-                    <div className="graph-menu-section-hdr">
-                      <span className="menu-icon-slot">
-                        <CategoryMiniIcon category={grp.group} />
+            {openMenu === menu && menu === "Graph" && (() => {
+              const flyoutItem = graphFlyout
+                ? GRAPH_MENU_GROUPS.flatMap((g) => g.items).find((x) => x.id === graphFlyout.id) ?? null
+                : null;
+              const flyoutVariations = flyoutItem ? getVariationsForChart(flyoutItem.id) : [];
+              const estHeight = Math.min(window.innerHeight * 0.78, flyoutVariations.length * 32 + 12);
+              const clampedTop = graphFlyout
+                ? Math.max(8, Math.min(graphFlyout.top - 4, window.innerHeight - estHeight - 10))
+                : 0;
+              const clampedLeft = graphFlyout
+                ? Math.max(8, Math.min(graphFlyout.left - 4, window.innerWidth - 275))
+                : 0;
+              return (
+                <>
+                  <div
+                    className="menu-dropdown graph-menu-dropdown"
+                    style={{ minWidth: 270 }}
+                    onScroll={() => setGraphFlyout(null)}
+                  >
+                    <button
+                      className="menu-entry"
+                      onMouseEnter={() => setGraphFlyout(null)}
+                      onClick={() => openGraph("scatter")}
+                    >
+                      <span className="menu-item-content" style={{ fontWeight: 600 }}>
+                        <span className="menu-icon-slot">
+                          <ToolMiniIcon id="graph-builder" category="Graph" />
+                        </span>
+                        <span>Graph Builder (Interactive)...</span>
                       </span>
-                      <span>{grp.group}</span>
-                    </div>
-                    {grp.items.map((it) =>
-                      it.id === "prob-dist" ? (
-                        <React.Fragment key={it.id}>
-                          <button
-                            className="menu-entry"
-                            onMouseEnter={() => setGraphProbExpanded(true)}
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              setGraphProbExpanded((v) => !v);
-                            }}
-                          >
-                            <span className="menu-item-content">
-                              <span className="menu-icon-slot">
-                                <ToolMiniIcon id={it.id} category={grp.group} />
+                    </button>
+                    {GRAPH_MENU_GROUPS.map((grp) => (
+                      <React.Fragment key={grp.group}>
+                        <div className="menu-divider" />
+                        <div className="graph-menu-section-hdr">
+                          <span className="menu-icon-slot">
+                            <CategoryMiniIcon category={grp.group} />
+                          </span>
+                          <span>{grp.group}</span>
+                        </div>
+                        {grp.items.map((it) => {
+                          const vars = getVariationsForChart(it.id);
+                          const hasSub = vars.length > 0;
+                          return (
+                            <button
+                              key={it.id}
+                              className={`menu-entry ${graphFlyout?.id === it.id ? "active" : ""}`}
+                              onMouseEnter={(e) => {
+                                if (hasSub) {
+                                  const rect = e.currentTarget.getBoundingClientRect();
+                                  setGraphFlyout({ id: it.id, top: rect.top, left: rect.right });
+                                } else {
+                                  setGraphFlyout(null);
+                                }
+                              }}
+                              onClick={() => openGraph(it.id)}
+                            >
+                              <span className="menu-item-content">
+                                <span className="menu-icon-slot">
+                                  <ToolMiniIcon id={it.id} category={grp.group} />
+                                </span>
+                                <span>{it.label}...</span>
                               </span>
-                              <span>{it.label}...</span>
-                            </span>
-                            <span className="menu-arrow">{graphProbExpanded ? "▾" : "▶"}</span>
-                          </button>
-                          {graphProbExpanded && (
-                            <div style={{ paddingLeft: 18, borderLeft: "2px solid var(--mt-accent-soft)", marginLeft: 16 }}>
-                              <button className="menu-entry" onClick={() => openGraph("prob-dist", false, "prob-single")}>
-                                <span className="menu-item-content"><span>View Single...</span></span>
-                              </button>
-                              <button className="menu-entry" onClick={() => openGraph("prob-dist", false, "prob-shaded")}>
-                                <span className="menu-item-content"><span>View Probability...</span></span>
-                              </button>
-                              <button className="menu-entry" onClick={() => openGraph("prob-dist", false, "prob-vary")}>
-                                <span className="menu-item-content"><span>Vary Parameters...</span></span>
-                              </button>
-                              <button className="menu-entry" onClick={() => openGraph("prob-dist", false, "prob-two")}>
-                                <span className="menu-item-content"><span>Two Distributions...</span></span>
-                              </button>
-                            </div>
-                          )}
-                        </React.Fragment>
-                      ) : (
-                        <button key={it.id} className="menu-entry" onClick={() => openGraph(it.id)}>
+                              {hasSub && <span className="menu-arrow">▶</span>}
+                            </button>
+                          );
+                        })}
+                      </React.Fragment>
+                    ))}
+                  </div>
+                  {graphFlyout && flyoutItem && flyoutVariations.length > 0 && (
+                    <div
+                      className="menu-submenu"
+                      style={{
+                        position: "fixed",
+                        top: clampedTop,
+                        left: clampedLeft,
+                        minWidth: 255,
+                        maxHeight: "78vh",
+                        zIndex: 140,
+                      }}
+                    >
+                      {flyoutVariations.map((v) => (
+                        <button
+                          key={v.id}
+                          className="menu-entry"
+                          onClick={() => openGraph(flyoutItem.id, false, v.id)}
+                          title={v.sub}
+                        >
                           <span className="menu-item-content">
                             <span className="menu-icon-slot">
-                              <ToolMiniIcon id={it.id} category={grp.group} />
+                              <ToolMiniIcon id={flyoutItem.id} category="Graph" />
                             </span>
-                            <span>{it.label}...</span>
+                            <span>{v.title}...</span>
                           </span>
                         </button>
-                      )
-                    )}
-                  </React.Fragment>
-                ))}
-              </div>
-            )}
+                      ))}
+                    </div>
+                  )}
+                </>
+              );
+            })()}
 
             {openMenu === menu && menu === "View" && (
               <div className="menu-dropdown">

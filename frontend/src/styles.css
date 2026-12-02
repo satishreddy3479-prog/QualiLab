@@ -424,7 +424,8 @@ textarea {
   cursor: pointer;
 }
 
-.menu-entry:hover {
+.menu-entry:hover,
+.menu-entry.active {
   background: var(--mt-accent-soft);
   color: var(--mt-header-text);
 }

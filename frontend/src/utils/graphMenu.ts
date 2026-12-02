@@ -144,3 +144,79 @@ export const GRAPH_MENU_GROUPS: {
     ],
   },
 ];
+
+export interface VariationCardDef {
+  id: ChartVariation;
+  title: string;
+  sub: string;
+}
+
+const Y_GROUP_VARIATIONS: VariationCardDef[] = [
+  { id: "one-y-simple", title: "One Y • Simple", sub: "1 Y column" },
+  { id: "one-y-grouped", title: "One Y • With Groups", sub: "1–4 categorical cols" },
+  { id: "multi-y-simple", title: "Multiple Y's • Simple", sub: "2+ Y columns" },
+  { id: "multi-y-grouped", title: "Multiple Y's • Grouped", sub: "Multiple Y + groups" },
+];
+
+const SCATTER_VARIATIONS: VariationCardDef[] = [
+  { id: "scatter-simple", title: "Simple", sub: "X vs Y points" },
+  { id: "scatter-groups", title: "With Groups", sub: "Colored by group" },
+  { id: "scatter-regression", title: "With Regression", sub: "Fitted curve + CI" },
+  { id: "scatter-reg-groups", title: "Reg & Groups", sub: "Per-group fits" },
+];
+
+const BAR_VARIATIONS: VariationCardDef[] = [
+  { id: "counts-simple", title: "Counts • Simple", sub: "Unique value counts" },
+  { id: "counts-clustered", title: "Counts • Clustered", sub: "Clustered by group" },
+  { id: "counts-stacked", title: "Counts • Stacked", sub: "Stacked bars" },
+  { id: "values-table", title: "Values from Table", sub: "Use numeric Y" },
+];
+
+const PIE_VARIATIONS: VariationCardDef[] = [
+  { id: "counts-simple", title: "Counts of Values", sub: "Tallies of X" },
+  { id: "values-table", title: "Values from Table", sub: "Categories + Y vals" },
+];
+
+const PARETO_VARIATIONS: VariationCardDef[] = [
+  { id: "pareto-single", title: "Single Pareto", sub: "Overall ranked counts" },
+  { id: "pareto-by", title: "Multi-Pareto (BY)", sub: "Split across BY col" },
+];
+
+const PROB_DIST_VARIATIONS: VariationCardDef[] = [
+  { id: "prob-single", title: "View Single", sub: "PDF/PMF curve or bars" },
+  { id: "prob-shaded", title: "View Probability", sub: "Shaded tail or middle area" },
+  { id: "prob-vary", title: "Vary Parameters", sub: "Compare parameter sets" },
+  { id: "prob-two", title: "Two Distributions", sub: "Overlay two distributions" },
+];
+
+export function getVariationsForChart(ct: GraphBuilderType): VariationCardDef[] {
+  if (
+    ct === "individual-value" ||
+    ct === "boxplot" ||
+    ct === "interval" ||
+    ct === "histogram" ||
+    ct === "dotplot" ||
+    ct === "probability-plot" ||
+    ct === "ecdf" ||
+    ct === "time-series" ||
+    ct === "area-graph"
+  ) {
+    return Y_GROUP_VARIATIONS;
+  }
+  if (ct === "scatter") return SCATTER_VARIATIONS;
+  if (ct === "bar") return BAR_VARIATIONS;
+  if (ct === "pie") return PIE_VARIATIONS;
+  if (ct === "pareto") return PARETO_VARIATIONS;
+  if (ct === "prob-dist") return PROB_DIST_VARIATIONS;
+  return [];
+}
+
+export function defaultVariationForChart(ct: GraphBuilderType): ChartVariation | undefined {
+  if (ct === "scatter") return "scatter-regression";
+  if (ct === "bar") return "counts-clustered";
+  if (ct === "pie") return "counts-simple";
+  if (ct === "pareto") return "pareto-single";
+  if (ct === "prob-dist") return "prob-single";
+  if (getVariationsForChart(ct).length > 0) return "one-y-simple";
+  return undefined;
+}
