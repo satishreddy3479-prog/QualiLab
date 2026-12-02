@@ -391,14 +391,75 @@ def split_worksheet_by_group(
     }
 
 
-def recode_values(
+def _fmt_interval_rule(rule: tuple[float | None, float | None, bool, bool, str]) -> str:
+    lo, hi, lo_inc, hi_inc, _ = rule
+    lb = "[" if lo_inc and lo is not None else "("
+    rb = "]" if hi_inc and hi is not None else ")"
+    ls = "-inf" if lo is None else f"{lo:g}"
+    hs = "+inf" if hi is None else f"{hi:g}"
+    return f"{lb}{ls}, {hs}{rb}"
+
+
+def _intervals_overlap(
+    r1: tuple[float | None, float | None, bool, bool, str],
+    r2: tuple[float | None, float | None, bool, bool, str],
+) -> bool:
+    """Return True iff two numeric intervals share at least one real number."""
+    lo1, hi1, lo1_inc, hi1_inc, _ = r1
+    lo2, hi2, lo2_inc, hi2_inc, _ = r2
+    # Effective lower = max(lo1, lo2)
+    if lo1 is None and lo2 is None:
+        eff_lo, eff_lo_inc = None, False
+    elif lo1 is None:
+        eff_lo, eff_lo_inc = lo2, lo2_inc
+    elif lo2 is None:
+        eff_lo, eff_lo_inc = lo1, lo1_inc
+    elif lo1 > lo2:
+        eff_lo, eff_lo_inc = lo1, lo1_inc
+    elif lo2 > lo1:
+        eff_lo, eff_lo_inc = lo2, lo2_inc
+    else:
+        eff_lo, eff_lo_inc = lo1, (lo1_inc and lo2_inc)
+
+    # Effective upper = min(hi1, hi2)
+    if hi1 is None and hi2 is None:
+        eff_hi, eff_hi_inc = None, False
+    elif hi1 is None:
+        eff_hi, eff_hi_inc = hi2, hi2_inc
+    elif hi2 is None:
+        eff_hi, eff_hi_inc = hi1, hi1_inc
+    elif hi1 < hi2:
+        eff_hi, eff_hi_inc = hi1, hi1_inc
+    elif hi2 < hi1:
+        eff_hi, eff_hi_inc = hi2, hi2_inc
+    else:
+        eff_hi, eff_hi_inc = hi1, (hi1_inc and hi2_inc)
+
+    if eff_lo is None or eff_hi is None:
+        return True
+    if eff_lo < eff_hi:
+        return True
+    if eff_lo > eff_hi:
+        return False
+    return eff_lo_inc and eff_hi_inc
+
+
+def recode_values_with_meta(
     values: Sequence[Any],
     mappings: Sequence[tuple[str, str]] = (),
     interval_rules: Sequence[Mapping[str, Any]] = (),
     missing_to: str | None = None,
     default_to: str | None = None,
-) -> tuple[list[str], str]:
-    """Recode individual values and/or numeric interval ranges with explicit boundary and missing handling."""
+) -> tuple[list[str], str, list[str]]:
+    """Recode individual values and/or numeric interval ranges with consistent missing & mixed-text handling.
+
+    Missing policy:
+      1. Explicit non-empty mappings in `mappings` match before generic missing normalization (except blank '').
+      2. Unmapped missing tokens ('*', 'NA', 'N/A', 'NaN', 'null', 'none') map to `missing_to` if provided,
+         else to mappings['*'] if defined, else normalize to canonical '*' (blank '' stays '' unless missing_to is set).
+    Mixed-text policy under interval rules:
+      - Non-missing, unmapped non-numeric text values are mapped to `default_to` if provided, otherwise source value is preserved.
+    """
     exact_map = {src.strip().lower(): dst for src, dst in mappings if src.strip() != ""}
 
     validated_intervals: list[tuple[float | None, float | None, bool, bool, str]] = []
@@ -425,30 +486,46 @@ def recode_values(
             raise ValidationError("Each interval recode rule requires a non-empty target value.")
         validated_intervals.append((lo, hi, lo_inc, hi_inc, to_val))
 
+    overlap_warnings: list[str] = []
+    for i in range(len(validated_intervals)):
+        for j in range(i + 1, len(validated_intervals)):
+            if _intervals_overlap(validated_intervals[i], validated_intervals[j]):
+                overlap_warnings.append(
+                    f"Interval rule {i + 1} {_fmt_interval_rule(validated_intervals[i])} overlaps with "
+                    f"rule {j + 1} {_fmt_interval_rule(validated_intervals[j])}; top-to-bottom priority applies (rule {i + 1} wins)."
+                )
+
+    has_missing_to = missing_to is not None and str(missing_to).strip() != ""
+    missing_dst = str(missing_to).strip() if has_missing_to else ""
+    has_default_to = default_to is not None and str(default_to).strip() != ""
+    default_dst = str(default_to).strip() if has_default_to else ""
+
     out: list[str] = []
     for raw in values:
         s = "" if raw is None else str(raw).strip()
+        if s != "" and s.lower() in exact_map:
+            out.append(exact_map[s.lower()])
+            continue
+
         if is_missing(raw):
-            if missing_to is not None and str(missing_to).strip() != "":
-                out.append(str(missing_to).strip())
+            if has_missing_to:
+                out.append(missing_dst)
             elif "*" in exact_map:
                 out.append(exact_map["*"])
             else:
-                out.append("*" if s == "*" else "")
-            continue
-
-        if s.lower() in exact_map:
-            out.append(exact_map[s.lower()])
+                out.append("" if s == "" else "*")
             continue
 
         matched_interval = False
         if validated_intervals:
             try:
                 num = float(s)
-            except ValueError as exc:
-                raise ValidationError(f"Interval recode requires numeric values or explicit mapping; got '{s}'.") from exc
+            except ValueError:
+                # Documented mixed-text policy: do not crash mid-column; apply default_to or preserve source
+                out.append(default_dst if has_default_to else s)
+                continue
             if not math.isfinite(num):
-                out.append("*" if missing_to is None else str(missing_to).strip())
+                out.append(missing_dst if has_missing_to else "*")
                 continue
             for lo, hi, lo_inc, hi_inc, dst in validated_intervals:
                 ok_lo = True if lo is None else (num >= lo if lo_inc else num > lo)
@@ -459,15 +536,30 @@ def recode_values(
                     break
 
         if not matched_interval:
-            if default_to is not None and str(default_to).strip() != "":
-                out.append(str(default_to).strip())
-            else:
-                out.append(s)
+            out.append(default_dst if has_default_to else s)
 
-    # Trim trailing empties cleanly
+    # Trim trailing blank padding cleanly while preserving explicit missing tokens '*'
     end = len(out)
     while end > 0 and out[end - 1] == "":
         end -= 1
     trimmed = out[:end]
     inferred = infer_column_type_from_cells(trimmed)
+    return trimmed, inferred, overlap_warnings
+
+
+def recode_values(
+    values: Sequence[Any],
+    mappings: Sequence[tuple[str, str]] = (),
+    interval_rules: Sequence[Mapping[str, Any]] = (),
+    missing_to: str | None = None,
+    default_to: str | None = None,
+) -> tuple[list[str], str]:
+    """Recode individual values and/or numeric interval ranges with explicit boundary and missing handling."""
+    trimmed, inferred, _warnings = recode_values_with_meta(
+        values,
+        mappings=mappings,
+        interval_rules=interval_rules,
+        missing_to=missing_to,
+        default_to=default_to,
+    )
     return trimmed, inferred

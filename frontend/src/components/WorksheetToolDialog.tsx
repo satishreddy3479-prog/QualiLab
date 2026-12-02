@@ -117,6 +117,7 @@ export const WorksheetToolDialog: React.FC<Props> = ({
   const [optModel, setOptModel] = useState<"linear" | "interactions" | "quadratic">("interactions");
   const [optRuns, setOptRuns] = useState("10");
   const [optConstraints, setOptConstraints] = useState("");
+  const [doeSeed, setDoeSeed] = useState<string>(() => (toolId === "doe-create-optimal" ? "42" : ""));
 
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
@@ -293,7 +294,7 @@ export const WorksheetToolDialog: React.FC<Props> = ({
               to_val: r.to_val.trim(),
             };
           });
-          const res = await postStat<{ values: string[]; type: "numeric" | "text" }>("/api/data/recode", {
+          const res = await postStat<{ values: string[]; type: "numeric" | "text"; warnings?: string[] }>("/api/data/recode", {
             values: trimTrailing(srcCol.values),
             mappings: [],
             interval_rules,
@@ -301,7 +302,11 @@ export const WorksheetToolDialog: React.FC<Props> = ({
             default_to: recodeDefaultTo.trim() || null,
           });
           writeSingleCol(targetColId, `${srcCol.name || srcCol.id}_Recoded`, res.values, res.type === "text" ? "text" : "numeric");
-          onStatus(`Recoded ${srcCol.id} into ${targetColId} by interval range.`);
+          onStatus(
+            res.warnings && res.warnings.length > 0
+              ? `Recoded ${srcCol.id} into ${targetColId} (${res.warnings[0]})`
+              : `Recoded ${srcCol.id} into ${targetColId} by interval range.`
+          );
         } else {
           const mappings = recodeRulesText
             .split("\n")
@@ -368,6 +373,15 @@ export const WorksheetToolDialog: React.FC<Props> = ({
         if (names.length !== k || lows.length !== k || highs.length !== k) {
           throw new Error(`Provide exactly ${k} comma-separated factor names, lows, and highs.`);
         }
+        const parsedDoeSeed = (() => {
+          const trimmed = doeSeed.trim();
+          if (trimmed === "") return null;
+          const n = Number(trimmed);
+          if (!Number.isInteger(n) || n < 0) {
+            throw new Error("Randomization seed must be a non-negative integer.");
+          }
+          return n;
+        })();
         const endpoint = toolId === "doe-create-factorial" ? "/api/doe/create-factorial" : "/api/doe/create-rsm";
         const body =
           toolId === "doe-create-factorial"
@@ -379,6 +393,7 @@ export const WorksheetToolDialog: React.FC<Props> = ({
                 replicates: Number(replicates),
                 center_points: Number(centerPoints),
                 randomize,
+                seed: parsedDoeSeed,
               }
             : {
                 design_kind: rsmKind,
@@ -388,6 +403,7 @@ export const WorksheetToolDialog: React.FC<Props> = ({
                 alpha_mode: alphaMode,
                 center_points: Number(centerPoints),
                 randomize,
+                seed: parsedDoeSeed,
               };
         const res = await postStat<{
           design_type: string;
@@ -426,6 +442,15 @@ export const WorksheetToolDialog: React.FC<Props> = ({
         const k = Number(factorCount);
         const names = factorNames.split(",").map((s) => s.trim()).filter(Boolean).slice(0, k);
         if (names.length !== k) throw new Error(`Provide ${k} comma-separated component names.`);
+        const parsedMixSeed = (() => {
+          const trimmed = doeSeed.trim();
+          if (trimmed === "") return null;
+          const n = Number(trimmed);
+          if (!Number.isInteger(n) || n < 0) {
+            throw new Error("Randomization seed must be a non-negative integer.");
+          }
+          return n;
+        })();
         const res = await postStat<{
           design_type: string;
           n_runs: number;
@@ -439,6 +464,7 @@ export const WorksheetToolDialog: React.FC<Props> = ({
           augment_axial: mixAxial,
           center_points: Number(centerPoints),
           randomize,
+          seed: parsedMixSeed,
         });
         onAddPopulatedWorksheet(`DOE ${res.design_type}`, [
           ...res.columns,
@@ -468,6 +494,15 @@ export const WorksheetToolDialog: React.FC<Props> = ({
             }
             return { coefs, sense: op, rhs };
           });
+        const parsedOptSeed = (() => {
+          const trimmed = doeSeed.trim();
+          if (trimmed === "") return null;
+          const n = Number(trimmed);
+          if (!Number.isInteger(n) || n < 0) {
+            throw new Error("Optimal DOE seed must be a non-negative integer.");
+          }
+          return n;
+        })();
         const res = await postStat<{
           design_type: string;
           n_runs: number;
@@ -480,6 +515,7 @@ export const WorksheetToolDialog: React.FC<Props> = ({
           n_runs: Number(optRuns),
           model: optModel,
           constraints: parsedCons,
+          seed: parsedOptSeed,
         });
         onAddPopulatedWorksheet(`DOE ${res.design_type}`, [
           ...res.columns,
@@ -863,8 +899,9 @@ export const WorksheetToolDialog: React.FC<Props> = ({
                   <div className="field-row"><label>Low Levels:</label><input className="mt-input" value={factorLows} onChange={(e) => setFactorLows(e.target.value)} /></div>
                   <div className="field-row"><label>High Levels:</label><input className="mt-input" value={factorHighs} onChange={(e) => setFactorHighs(e.target.value)} /></div>
                 </div>
-                <div style={{ display: "flex", gap: 16, alignItems: "center" }}>
+                <div style={{ display: "flex", gap: 16, alignItems: "center", flexWrap: "wrap" }}>
                   <div className="field-row" style={{ width: 140 }}><label>Center points:</label><input className="mt-input" value={centerPoints} onChange={(e) => setCenterPoints(e.target.value)} /></div>
+                  <div className="field-row" style={{ width: 185 }}><label>RNG Seed (blank = Set Base):</label><input className="mt-input" placeholder="e.g. 42" value={doeSeed} onChange={(e) => setDoeSeed(e.target.value)} /></div>
                   <label style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 12, marginTop: 14 }}>
                     <input type="checkbox" checked={randomize} onChange={(e) => setRandomize(e.target.checked)} />
                     Randomize run order
@@ -917,12 +954,13 @@ export const WorksheetToolDialog: React.FC<Props> = ({
                   <div className="field-row"><label>Center points:</label><input className="mt-input" value={centerPoints} onChange={(e) => setCenterPoints(e.target.value)} /></div>
                 </div>
                 <div className="field-row"><label>Component Names (comma-separated):</label><input className="mt-input" value={factorNames} onChange={(e) => setFactorNames(e.target.value)} /></div>
-                <div style={{ display: "flex", gap: 16 }}>
-                  <label style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 12 }}>
+                <div style={{ display: "flex", gap: 16, alignItems: "center", flexWrap: "wrap" }}>
+                  <div className="field-row" style={{ width: 185 }}><label>RNG Seed (blank = Set Base):</label><input className="mt-input" placeholder="e.g. 42" value={doeSeed} onChange={(e) => setDoeSeed(e.target.value)} /></div>
+                  <label style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 12, marginTop: 14 }}>
                     <input type="checkbox" checked={mixAxial} onChange={(e) => setMixAxial(e.target.checked)} />
                     Augment with axial blends
                   </label>
-                  <label style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 12 }}>
+                  <label style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 12, marginTop: 14 }}>
                     <input type="checkbox" checked={randomize} onChange={(e) => setRandomize(e.target.checked)} />
                     Randomize run order
                   </label>
@@ -949,9 +987,15 @@ export const WorksheetToolDialog: React.FC<Props> = ({
                   <div className="field-row"><label>Low Bounds:</label><input className="mt-input" value={factorLows} onChange={(e) => setFactorLows(e.target.value)} /></div>
                   <div className="field-row"><label>High Bounds:</label><input className="mt-input" value={factorHighs} onChange={(e) => setFactorHighs(e.target.value)} /></div>
                 </div>
-                <div className="field-row">
-                  <label>Linear Constraints (one per line, e.g. <code>1, 1, 0 &lt;= 150</code>):</label>
-                  <textarea className="mt-input" rows={2} value={optConstraints} onChange={(e) => setOptConstraints(e.target.value)} placeholder="Optional linear constraints: c1, c2, ... <= rhs" />
+                <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
+                  <div className="field-row">
+                    <label>Linear Constraints (one per line, e.g. <code>1, 1, 0 &lt;= 150</code>):</label>
+                    <textarea className="mt-input" rows={2} value={optConstraints} onChange={(e) => setOptConstraints(e.target.value)} placeholder="Optional linear constraints: c1, c2, ... <= rhs" />
+                  </div>
+                  <div className="field-row">
+                    <label>RNG Seed (blank = Set Base stream):</label>
+                    <input className="mt-input" placeholder="e.g. 42" value={doeSeed} onChange={(e) => setDoeSeed(e.target.value)} />
+                  </div>
                 </div>
               </>
             )}

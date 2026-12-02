@@ -9,7 +9,7 @@ import {
   WorksheetColumn,
   formatColumnDisplay,
 } from "../types/minitab";
-import { postStat } from "../utils/api";
+import { getStat, postStat } from "../utils/api";
 import {
   CALC_DISTRIBUTIONS,
   MATRIX_MENU_ITEMS,
@@ -256,7 +256,36 @@ export const CalcToolDialog: React.FC<Props> = ({
 
   // Set Base & RNG Seed
   const [baseSeedInput, setBaseSeedInput] = useState<string>(calcSeed !== null ? String(calcSeed) : "");
+  const [rngMeta, setRngMeta] = useState<{
+    draw_count?: number;
+    worker_shared?: boolean;
+    persistence_note?: string;
+    process_pid?: number;
+  } | null>(null);
   const [perRunSeedInput, setPerRunSeedInput] = useState<string>("");
+
+  useEffect(() => {
+    let active = true;
+    getStat<{
+      base_seed: number | null;
+      draw_count: number;
+      worker_shared: boolean;
+      persistence_note?: string;
+      process_pid?: number;
+    }>("/api/calc/rng-status")
+      .then((st) => {
+        if (!active) return;
+        setRngMeta(st);
+        if (st.base_seed !== calcSeed) {
+          onSetCalcSeed(st.base_seed);
+        }
+        setBaseSeedInput(st.base_seed !== null ? String(st.base_seed) : "");
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [toolId]);
   const [calcFnCategory, setCalcFnCategory] = useState<"All" | "Math & Stats" | "Lag & Shift" | "Date / Time" | "Text">("All");
   const [sampleN, setSampleN] = useState<string>("30");
   const [sampleReplace, setSampleReplace] = useState<boolean>(false);
@@ -446,29 +475,33 @@ export const CalcToolDialog: React.FC<Props> = ({
 
       if (toolId === "calc-set-base") {
         if (baseSeedInput.trim() === "") {
-          await postStat("/api/calc/set-base", { seed: null });
+          const st = await postStat<typeof rngMeta>("/api/calc/set-base", { seed: null });
+          setRngMeta(st);
           onSetCalcSeed(null);
-          onStatus("Cleared RNG Base (server PCG64 stream reset to unseeded random draws).");
+          onStatus("Cleared session RNG Base (PCG64 stream reset to unseeded OS-entropy draws).");
         } else {
           const s = Number(baseSeedInput);
           if (!Number.isInteger(s) || s < 0) {
             throw new Error("RNG Base must be a non-negative integer.");
           }
-          await postStat("/api/calc/set-base", { seed: s });
+          const st = await postStat<typeof rngMeta>("/api/calc/set-base", { seed: s });
+          setRngMeta(st);
           onSetCalcSeed(s);
-          onStatus(`Set global server PCG64 RNG Base seed to ${s}.`);
+          onStatus(`Set session PCG64 RNG Base seed to ${s} (in-memory worker session stream).`);
         }
         onClose();
         return;
       }
 
       if (toolId === "calc-expression") {
+        const wsActiveLen = Math.max(1, ...worksheet.columns.map((c) => trimTrailing(c.values).length));
         const colMap: Record<string, string[]> = {};
         worksheet.columns.forEach((c) => {
-          colMap[c.id] = c.values;
+          const sliced = c.values.slice(0, wsActiveLen);
+          colMap[c.id] = sliced;
           const trimmed = c.name.trim();
-          if (trimmed && /^[A-Za-z_][A-Za-z0-9_]*$/.test(trimmed) && !(trimmed in colMap)) {
-            colMap[trimmed] = c.values;
+          if (trimmed && !(trimmed in colMap)) {
+            colMap[trimmed] = sliced;
           }
         });
         const res = await postStat<{ values: string[]; type?: "numeric" | "text" }>("/api/calc/evaluate", {
@@ -1050,7 +1083,15 @@ export const CalcToolDialog: React.FC<Props> = ({
                     <div
                       key={c.id}
                       className="col-listbox-item"
-                      onDoubleClick={() => setExpr((prev) => `${prev ? prev + " " : ""}${c.id}`)}
+                      onDoubleClick={() => {
+                        const nm = c.name.trim();
+                        const token = !nm
+                          ? c.id
+                          : /^[A-Za-z_][A-Za-z0-9_]*$/.test(nm)
+                            ? nm
+                            : `'${nm}'`;
+                        setExpr((prev) => `${prev ? prev + " " : ""}${token}`);
+                      }}
                     >
                       <span>{formatColumnDisplay(c)}</span>
                       <span>{c.type === "numeric" ? "#" : "T"}</span>
@@ -1268,8 +1309,19 @@ export const CalcToolDialog: React.FC<Props> = ({
                   placeholder="e.g. 42"
                 />
               </div>
-              <div style={{ fontSize: 11.5, color: "var(--mt-text-muted)" }}>
-                Automatically seeds Random Data generators and Bootstrap / Randomization resampling tools for reproducible runs.
+              <div style={{ fontSize: 11.5, color: "var(--mt-text-muted)", display: "grid", gap: 4 }}>
+                <span>
+                  Seeds Random Data, Sampling, and Resampling draws sequentially per worker session using spawned PCG64 child streams.
+                </span>
+                <span>
+                  {rngMeta?.persistence_note ??
+                    "Note: Set Base streams are session-scoped in memory on the active worker and reset on server restart or container sleep. Use an explicit Per-Run Seed for cross-worker or restart-proof reproducibility."}
+                </span>
+                {rngMeta && (
+                  <span>
+                    Active stream draws in session: <strong>{rngMeta.draw_count ?? 0}</strong> • Worker-shared: <strong>{rngMeta.worker_shared ? "Yes" : "No"}</strong>
+                  </span>
+                )}
               </div>
             </div>
           )}

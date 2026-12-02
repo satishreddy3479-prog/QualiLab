@@ -6,13 +6,53 @@ export class ApiError extends Error {
   }
 }
 
+let _fallbackSessionId: string | null = null;
+
+export function getClientSessionId(): string {
+  const key = "sixsigma-session-id";
+  try {
+    const existing = window.sessionStorage.getItem(key);
+    if (existing) return existing;
+    const created =
+      typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
+        ? crypto.randomUUID()
+        : `ss-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+    window.sessionStorage.setItem(key, created);
+    return created;
+  } catch {
+    if (!_fallbackSessionId) {
+      _fallbackSessionId = `ss-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+    }
+    return _fallbackSessionId;
+  }
+}
+
+export async function getStat<TResponse>(endpoint: string): Promise<TResponse> {
+  const res = await fetch(endpoint, {
+    method: "GET",
+    headers: { "X-SixSigma-Session": getClientSessionId() },
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    const detail =
+      typeof data?.detail === "string"
+        ? data.detail
+        : `Request failed with status ${res.status}`;
+    throw new ApiError(res.status, detail);
+  }
+  return data as TResponse;
+}
+
 export async function postStat<TResponse>(
   endpoint: string,
   body: Record<string, unknown>
 ): Promise<TResponse> {
   const res = await fetch(endpoint, {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: {
+      "Content-Type": "application/json",
+      "X-SixSigma-Session": getClientSessionId(),
+    },
     body: JSON.stringify(body),
   });
   const data = await res.json().catch(() => ({}));

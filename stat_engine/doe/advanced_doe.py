@@ -432,7 +432,7 @@ def create_optimal_doe(
     n_runs: int,
     model: Literal["linear", "interactions", "quadratic"] = "interactions",
     constraints: Sequence[dict[str, Any]] = (),
-    seed: int = 42,
+    seed: int | None = 42,
 ) -> dict[str, Any]:
     """Generate a Constrained D-Optimal Design using Fedorov's exact exchange algorithm."""
     k = len(factor_names)
@@ -472,9 +472,15 @@ def create_optimal_doe(
     grid_1d = np.linspace(-1.0, 1.0, n_levels)
     all_coded = np.array(list(itertools.product(*([grid_1d] * k))), dtype=np.float64)
 
+    if seed is not None:
+        rng = get_rng(seed)
+        rng_cand = get_rng(seed + 101)
+    else:
+        parent_rng = get_rng(None)
+        rng, rng_cand = parent_rng.spawn(2)
+
     # Also add denser random interior/boundary feasible candidates when linear constraints exist
     if parsed_cons:
-        rng_cand = np.random.default_rng(seed + 101)
         extra_c = rng_cand.uniform(-1.0, 1.0, size=(1500, k))
         all_coded = np.vstack([all_coded, extra_c])
 
@@ -504,7 +510,6 @@ def create_optimal_doe(
     F_cand = np.vstack([_design_row(cand_coded[i], model) for i in range(n_cand)])
 
     # Fedorov's Algorithm with multi-start greedy + exact exchange maximizing log det(X^T X)
-    rng = np.random.default_rng(seed)
     best_idx: np.ndarray | None = None
     best_logdet = -1e18
 

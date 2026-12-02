@@ -254,23 +254,126 @@ def _parse_datetime_cell(val: Any, col_label: str, row_idx: int) -> dt.datetime 
     raise ValidationError(f"Column {col_label} row {row_idx + 1} is not a valid ISO/calendar date ('{val}').")
 
 
+_RESERVED_FUNC_NAMES: frozenset[str] = frozenset(
+    {
+        "ABS", "SQRT", "SQ", "LOG", "LN", "LOG10", "EXP", "ROUND", "CEIL", "FLOOR", "SIGN",
+        "SIN", "COS", "TAN", "MEAN", "STDEV", "VAR", "SUM", "MIN", "MAX", "MEDIAN", "RANGE",
+        "COUNT", "LAG", "LEAD", "DIFF", "YEAR", "MONTH", "DAY", "WEEKDAY", "HOUR", "MINUTE",
+        "DATEDIFF", "DATEADD", "UPPER", "LOWER", "TRIM", "LEN", "LEFT", "RIGHT", "MID",
+        "CONCAT", "REPLACE", "FIND",
+    }
+)
+
+
+def _prepare_calc_columns(
+    expr: str,
+    columns: Mapping[str, Sequence[Any]],
+) -> tuple[str, dict[str, Sequence[Any]]]:
+    """Build case-insensitive aliases (incl. safe underscore aliases for headers with spaces)
+    and rewrite Minitab `'Col Name'` / `[Col Name]` references to valid AST symbols."""
+    import re
+
+    col_lookup: dict[str, Sequence[Any]] = {}
+    alias_to_placeholder: dict[str, str] = {}
+    exact_header_map: dict[str, str] = {}
+
+    for idx, (raw_k, raw_v) in enumerate(columns.items()):
+        key_clean = str(raw_k).strip()
+        up_key = key_clean.upper()
+        if not up_key:
+            continue
+        col_lookup[up_key] = raw_v
+        exact_header_map[up_key] = up_key
+        # Register safe underscore alias for column headers containing spaces or punctuation
+        safe = re.sub(r"[^A-Za-z0-9_]+", "_", key_clean).strip("_")
+        if safe and (safe[0].isalpha() or safe[0] == "_"):
+            safe_up = safe.upper()
+            if safe_up not in col_lookup and safe_up not in _RESERVED_FUNC_NAMES:
+                col_lookup[safe_up] = raw_v
+
+    # Safely substitute [Col Header] or matching single-quoted 'Col Header' tokens outside "..." string literals
+    def _rewrite_quoted_headers(raw_expr: str) -> str:
+        out: list[str] = []
+        i = 0
+        n_s = len(raw_expr)
+        while i < n_s:
+            ch = raw_expr[i]
+            if ch == '"':
+                j = i + 1
+                while j < n_s:
+                    if raw_expr[j] == "\\" and j + 1 < n_s:
+                        j += 2
+                        continue
+                    if raw_expr[j] == '"':
+                        j += 1
+                        break
+                    j += 1
+                out.append(raw_expr[i:j])
+                i = j
+            elif ch == "'":
+                j = i + 1
+                while j < n_s and raw_expr[j] != "'":
+                    if raw_expr[j] == "\\" and j + 1 < n_s:
+                        j += 2
+                        continue
+                    j += 1
+                if j < n_s and raw_expr[j] == "'":
+                    inner = raw_expr[i + 1 : j].strip().upper()
+                    if inner in exact_header_map:
+                        ph = alias_to_placeholder.get(inner)
+                        if ph is None:
+                            ph = f"__SS_COL_{len(alias_to_placeholder)}__"
+                            alias_to_placeholder[inner] = ph
+                            col_lookup[ph] = col_lookup[exact_header_map[inner]]
+                        out.append(ph)
+                        i = j + 1
+                        continue
+                out.append(raw_expr[i])
+                i += 1
+            elif ch == "[":
+                j = raw_expr.find("]", i + 1)
+                if j > i:
+                    inner = raw_expr[i + 1 : j].strip().upper()
+                    if inner in exact_header_map:
+                        ph = alias_to_placeholder.get(inner)
+                        if ph is None:
+                            ph = f"__SS_COL_{len(alias_to_placeholder)}__"
+                            alias_to_placeholder[inner] = ph
+                            col_lookup[ph] = col_lookup[exact_header_map[inner]]
+                        out.append(ph)
+                        i = j + 1
+                        continue
+                out.append(ch)
+                i += 1
+            else:
+                out.append(ch)
+                i += 1
+        return "".join(out)
+
+    return _rewrite_quoted_headers(expr), col_lookup
+
+
 def evaluate_column_expression_with_type(
     expression: str,
     columns: Mapping[str, Sequence[Any]],
 ) -> tuple[list[str], Literal["numeric", "text"]]:
-    """Safely evaluate a Minitab-style column math, lag, date, or text expression using Python AST."""
+    """Safely evaluate a Minitab-style column math, lag, date, or text expression using Python AST.
+
+    Supports:
+    - Column IDs (`C1`), underscore aliases for headers with spaces (`Cycle_Time`), and quoted `'Cycle Time'` / `[Cycle Time]`.
+    - Vector expressions preserving explicit trailing empty cells inside referenced columns.
+    - Pure scalar expressions without column references (evaluated as length-1 scalar output).
+    """
     expr = expression.strip()
     if not expr:
         raise ValidationError("Expression cannot be empty.")
 
+    rewritten_expr, col_lookup = _prepare_calc_columns(expr, columns)
+
     try:
-        tree = ast.parse(expr, mode="eval")
+        tree = ast.parse(rewritten_expr, mode="eval")
     except SyntaxError as exc:
         raise ValidationError(f"Invalid expression syntax: {exc.msg}") from exc
-
-    col_lookup: dict[str, Sequence[Any]] = {}
-    for k, v in columns.items():
-        col_lookup[k.upper()] = v
 
     referenced: set[str] = set()
     for node in ast.walk(tree):
@@ -280,18 +383,12 @@ def evaluate_column_expression_with_type(
                 referenced.add(up)
 
     if not referenced:
-        raise ValidationError("Expression must reference at least one worksheet column (e.g., C1).")
-
-    max_len = 0
-    for cid in referenced:
-        raw_col = col_lookup[cid]
-        end = len(raw_col)
-        while end > 0 and str(raw_col[end - 1]).strip() == "":
-            end -= 1
-        max_len = max(max_len, end)
-
-    if max_len == 0:
-        raise ValidationError("Referenced columns contain no data.")
+        # Pure scalar expression (e.g. UPPER("hello"), SQRT(16) + 2)
+        max_len = 1
+    else:
+        max_len = max((len(col_lookup[cid]) for cid in referenced), default=0)
+        if max_len == 0:
+            raise ValidationError("Referenced columns contain no data.")
 
     raw_vecs: dict[str, list[str | None]] = {}
     for cid in referenced:

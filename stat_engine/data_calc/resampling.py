@@ -11,6 +11,7 @@ from stat_engine.data_calc.rng_state import get_rng
 
 BootStatKind = Literal["mean", "median", "stdev", "variance", "iqr", "sum"]
 AltKind = Literal["two-sided", "greater", "less"]
+_MAX_BATCH_ELEMENTS = 1_000_000  # ~8 MB cap per resample batch for Render 512 MB RAM safety
 
 
 def _apply_boot_stat(mat: np.ndarray, stat: BootStatKind) -> np.ndarray:
@@ -48,9 +49,16 @@ def bootstrap_1sample(
     n = int(arr.size)
     rng = get_rng(seed)
 
-    idx = rng.integers(0, n, size=(n_boot, n))
-    samples = arr[idx]
-    boot_vals = _apply_boot_stat(samples, stat)
+    batch_size = max(1, min(n_boot, _MAX_BATCH_ELEMENTS // max(1, n)))
+    if batch_size >= n_boot:
+        idx = rng.integers(0, n, size=(n_boot, n))
+        boot_vals = _apply_boot_stat(arr[idx], stat)
+    else:
+        boot_vals = np.empty(n_boot, dtype=np.float64)
+        for start in range(0, n_boot, batch_size):
+            cur = min(batch_size, n_boot - start)
+            idx = rng.integers(0, n, size=(cur, n))
+            boot_vals[start : start + cur] = _apply_boot_stat(arr[idx], stat)
     obs = float(_apply_boot_stat(arr.reshape(1, n), stat)[0])
 
     alpha = 1.0 - confidence
@@ -93,9 +101,18 @@ def bootstrap_2sample_means(
     a2, m2 = parse_numeric_series(values2, name2, min_valid=1)
     rng = get_rng(seed)
 
-    s1 = a1[rng.integers(0, a1.size, size=(n_boot, a1.size))]
-    s2 = a2[rng.integers(0, a2.size, size=(n_boot, a2.size))]
-    diffs = np.mean(s1, axis=1) - np.mean(s2, axis=1)
+    batch_size = max(1, min(n_boot, _MAX_BATCH_ELEMENTS // max(1, int(a1.size), int(a2.size))))
+    if batch_size >= n_boot:
+        s1 = a1[rng.integers(0, a1.size, size=(n_boot, a1.size))]
+        s2 = a2[rng.integers(0, a2.size, size=(n_boot, a2.size))]
+        diffs = np.mean(s1, axis=1) - np.mean(s2, axis=1)
+    else:
+        diffs = np.empty(n_boot, dtype=np.float64)
+        for start in range(0, n_boot, batch_size):
+            cur = min(batch_size, n_boot - start)
+            s1 = a1[rng.integers(0, a1.size, size=(cur, a1.size))]
+            s2 = a2[rng.integers(0, a2.size, size=(cur, a2.size))]
+            diffs[start : start + cur] = np.mean(s1, axis=1) - np.mean(s2, axis=1)
     obs_diff = float(np.mean(a1) - np.mean(a2))
     alpha = 1.0 - confidence
     ci_low, ci_high = np.percentile(diffs, [100.0 * alpha / 2.0, 100.0 * (1.0 - alpha / 2.0)])
@@ -147,8 +164,17 @@ def randomization_test_1mean(
     centered = arr - float(null_mean)
     obs = float(np.mean(arr))
     rng = get_rng(seed)
-    signs = rng.choice([-1.0, 1.0], size=(n_perm, arr.size))
-    null_means = float(null_mean) + np.mean(signs * centered[None, :], axis=1)
+    n_obs = int(arr.size)
+    batch_size = max(1, min(n_perm, _MAX_BATCH_ELEMENTS // max(1, n_obs)))
+    if batch_size >= n_perm:
+        signs = rng.choice([-1.0, 1.0], size=(n_perm, n_obs))
+        null_means = float(null_mean) + np.mean(signs * centered[None, :], axis=1)
+    else:
+        null_means = np.empty(n_perm, dtype=np.float64)
+        for start in range(0, n_perm, batch_size):
+            cur = min(batch_size, n_perm - start)
+            signs = rng.choice([-1.0, 1.0], size=(cur, n_obs))
+            null_means[start : start + cur] = float(null_mean) + np.mean(signs * centered[None, :], axis=1)
     p_val = _perm_pvalue(null_means, obs, float(null_mean), alternative)
 
     return {

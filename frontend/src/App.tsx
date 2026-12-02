@@ -25,6 +25,7 @@ import {
   Unlock,
 } from "lucide-react";
 import { useValidationStatus } from "./utils/chartVerification";
+import { getStat } from "./utils/api";
 import { CommandPalette, PaletteAction } from "./components/CommandPalette";
 import { GRAPH_MENU_GROUPS, GraphBuilderType, getVariationsForChart } from "./utils/graphMenu";
 import { SAMPLE_DATASETS } from "./utils/sampleDatasets";
@@ -314,6 +315,25 @@ export const App: React.FC = () => {
     rect: FlyoutAnchorRect;
   } | null>(null);
   const [calcSeed, setCalcSeed] = useState<number | null>(null);
+  const calcSeedRef = useRef<number | null>(null);
+  calcSeedRef.current = calcSeed;
+
+  const syncRngStatus = useCallback(() => {
+    getStat<{ base_seed: number | null }>("/api/calc/rng-status")
+      .then((st) => {
+        if (calcSeedRef.current !== null && st.base_seed === null) {
+          setStatusMsg("Server RNG session stream reset after restart/sleep; RNG Base cleared.");
+        }
+        setCalcSeed(st.base_seed);
+      })
+      .catch(() => {});
+  }, []);
+
+  useEffect(() => {
+    syncRngStatus();
+    window.addEventListener("focus", syncRngStatus);
+    return () => window.removeEventListener("focus", syncRngStatus);
+  }, [syncRngStatus]);
   const [activeTool, setActiveTool] = useState<AnalysisToolId | null>(null);
   const [activeWsTool, setActiveWsTool] = useState<WorksheetToolId | null>(null);
   const [showExportDialog, setShowExportDialog] = useState<boolean>(false);
@@ -2647,7 +2667,7 @@ export const App: React.FC = () => {
           )}
         </span>
         <span>
-          {calcSeed !== null ? `RNG Base: ${calcSeed} • ` : ""}
+          {calcSeed !== null ? `RNG Base: ${calcSeed} (Session) • ` : ""}
           {isDirty ? "Unsaved • " : ""}
           {activeWs.name} • {populatedRowCount} populated rows × {activeWs.columns.length} cols
         </span>

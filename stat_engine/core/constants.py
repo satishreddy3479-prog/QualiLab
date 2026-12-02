@@ -42,7 +42,7 @@ def cached_f_ppf(p: float, dfn: float, dfd: float) -> float:
     return float(stats.f.ppf(p, dfn, dfd))
 
 
-@functools.lru_cache(maxsize=128)
+@functools.lru_cache(maxsize=16)
 def cached_benard_beta_bounds(
     n: int, confidence: float
 ) -> tuple[tuple[float, ...], tuple[float, ...], tuple[float, ...], tuple[float, ...]]:

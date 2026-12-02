@@ -16,6 +16,10 @@ interface PredictionRowResult {
   pi_low: number;
   pi_high: number;
   original_scale_fit?: number | null;
+  original_scale_median_ci_low?: number | null;
+  original_scale_median_ci_high?: number | null;
+  original_scale_pi_low?: number | null;
+  original_scale_pi_high?: number | null;
 }
 
 interface PredictResponse {
@@ -23,6 +27,7 @@ interface PredictResponse {
   equation: string;
   confidence: number;
   boxcox_info?: { mode: string; lambda: number } | null;
+  original_scale_note?: string;
   predictions: PredictionRowResult[];
 }
 
@@ -38,9 +43,18 @@ export const RegressionPredictModal: React.FC<{
   onClose: () => void;
 }> = ({ payload, onClose }) => {
   const spec = (payload._modelSpec ?? {}) as Record<string, any>;
-  const contNames: string[] = Array.isArray(spec.predictor_names) ? spec.predictor_names : [];
+  const fittedSpec = (payload.fitted_spec ?? spec.fitted_spec ?? null) as Record<string, any> | null;
+  const contNames: string[] = Array.isArray(fittedSpec?.predictor_names)
+    ? fittedSpec.predictor_names
+    : Array.isArray(spec.predictor_names)
+      ? spec.predictor_names
+      : [];
   const catFactors: CatFactorMeta[] = useMemo(() => {
-    const rawCats = Array.isArray(payload.categorical_factors) ? payload.categorical_factors : [];
+    const rawCats = Array.isArray(payload.categorical_factors)
+      ? payload.categorical_factors
+      : Array.isArray(fittedSpec?.categorical_meta)
+        ? fittedSpec.categorical_meta
+        : [];
     if (rawCats.length > 0) return rawCats;
     const names: string[] = Array.isArray(spec.categorical_names) ? spec.categorical_names : [];
     const cols: unknown[][] = Array.isArray(spec.categorical_predictors) ? spec.categorical_predictors : [];
@@ -54,10 +68,14 @@ export const RegressionPredictModal: React.FC<{
       ).sort();
       return { name: nm, levels };
     });
-  }, [payload.categorical_factors, spec.categorical_names, spec.categorical_predictors]);
+  }, [payload.categorical_factors, fittedSpec, spec.categorical_names, spec.categorical_predictors]);
 
   const [contRows, setContRows] = useState<string[][]>(() => [
     contNames.map((_, ci) => {
+      const meanPreset = fittedSpec?.predictor_means?.[ci];
+      if (typeof meanPreset === "number" && Number.isFinite(meanPreset)) {
+        return String(Number(meanPreset.toFixed(4)));
+      }
       const col = (spec.predictors?.[ci] ?? []) as unknown[];
       const nums = col.map(Number).filter((x) => Number.isFinite(x));
       if (nums.length === 0) return "0";
@@ -117,7 +135,13 @@ export const RegressionPredictModal: React.FC<{
       );
 
       const res = await postStat<PredictResponse>("/api/regression/predict", {
-        ...spec,
+        ...(fittedSpec
+          ? {
+              fitted_spec: fittedSpec,
+              response_name: spec.response_name ?? payload.response ?? "Y",
+              ...(spec.reference_levels ? { reference_levels: spec.reference_levels } : {}),
+            }
+          : spec),
         confidence: confVal,
         new_continuous,
         new_categorical,
@@ -238,6 +262,11 @@ export const RegressionPredictModal: React.FC<{
           {result && Array.isArray(result.predictions) && (
             <div>
               <div className="mt-section-title">Predicted Values ({confDisplay}% Intervals)</div>
+              {result.original_scale_note && (
+                <div className="subdialog-result-note" style={{ fontSize: 11.5, marginBottom: 6 }}>
+                  {result.original_scale_note}
+                </div>
+              )}
               <table className="mt-table">
                 <thead>
                   <tr>
@@ -246,7 +275,9 @@ export const RegressionPredictModal: React.FC<{
                     <th className="num">SE Fit</th>
                     <th className="num">{confDisplay}% CI</th>
                     <th className="num">{confDisplay}% PI</th>
-                    {result.boxcox_info && <th className="num">Original Scale Fit</th>}
+                    {result.boxcox_info && <th className="num">Orig Fit (Med)</th>}
+                    {result.boxcox_info && <th className="num">Orig {confDisplay}% Med CI</th>}
+                    {result.boxcox_info && <th className="num">Orig {confDisplay}% PI</th>}
                   </tr>
                 </thead>
                 <tbody>
@@ -258,6 +289,20 @@ export const RegressionPredictModal: React.FC<{
                       <td className="num">({fmt(pr.ci_low)}, {fmt(pr.ci_high)})</td>
                       <td className="num">({fmt(pr.pi_low)}, {fmt(pr.pi_high)})</td>
                       {result.boxcox_info && <td className="num">{fmt(pr.original_scale_fit)}</td>}
+                      {result.boxcox_info && (
+                        <td className="num">
+                          {pr.original_scale_median_ci_low != null && pr.original_scale_median_ci_high != null
+                            ? `(${fmt(pr.original_scale_median_ci_low)}, ${fmt(pr.original_scale_median_ci_high)})`
+                            : "*"}
+                        </td>
+                      )}
+                      {result.boxcox_info && (
+                        <td className="num">
+                          {pr.original_scale_pi_low != null && pr.original_scale_pi_high != null
+                            ? `(${fmt(pr.original_scale_pi_low)}, ${fmt(pr.original_scale_pi_high)})`
+                            : "*"}
+                        </td>
+                      )}
                     </tr>
                   ))}
                 </tbody>

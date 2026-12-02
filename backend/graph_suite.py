@@ -10,12 +10,14 @@ import math
 from typing import Any, Literal, Sequence
 
 import numpy as np
-from scipy import optimize, stats
+from scipy import optimize, special, stats
 
 from stat_engine.capability.nonnormal import _anderson_darling_from_cdf, _fit_single_dist
 from stat_engine.core.validation import ValidationError, parse_numeric_series
 from stat_engine.data_calc.prob_calc import build_probability_distribution
 from stat_engine.descriptive.stats import anderson_darling_normal
+
+_MAX_PROB_PLOT_N = 100_000
 
 
 def _weibull_percentile(sorted_arr: np.ndarray, p: float) -> float:
@@ -202,8 +204,355 @@ ProbPlotDist = Literal[
 ]
 
 
-def _fit_threshold_distribution(arr: np.ndarray, distribution: str) -> tuple[Any, dict[str, float]]:
-    """Estimate valid threshold (< min(arr)) and scale/shape parameters via bounded profile MLE."""
+def _stephens_table_pvalue(a2_adj: float, pairs: Sequence[tuple[float, float]]) -> float:
+    """Monotone log-probability interpolation/extrapolation on Stephens (1986) AD* critical tables."""
+    if not math.isfinite(a2_adj) or a2_adj <= 0.0:
+        return 1.0
+    if a2_adj <= pairs[0][0]:
+        # Smooth upward monotone tail below largest-p breakpoint (a2 -> 0 => p -> 1)
+        x0, p0 = pairs[0]
+        return float(min(0.9999, 1.0 - (1.0 - p0) * (a2_adj / max(x0, 1e-12)) ** 1.5))
+    for idx in range(len(pairs) - 1):
+        x0, p0 = pairs[idx]
+        x1, p1 = pairs[idx + 1]
+        if a2_adj <= x1:
+            t = (a2_adj - x0) / max(x1 - x0, 1e-12)
+            lp = (1.0 - t) * math.log(p0) + t * math.log(p1)
+            return float(min(1.0, max(0.0, math.exp(lp))))
+    # Upper-tail log-linear extrapolation beyond smallest table p-value
+    x_prev, p_prev = pairs[-2]
+    x_last, p_last = pairs[-1]
+    slope = (math.log(p_last) - math.log(p_prev)) / max(x_last - x_prev, 1e-12)
+    return float(min(p_last, max(0.0, math.exp(math.log(p_last) + slope * (a2_adj - x_last)))))
+
+
+# Stephens (1986) D'Agostino & Stephens goodness-of-fit AD* tables for estimated parameters:
+# Exponential Case 2 (unknown scale, Table 4.11): A2* = A2 * (1 + 0.6/n)
+_STEPHENS_EXP_1P: tuple[tuple[float, float], ...] = (
+    (0.440, 0.50),
+    (0.736, 0.25),
+    (0.916, 0.15),
+    (1.062, 0.10),
+    (1.321, 0.05),
+    (1.591, 0.025),
+    (1.959, 0.01),
+    (2.244, 0.005),
+)
+# Extreme Value / Weibull Case 3 (unknown loc & scale, Table 4.17): A2* = A2 * (1 + 0.2/sqrt(n))
+_STEPHENS_EV_2P: tuple[tuple[float, float], ...] = (
+    (0.340, 0.50),
+    (0.474, 0.25),
+    (0.562, 0.15),
+    (0.637, 0.10),
+    (0.757, 0.05),
+    (0.877, 0.025),
+    (1.038, 0.01),
+    (1.160, 0.005),
+)
+# Logistic / Loglogistic Case 3 (unknown loc & scale, Table 4.22): A2* = A2 * (1 + 0.25/n)
+_STEPHENS_LOGISTIC_2P: tuple[tuple[float, float], ...] = (
+    (0.310, 0.50),
+    (0.426, 0.25),
+    (0.506, 0.15),
+    (0.563, 0.10),
+    (0.660, 0.05),
+    (0.769, 0.025),
+    (0.906, 0.01),
+    (1.010, 0.005),
+)
+
+
+def _estimated_ad_pvalue(
+    distribution: str,
+    x_sorted: np.ndarray,
+    ad_stat: float,
+) -> tuple[float | None, str, str | None]:
+    """Compute parameter-estimated Anderson-Darling p-value without using known-parameter KS."""
+    n = int(x_sorted.size)
+    if distribution == "normal":
+        res = anderson_darling_normal(x_sorted)
+        return float(res.p_value), "stephens_1986_normal", None
+    if distribution == "lognormal":
+        res = anderson_darling_normal(np.log(x_sorted))
+        return float(res.p_value), "stephens_1986_lognormal", None
+    if distribution == "exponential":
+        a2_adj = ad_stat * (1.0 + 0.6 / n)
+        return _stephens_table_pvalue(a2_adj, _STEPHENS_EXP_1P), "stephens_1986_exponential_1p", None
+    if distribution == "exponential_2p":
+        # Sukhatme's theorem: ordered positive spacings x_(2..n) - x_(1) are iid Exp(0, scale) on n-1 pts
+        spacings = x_sorted[1:] - x_sorted[0]
+        if spacings.size < 4 or float(np.mean(spacings)) <= 0.0:
+            return None, "omitted_insufficient_or_tied_spacings", (
+                "AD p-value omitted due to tied minimum values or n < 5."
+            )
+        scale_sp = float(np.mean(spacings))
+        ad_sp = _anderson_darling_from_cdf(stats.expon.cdf(spacings, loc=0.0, scale=scale_sp))
+        a2_adj = ad_sp * (1.0 + 0.6 / float(spacings.size))
+        return _stephens_table_pvalue(a2_adj, _STEPHENS_EXP_1P), "sukhatme_stephens_exponential_2p", None
+    if distribution in ("weibull", "smallest_extreme_value", "largest_extreme_value"):
+        a2_adj = ad_stat * (1.0 + 0.2 / math.sqrt(n))
+        return _stephens_table_pvalue(a2_adj, _STEPHENS_EV_2P), "stephens_1986_extreme_value_2p", None
+    if distribution in ("logistic", "loglogistic"):
+        a2_adj = ad_stat * (1.0 + 0.25 / n)
+        return _stephens_table_pvalue(a2_adj, _STEPHENS_LOGISTIC_2P), "stephens_1986_logistic_2p", None
+    return (
+        None,
+        "omitted_estimated_threshold_or_shape",
+        "AD p-value omitted (*) for estimated shape/threshold parameters (Minitab convention; compare AD directly).",
+    )
+
+
+def _gamma_2p_profile(y: np.ndarray) -> tuple[float, float, float] | None:
+    """Exact O(n) sufficient-statistic Newton-Raphson MLE for 2-parameter Gamma given shifted y > 0."""
+    y_bar = float(np.mean(y))
+    mean_lny = float(np.mean(np.log(y)))
+    if not (math.isfinite(y_bar) and math.isfinite(mean_lny) and y_bar > 0.0):
+        return None
+    diff_s = math.log(y_bar) - mean_lny
+    if not (math.isfinite(diff_s) and diff_s > 1e-12):
+        return None
+    alpha = (3.0 - diff_s + math.sqrt((diff_s - 3.0) ** 2 + 24.0 * diff_s)) / (12.0 * diff_s)
+    for _ in range(14):
+        if not (math.isfinite(alpha) and alpha > 1e-5):
+            return None
+        f = math.log(alpha) - float(special.digamma(alpha)) - diff_s
+        fp = 1.0 / alpha - float(special.polygamma(1, alpha))
+        if not (math.isfinite(fp) and abs(fp) > 1e-15):
+            break
+        step = f / fp
+        alpha = max(1e-6, alpha - step)
+        if abs(step) <= 1e-11 * alpha:
+            break
+    if not (math.isfinite(alpha) and alpha > 1e-4):
+        return None
+    scale = y_bar / alpha
+    if not (math.isfinite(scale) and scale > 1e-12):
+        return None
+    n_val = float(y.size)
+    ll = n_val * ((alpha - 1.0) * mean_lny - alpha - alpha * math.log(scale) - float(special.gammaln(alpha)))
+    if not math.isfinite(ll):
+        return None
+    return float(alpha), float(scale), float(ll)
+
+
+def _loglogistic_ll(z: np.ndarray, mu: float, tau: float, sum_z: float) -> float:
+    """Evaluate exact 2-parameter Log-Logistic log-likelihood in (mu, tau=log(scale_sigma))."""
+    s = math.exp(tau)
+    u = (z - mu) / s
+    au = np.abs(u)
+    return -float(z.size) * tau - sum_z - float(np.sum(au + 2.0 * np.log1p(np.exp(-au))))
+
+
+def _loglogistic_2p_profile(y: np.ndarray) -> tuple[float, float, float] | None:
+    """Convergent vectorized Armijo-backtracked Newton-Raphson MLE on log(y) ~ Logistic(mu, s)."""
+    z = np.log(y)
+    n_val = float(z.size)
+    sum_z = float(np.sum(z))
+    mu = float(np.median(z))
+    iqr = float(np.percentile(z, 75) - np.percentile(z, 25))
+    s0 = max(iqr / (2.0 * math.log(3.0)), float(np.std(z, ddof=0)) * math.sqrt(3.0) / math.pi)
+    if not (math.isfinite(mu) and math.isfinite(s0) and s0 > 1e-8):
+        return None
+    tau = math.log(s0)
+    if not (-20.0 < tau < 20.0):
+        return None
+    ll = _loglogistic_ll(z, mu, tau, sum_z)
+    if not math.isfinite(ll):
+        return None
+
+    converged = False
+    for _ in range(50):
+        s = math.exp(tau)
+        u = (z - mu) / s
+        th = np.tanh(0.5 * u)
+        g_mu = float(np.sum(th)) / s
+        g_tau = -n_val + float(np.sum(u * th))
+        if max(abs(g_mu) * s, abs(g_tau)) < 1e-9 * n_val:
+            converged = True
+            break
+        w = 0.5 * (1.0 - th * th)
+        h_mm = -float(np.sum(w)) / (s * s)
+        h_mt = -g_mu - float(np.sum(u * w)) / s
+        h_tt = -float(np.sum(u * th)) - float(np.sum(u * u * w))
+        det = h_mm * h_tt - h_mt * h_mt
+        if det > 1e-18 and h_mm < 0.0 and h_tt < 0.0:
+            d_mu = -(h_tt * g_mu - h_mt * g_tau) / det
+            d_tau = -(-h_mt * g_mu + h_mm * g_tau) / det
+        else:
+            d_mu = g_mu * (s * s) / max(1.0, n_val)
+            d_tau = g_tau / max(1.0, n_val)
+        slope = g_mu * d_mu + g_tau * d_tau
+        if slope <= 0.0:
+            d_mu = g_mu * (s * s) / max(1.0, n_val)
+            d_tau = g_tau / max(1.0, n_val)
+            slope = g_mu * d_mu + g_tau * d_tau
+        max_step = max(abs(d_mu) / max(1e-6, s), abs(d_tau))
+        alpha = min(1.0, 2.0 / max_step) if max_step > 2.0 else 1.0
+        accepted = False
+        for _bt in range(25):
+            mu_try = mu + alpha * d_mu
+            tau_try = tau + alpha * d_tau
+            if -20.0 < tau_try < 20.0 and math.isfinite(mu_try):
+                ll_try = _loglogistic_ll(z, mu_try, tau_try, sum_z)
+                if math.isfinite(ll_try) and ll_try >= ll + 1e-4 * alpha * slope - 1e-12:
+                    mu, tau, ll = mu_try, tau_try, ll_try
+                    accepted = True
+                    break
+            alpha *= 0.5
+        if not accepted:
+            break
+
+    if not converged:
+        res_opt = optimize.minimize(
+            lambda p: -_loglogistic_ll(z, float(p[0]), float(p[1]), sum_z),
+            [mu, tau],
+            method="BFGS",
+        )
+        if not res_opt.success or not (-20.0 < float(res_opt.x[1]) < 20.0):
+            return None
+        mu, tau = float(res_opt.x[0]), float(res_opt.x[1])
+        ll = -float(res_opt.fun)
+
+    s = math.exp(tau)
+    shape = 1.0 / s
+    scale = math.exp(mu)
+    if not (math.isfinite(ll) and math.isfinite(shape) and math.isfinite(scale) and shape > 1e-4 and scale > 1e-12):
+        return None
+    return float(shape), float(scale), float(ll)
+
+
+def _weibull_2p_profile(y: np.ndarray) -> tuple[float, float, float] | None:
+    """Exact overflow-safe 2-parameter Weibull profile MLE for shifted y > 0."""
+    z = np.log(y)
+    z_bar = float(np.mean(z))
+    zp = z - z_bar
+    n_val = float(y.size)
+    sd = float(np.std(zp, ddof=0))
+    if not (math.isfinite(sd) and sd > 1e-12):
+        return None
+    zp_max = float(np.max(zp))
+    c = max(0.05, min(500.0, math.pi / (math.sqrt(6.0) * sd)))
+
+    def _score_eval(cc: float) -> tuple[float, float, float, np.ndarray]:
+        scaled = cc * zp
+        m = float(np.max(scaled))
+        w_unnorm = np.exp(scaled - m)
+        w = w_unnorm / float(np.sum(w_unnorm))
+        ez = float(np.sum(w * zp))
+        var_w = max(0.0, float(np.sum(w * (zp ** 2))) - ez * ez)
+        return 1.0 / cc - ez, var_w, m, w_unnorm
+
+    for _ in range(25):
+        g_val, var_w, _, _ = _score_eval(c)
+        if abs(g_val) < 1e-11:
+            break
+        gp = -1.0 / (c * c) - var_w
+        if not (math.isfinite(gp) and gp < -1e-18):
+            break
+        c_new = c - g_val / gp
+        c = 0.5 * c if c_new <= 0.0 else c_new
+
+    g_val, _, m, w_unnorm = _score_eval(c)
+    if not math.isfinite(g_val) or abs(g_val) > 1e-6:
+        lo_u = math.log(1e-4)
+        hi_u = math.log(max(1000.0, 10.0 / max(zp_max, 1e-6)))
+        try:
+            u_opt = optimize.brentq(lambda u: _score_eval(math.exp(u))[0], lo_u, hi_u, xtol=1e-11)
+        except Exception:
+            return None
+        c = math.exp(float(u_opt))
+        _, _, m, w_unnorm = _score_eval(c)
+
+    log_mean_exp = m + math.log(float(np.mean(w_unnorm)))
+    scale = math.exp(z_bar + log_mean_exp / c)
+    ll = n_val * (math.log(c) - log_mean_exp - z_bar - 1.0)
+    if not (math.isfinite(c) and math.isfinite(scale) and math.isfinite(ll) and c > 1e-4 and scale > 1e-12):
+        return None
+    return float(c), float(scale), float(ll)
+
+
+def _optimize_identifiable_3p_threshold(
+    arr: np.ndarray,
+    label: str,
+    profile_eval: Any,
+    lo_bound: float,
+    hi_bound: float,
+    x_min: float,
+    span: float,
+) -> tuple[float, Any]:
+    """Scan profile log-likelihood across scales to enforce true interior threshold identifiability."""
+    eps_min = max(1e-6 * span, 1e-9 * max(1.0, abs(x_min)))
+    eps_max = x_min - lo_bound
+    deltas = np.geomspace(eps_min, eps_max, 56)
+    grid = x_min - deltas[::-1]
+
+    vals: list[float] = []
+    fit_cache: dict[float, Any] = {}
+    for th_raw in grid:
+        th = float(th_raw)
+        res = profile_eval(th)
+        if res is None:
+            vals.append(-1e30)
+        else:
+            vals.append(res[0])
+            fit_cache[th] = res[1]
+
+    valid_pts = [(float(g), v) for g, v in zip(grid, vals) if v > -1e29]
+    peaks: list[tuple[float, int]] = []
+    for k in range(1, len(grid) - 1):
+        if (
+            vals[k] > -1e29
+            and vals[k - 1] > -1e29
+            and vals[k + 1] > -1e29
+            and vals[k] > vals[k - 1]
+            and vals[k] >= vals[k + 1]
+        ):
+            peaks.append((vals[k], k))
+
+    if not peaks:
+        if not valid_pts:
+            raise ValidationError(f"{label} likelihood evaluation failed across the valid threshold support (< min(data)).")
+        if valid_pts[0][1] >= valid_pts[-1][1]:
+            raise ValidationError(
+                f"{label} threshold parameter is statistically unidentifiable for this dataset "
+                "(profile log-likelihood increases monotonically as threshold -> -infinity; sample appears symmetric or left-skewed). "
+                "Fit a symmetric or 2-parameter distribution instead."
+            )
+        raise ValidationError(
+            f"{label} threshold MLE collapsed to the upper support boundary min(data) without an interior maximum "
+            "(boundary likelihood singularity from tied minimum observations, extreme right outlier, or shape <= 1)."
+        )
+
+    best_k = max(peaks, key=lambda item: item[0])[1]
+    b_lo = float(grid[best_k - 1])
+    b_hi = float(grid[best_k + 1])
+
+    def _neg_ll(th: float) -> float:
+        res = profile_eval(float(th))
+        return -res[0] if res is not None else 1e30
+
+    opt = optimize.minimize_scalar(_neg_ll, bounds=(b_lo, b_hi), method="bounded", options={"xatol": 1e-7 * max(1.0, span)})
+    theta = float(opt.x)
+    final_res = profile_eval(theta)
+    if not opt.success or opt.fun >= 1e29 or final_res is None or theta >= x_min:
+        raise ValidationError(f"{label} MLE failed to converge to a valid interior threshold < min(data).")
+    # Guard against inferior local bumps dominated by threshold -> -infinity asymptote
+    if valid_pts and final_res[0] <= valid_pts[0][1]:
+        raise ValidationError(
+            f"{label} threshold parameter is statistically unidentifiable for this dataset "
+            "(profile log-likelihood as threshold -> -infinity dominates local interior candidates). "
+            "Fit a symmetric or 2-parameter distribution instead."
+        )
+    # Guard against boundary pinning inside the bracket itself
+    if abs(theta - lo_bound) <= 1e-4 * span or abs(hi_bound - theta) <= 1e-6 * span:
+        raise ValidationError(
+            f"{label} threshold estimate pinned to search boundary ({theta:.4g}); distribution threshold is weakly identified."
+        )
+    return theta, final_res[1]
+
+
+def _fit_threshold_distribution(arr: np.ndarray, distribution: str) -> tuple[Any, dict[str, Any]]:
+    """Estimate valid threshold (< min(arr)) and scale/shape parameters via identifiable profile MLE."""
     x_min = float(np.min(arr))
     span = float(np.ptp(arr))
     if span <= 0.0 or not math.isfinite(span):
@@ -226,79 +575,82 @@ def _fit_threshold_distribution(arr: np.ndarray, distribution: str) -> tuple[Any
     if not (lo_bound < hi_bound):
         raise ValidationError(f"Degenerate data span prevents fitting '{distribution}'.")
 
-    if distribution == "lognormal_3p":
-        def _neg_ll(theta: float) -> float:
+    if distribution == "weibull_3p":
+        def _eval_wb(theta: float) -> tuple[float, tuple[float, float]] | None:
             y = arr - theta
             if np.any(y <= 0.0):
-                return 1e30
-            ly = np.log(y)
-            sd = float(np.std(ly, ddof=0))
-            if sd <= 1e-8 or not math.isfinite(sd):
-                return 1e30
-            n_val = float(y.size)
-            ll = -n_val * math.log(sd) - 0.5 * n_val - 0.5 * n_val * math.log(2.0 * math.pi) - float(np.sum(ly))
-            return -ll if math.isfinite(ll) else 1e30
+                return None
+            res = _weibull_2p_profile(y)
+            if res is None:
+                return None
+            shape, scale, ll = res
+            return ll, (shape, scale)
 
-        opt = optimize.minimize_scalar(_neg_ll, bounds=(lo_bound, hi_bound), method="bounded")
-        theta = float(opt.x)
-        y = arr - theta
-        if not opt.success or opt.fun >= 1e29 or theta >= x_min or np.any(y <= 0.0):
-            raise ValidationError("3-Parameter Lognormal MLE failed to converge to a valid threshold < min(data).")
-        ly = np.log(y)
-        mu = float(np.mean(ly))
-        sigma = float(np.std(ly, ddof=1))
-        if not (math.isfinite(mu) and math.isfinite(sigma) and sigma > 0.0):
-            raise ValidationError("Invalid 3-Parameter Lognormal parameter estimates.")
+        theta, (shape, scale) = _optimize_identifiable_3p_threshold(
+            arr, "3-Parameter Weibull", _eval_wb, lo_bound, hi_bound, x_min, span
+        )
+        if shape <= 1.0 + 1e-4:
+            raise ValidationError(
+                "3-Parameter Weibull threshold MLE collapsed to a non-regular boundary regime "
+                "(shape <= 1 causes unbounded density at min(data)); fit 2-Parameter Weibull or Exponential instead."
+            )
+        dist = stats.weibull_min(c=float(shape), loc=theta, scale=float(scale))
+        return dist, {"shape": float(shape), "scale": float(scale), "threshold": theta}
+
+    if distribution == "lognormal_3p":
+        n_val = float(arr.size)
+
+        def _eval_ln(theta: float) -> tuple[float, tuple[float, float]] | None:
+            y = arr - theta
+            if np.any(y <= 0.0):
+                return None
+            ly = np.log(y)
+            mu = float(np.mean(ly))
+            sigma = float(np.std(ly, ddof=0))
+            if not (math.isfinite(mu) and math.isfinite(sigma) and sigma > 1e-8):
+                return None
+            ll = -n_val * math.log(sigma) - 0.5 * n_val - 0.5 * n_val * math.log(2.0 * math.pi) - float(np.sum(ly))
+            if not math.isfinite(ll):
+                return None
+            return ll, (mu, sigma)
+
+        theta, (mu, sigma) = _optimize_identifiable_3p_threshold(
+            arr, "3-Parameter Lognormal", _eval_ln, lo_bound, hi_bound, x_min, span
+        )
         dist = stats.lognorm(s=sigma, loc=theta, scale=math.exp(mu))
         return dist, {"location_mu": mu, "scale_sigma": sigma, "threshold": theta}
 
     if distribution == "gamma_3p":
-        def _neg_ll_gamma(theta: float) -> float:
+        def _eval_gm(theta: float) -> tuple[float, tuple[float, float]] | None:
             y = arr - theta
             if np.any(y <= 0.0):
-                return 1e30
-            try:
-                shape, _l, scale = stats.gamma.fit(y, floc=0)
-                if not (math.isfinite(shape) and math.isfinite(scale) and shape > 1e-4 and scale > 1e-12):
-                    return 1e30
-                ll = float(np.sum(stats.gamma.logpdf(y, a=shape, loc=0.0, scale=scale)))
-                return -ll if math.isfinite(ll) else 1e30
-            except Exception:
-                return 1e30
+                return None
+            res = _gamma_2p_profile(y)
+            if res is None:
+                return None
+            shape, scale, ll = res
+            return ll, (shape, scale)
 
-        opt = optimize.minimize_scalar(_neg_ll_gamma, bounds=(lo_bound, hi_bound), method="bounded")
-        theta = float(opt.x)
-        y = arr - theta
-        if not opt.success or opt.fun >= 1e29 or theta >= x_min or np.any(y <= 0.0):
-            raise ValidationError("3-Parameter Gamma MLE failed to converge to a valid threshold < min(data).")
-        shape, _l, scale = stats.gamma.fit(y, floc=0)
-        if not (math.isfinite(shape) and math.isfinite(scale) and shape > 0.0 and scale > 0.0):
-            raise ValidationError("Invalid 3-Parameter Gamma parameter estimates.")
+        theta, (shape, scale) = _optimize_identifiable_3p_threshold(
+            arr, "3-Parameter Gamma", _eval_gm, lo_bound, hi_bound, x_min, span
+        )
         dist = stats.gamma(a=float(shape), loc=theta, scale=float(scale))
         return dist, {"shape": float(shape), "scale": float(scale), "threshold": theta}
 
     if distribution == "loglogistic_3p":
-        def _neg_ll_loglog(theta: float) -> float:
+        def _eval_llog(theta: float) -> tuple[float, tuple[float, float]] | None:
             y = arr - theta
             if np.any(y <= 0.0):
-                return 1e30
-            try:
-                shape, _l, scale = stats.fisk.fit(y, floc=0)
-                if not (math.isfinite(shape) and math.isfinite(scale) and shape > 1e-4 and scale > 1e-12):
-                    return 1e30
-                ll = float(np.sum(stats.fisk.logpdf(y, c=shape, loc=0.0, scale=scale)))
-                return -ll if math.isfinite(ll) else 1e30
-            except Exception:
-                return 1e30
+                return None
+            res = _loglogistic_2p_profile(y)
+            if res is None:
+                return None
+            shape, scale, ll = res
+            return ll, (shape, scale)
 
-        opt = optimize.minimize_scalar(_neg_ll_loglog, bounds=(lo_bound, hi_bound), method="bounded")
-        theta = float(opt.x)
-        y = arr - theta
-        if not opt.success or opt.fun >= 1e29 or theta >= x_min or np.any(y <= 0.0):
-            raise ValidationError("3-Parameter Loglogistic MLE failed to converge to a valid threshold < min(data).")
-        shape, _l, scale = stats.fisk.fit(y, floc=0)
-        if not (math.isfinite(shape) and math.isfinite(scale) and shape > 0.0 and scale > 0.0):
-            raise ValidationError("Invalid 3-Parameter Loglogistic parameter estimates.")
+        theta, (shape, scale) = _optimize_identifiable_3p_threshold(
+            arr, "3-Parameter Loglogistic", _eval_llog, lo_bound, hi_bound, x_min, span
+        )
         dist = stats.fisk(c=float(shape), loc=theta, scale=float(scale))
         return dist, {
             "location_mu": float(math.log(scale)),
@@ -317,10 +669,10 @@ def compute_multi_probability_plot(
     distribution: ProbPlotDist = "normal",
     confidence: float = 0.95,
 ) -> dict[str, Any]:
-    """Compute Minitab-style Probability Plot for 10 distributions (incl. 3-P Weibull & SEV/LEV).
+    """Compute Minitab-style Probability Plot for 14 distributions (incl. 3P & SEV/LEV).
 
     Uses exact Benard median ranks (i - 0.3)/(n + 0.4), Beta order-statistic confidence bands,
-    and verified stat_engine Anderson-Darling / Kolmogorov-Smirnov metrics.
+    identifiable shifted-threshold MLE, and parameter-estimated Anderson-Darling GOF methodology.
     """
     arr, n_missing = parse_numeric_series(
         values,
@@ -328,11 +680,15 @@ def compute_multi_probability_plot(
         min_valid=4,
         require_nonzero_variance=True,
     )
+    n = int(arr.size)
+    if n > _MAX_PROB_PLOT_N:
+        raise ValidationError(
+            f"Probability plot supports up to {_MAX_PROB_PLOT_N:,} valid observations; received {n:,}."
+        )
     if not (0.5 < confidence < 0.9999):
         raise ValidationError("Confidence level must be between 0.50 and 0.9999.")
 
     x_sorted = np.sort(arr)
-    n = int(arr.size)
     i = np.arange(1, n + 1, dtype=np.float64)
     p_ranks = (i - 0.3) / (n + 0.4)
     z_ranks = stats.norm.ppf(p_ranks)
@@ -350,45 +706,29 @@ def compute_multi_probability_plot(
         sigma = float(np.std(arr, ddof=1))
         dist = stats.norm(loc=mu, scale=sigma)
         ad_stat = ad_res.a2_adjusted
-        p_val = ad_res.p_value
+        p_val, p_method, p_note = ad_res.p_value, "stephens_1986_normal", None
         params = {"mean": mu, "stdev": sigma}
     elif distribution in ("weibull", "lognormal", "exponential", "gamma", "logistic", "loglogistic"):
         fit = _fit_single_dist(arr, distribution)
         params = fit["params"]
         ad_stat = float(fit["ad"])
-        p_val = fit["ks_p_value"]
         dist = fit["dist_obj"]
-    elif distribution == "weibull_3p":
-        try:
-            shape_3p, loc_3p, scale_3p = stats.weibull_min.fit(arr, loc=float(np.min(arr)) - 0.05 * float(np.ptp(arr)))
-            if not (math.isfinite(shape_3p) and math.isfinite(scale_3p) and scale_3p > 0 and loc_3p < float(np.min(arr))):
-                raise ValueError("Invalid 3P Weibull MLE")
-        except Exception:
-            loc_3p = float(np.min(arr)) - 0.01 * float(np.ptp(arr))
-            shape_3p, _l, scale_3p = stats.weibull_min.fit(arr, floc=loc_3p)
-        dist = stats.weibull_min(c=float(shape_3p), loc=float(loc_3p), scale=float(scale_3p))
-        ad_stat = _anderson_darling_from_cdf(dist.cdf(x_sorted))
-        _ks_stat, ks_p = stats.kstest(x_sorted, dist.cdf)
-        p_val = float(ks_p)
-        params = {"shape": float(shape_3p), "scale": float(scale_3p), "threshold": float(loc_3p)}
-    elif distribution in ("lognormal_3p", "exponential_2p", "gamma_3p", "loglogistic_3p"):
+        p_val, p_method, p_note = _estimated_ad_pvalue(distribution, x_sorted, ad_stat)
+    elif distribution in ("weibull_3p", "lognormal_3p", "exponential_2p", "gamma_3p", "loglogistic_3p"):
         dist, params = _fit_threshold_distribution(arr, distribution)
         ad_stat = _anderson_darling_from_cdf(dist.cdf(x_sorted))
-        _ks_stat, ks_p = stats.kstest(x_sorted, dist.cdf)
-        p_val = float(ks_p)
+        p_val, p_method, p_note = _estimated_ad_pvalue(distribution, x_sorted, ad_stat)
     elif distribution == "smallest_extreme_value":
         loc_sev, scale_sev = stats.gumbel_l.fit(arr)
         dist = stats.gumbel_l(loc=float(loc_sev), scale=float(scale_sev))
         ad_stat = _anderson_darling_from_cdf(dist.cdf(x_sorted))
-        _ks_stat, ks_p = stats.kstest(x_sorted, dist.cdf)
-        p_val = float(ks_p)
+        p_val, p_method, p_note = _estimated_ad_pvalue(distribution, x_sorted, ad_stat)
         params = {"location": float(loc_sev), "scale": float(scale_sev)}
     elif distribution == "largest_extreme_value":
         loc_lev, scale_lev = stats.gumbel_r.fit(arr)
         dist = stats.gumbel_r(loc=float(loc_lev), scale=float(scale_lev))
         ad_stat = _anderson_darling_from_cdf(dist.cdf(x_sorted))
-        _ks_stat, ks_p = stats.kstest(x_sorted, dist.cdf)
-        p_val = float(ks_p)
+        p_val, p_method, p_note = _estimated_ad_pvalue(distribution, x_sorted, ad_stat)
         params = {"location": float(loc_lev), "scale": float(scale_lev)}
     else:
         raise ValidationError(f"Unsupported distribution '{distribution}'.")
@@ -407,6 +747,8 @@ def compute_multi_probability_plot(
         "anderson_darling": {
             "ad": float(ad_stat),
             "p_value": float(p_val) if p_val is not None else None,
+            "p_value_method": p_method,
+            **({"p_value_note": p_note} if p_note else {}),
         },
         "points": {
             "x": x_sorted.tolist(),

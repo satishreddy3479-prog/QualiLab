@@ -591,6 +591,20 @@ def fit_linear_regression(
             "raw_leverage": _align(leverage),
             "raw_cook_distance": _align(cook_d),
         },
+        "fitted_spec": {
+            "response_name": response_name,
+            "equation": equation_str,
+            "predictor_names": list(predictor_names),
+            "predictor_means": [float(np.mean(x_base[:, j])) for j in range(k)],
+            "categorical_meta": cat_meta,
+            "active_specs": [cand_specs[i] for i in active_idxs],
+            "beta": beta.tolist(),
+            "xtx_inv": xtx_inv.tolist(),
+            "s": float(s),
+            "df_err": int(df_err),
+            "fit_intercept": bool(fit_intercept),
+            "boxcox_info": boxcox_info,
+        },
     }
     if _return_internal:
         result["_internal"] = {
@@ -608,7 +622,7 @@ def fit_linear_regression(
 
 
 def predict_linear_regression(
-    response: Sequence[Any],
+    response: Sequence[Any] | None = None,
     predictors: Sequence[Sequence[Any]] = (),
     new_continuous: Sequence[Sequence[Any]] = (),
     response_name: str = "Y",
@@ -629,33 +643,91 @@ def predict_linear_regression(
     fit_intercept: bool = True,
     boxcox_mode: Literal["none", "optimal", "lambda_0", "lambda_0.5", "custom"] = "none",
     boxcox_lambda: float | None = None,
+    fitted_spec: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
-    """Predict response mean CI and individual PI for new predictor settings from the fitted OLS/WLS model."""
-    fit_res = fit_linear_regression(
-        response=response,
-        predictors=predictors,
-        response_name=response_name,
-        predictor_names=predictor_names,
-        include_interactions=include_interactions,
-        include_squares=include_squares,
-        enforce_hierarchy=enforce_hierarchy,
-        stepwise_method=stepwise_method,
-        alpha_enter=alpha_enter,
-        alpha_remove=alpha_remove,
-        stepwise_criterion=stepwise_criterion,
-        weights=weights,
-        confidence=confidence,
-        fit_intercept=fit_intercept,
-        boxcox_mode=boxcox_mode,
-        boxcox_lambda=boxcox_lambda,
-        categorical_predictors=categorical_predictors,
-        categorical_names=categorical_names,
-        reference_levels=reference_levels,
-        _return_internal=True,
-    )
-    ctx = fit_res.pop("_internal")
-    k_cont = len(predictors)
-    k_cat = len(categorical_predictors or [])
+    """Predict response mean CI and individual PI for new predictor settings from fitted OLS/WLS model."""
+    if not (0.5 <= confidence < 1.0):
+        raise ValidationError("Confidence level must be in [0.50, 1.0).")
+
+    if fitted_spec is not None:
+        try:
+            beta = np.asarray(fitted_spec["beta"], dtype=np.float64)
+            xtx_inv = np.asarray(fitted_spec["xtx_inv"], dtype=np.float64)
+            s = float(fitted_spec["s"])
+            df_err = int(fitted_spec["df_err"])
+            active_specs = list(fitted_spec["active_specs"])
+            cat_meta = list(fitted_spec.get("categorical_meta") or [])
+            pred_names_eff = list(fitted_spec.get("predictor_names") or [])
+            fit_int_eff = bool(fitted_spec.get("fit_intercept", True))
+            bc_info = fitted_spec.get("boxcox_info")
+            eq_str = str(fitted_spec.get("equation") or "")
+            resp_label = str(fitted_spec.get("response_name") or response_name)
+        except (KeyError, TypeError, ValueError) as exc:
+            raise ValidationError(f"Invalid fitted_spec payload for regression prediction: {exc}") from exc
+        if df_err < 1 or not math.isfinite(s) or s < 0.0:
+            raise ValidationError("Invalid fitted_spec error degrees of freedom or residual stdev.")
+        expected_p = (1 if fit_int_eff else 0) + len(active_specs)
+        if beta.shape != (expected_p,) or xtx_inv.shape != (expected_p, expected_p):
+            raise ValidationError("Incompatible fitted_spec parameter vector or covariance matrix dimensions.")
+        if reference_levels:
+            meta_by_name = {str(m["name"]): m for m in cat_meta}
+            for fname, r_lvl in reference_levels.items():
+                if fname not in meta_by_name:
+                    raise ValidationError(f"Reference factor '{fname}' is not present in fitted categorical predictors.")
+                meta_f = meta_by_name[fname]
+                if r_lvl not in meta_f["levels"]:
+                    raise ValidationError(
+                        f"Reference level '{r_lvl}' not found in fitted levels for '{fname}' ({meta_f['levels']})."
+                    )
+                if r_lvl != meta_f.get("reference"):
+                    raise ValidationError(
+                        f"Requested reference level '{r_lvl}' for '{fname}' differs from fitted model reference '{meta_f.get('reference')}'; re-fit model to change coding."
+                    )
+        t_crit = float(stats.t.ppf(1.0 - (1.0 - confidence) / 2.0, df_err))
+        ctx = {
+            "active_specs": active_specs,
+            "beta": beta,
+            "xtx_inv": xtx_inv,
+            "s": s,
+            "t_crit": t_crit,
+            "fit_intercept": fit_int_eff,
+            "predictor_names": pred_names_eff,
+            "categorical_meta": cat_meta,
+            "boxcox_info": bc_info,
+        }
+        k_cont = len(pred_names_eff)
+        k_cat = len(cat_meta)
+    else:
+        if response is None:
+            raise ValidationError("Provide either fitted_spec or raw response/predictor columns for prediction.")
+        fit_res = fit_linear_regression(
+            response=response,
+            predictors=predictors,
+            response_name=response_name,
+            predictor_names=predictor_names,
+            include_interactions=include_interactions,
+            include_squares=include_squares,
+            enforce_hierarchy=enforce_hierarchy,
+            stepwise_method=stepwise_method,
+            alpha_enter=alpha_enter,
+            alpha_remove=alpha_remove,
+            stepwise_criterion=stepwise_criterion,
+            weights=weights,
+            confidence=confidence,
+            fit_intercept=fit_intercept,
+            boxcox_mode=boxcox_mode,
+            boxcox_lambda=boxcox_lambda,
+            categorical_predictors=categorical_predictors,
+            categorical_names=categorical_names,
+            reference_levels=reference_levels,
+            _return_internal=True,
+        )
+        ctx = fit_res.pop("_internal")
+        eq_str = fit_res["equation"]
+        resp_label = response_name
+        k_cont = len(predictors)
+        k_cat = len(categorical_predictors or [])
+
     new_cat_cols = list(new_categorical or [])
     if len(new_continuous) != k_cont:
         raise ValidationError(f"Expected {k_cont} continuous prediction columns; got {len(new_continuous)}.")
@@ -677,6 +749,21 @@ def predict_linear_regression(
     active_specs = ctx["active_specs"]
     cat_meta = ctx["categorical_meta"]
     bc_info = ctx["boxcox_info"]
+
+    def _inv_bc(val: float) -> float | None:
+        if not bc_info:
+            return None
+        lam = float(bc_info["lambda"])
+        if abs(lam) < 1e-9:
+            return math.exp(val) if val < 700.0 else None
+        inner = lam * val + 1.0
+        if inner <= 0.0:
+            return None
+        try:
+            out_v = inner ** (1.0 / lam)
+        except OverflowError:
+            return None
+        return out_v if math.isfinite(out_v) else None
 
     for r in range(n_pred):
         cont_vals: list[float] = []
@@ -733,16 +820,19 @@ def predict_linear_regression(
         pi_lo = y_pred - t_crit * s * math.sqrt(1.0 + lev0)
         pi_hi = y_pred + t_crit * s * math.sqrt(1.0 + lev0)
 
-        def _inv_bc(val: float) -> float | None:
-            if not bc_info:
-                return None
-            lam = float(bc_info["lambda"])
-            if abs(lam) < 1e-9:
-                return math.exp(val) if val < 700.0 else None
-            inner = lam * val + 1.0
-            return inner ** (1.0 / lam) if inner > 0.0 else None
+        orig_fit = _inv_bc(y_pred)
+        orig_ci_lo = _inv_bc(ci_lo)
+        orig_ci_hi = _inv_bc(ci_hi)
+        orig_pi_lo = _inv_bc(pi_lo)
+        orig_pi_hi = _inv_bc(pi_hi)
 
-        rows_out.append({
+        if bc_info:
+            if orig_ci_lo is not None and orig_ci_hi is not None and orig_ci_lo > orig_ci_hi:
+                orig_ci_lo, orig_ci_hi = None, None
+            if orig_pi_lo is not None and orig_pi_hi is not None and orig_pi_lo > orig_pi_hi:
+                orig_pi_lo, orig_pi_hi = None, None
+
+        row_dict: dict[str, Any] = {
             "row": r + 1,
             "fit": y_pred,
             "se_fit": se_fit,
@@ -750,13 +840,38 @@ def predict_linear_regression(
             "ci_high": ci_hi,
             "pi_low": pi_lo,
             "pi_high": pi_hi,
-            "original_scale_fit": _inv_bc(y_pred),
-        })
+            "original_scale_fit": orig_fit,
+        }
+        if bc_info:
+            row_dict["original_scale_median_ci_low"] = (
+                orig_ci_lo if (orig_ci_lo is not None and orig_ci_hi is not None) else None
+            )
+            row_dict["original_scale_median_ci_high"] = (
+                orig_ci_hi if (orig_ci_lo is not None and orig_ci_hi is not None) else None
+            )
+            row_dict["original_scale_pi_low"] = (
+                orig_pi_lo if (orig_pi_lo is not None and orig_pi_hi is not None) else None
+            )
+            row_dict["original_scale_pi_high"] = (
+                orig_pi_hi if (orig_pi_lo is not None and orig_pi_hi is not None) else None
+            )
+            row_dict["original_scale_valid_intervals"] = (
+                row_dict["original_scale_pi_low"] is not None
+                and row_dict["original_scale_median_ci_low"] is not None
+            )
+        rows_out.append(row_dict)
 
-    return {
-        "response": response_name,
-        "equation": fit_res["equation"],
+    out_pred: dict[str, Any] = {
+        "response": resp_label,
+        "equation": eq_str,
         "confidence": confidence,
         "boxcox_info": bc_info,
         "predictions": rows_out,
     }
+    if bc_info:
+        out_pred["original_scale_note"] = (
+            "Box-Cox original-scale Fit and CI represent the monotonic inverse of the transformed "
+            "conditional median (g^-1), not the arithmetic mean (Jensen's inequality). Original-scale PI "
+            "uses exact monotone quantile inversion and is omitted (*) if a bound exits the valid domain (lambda*y + 1 > 0)."
+        )
+    return out_pred

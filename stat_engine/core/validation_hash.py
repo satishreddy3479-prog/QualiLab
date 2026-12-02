@@ -1,4 +1,4 @@
-"""Deterministic SHA-256 fingerprinting and runtime integrity verification for stat_engine/."""
+"""Deterministic SHA-256 fingerprinting and runtime integrity verification for SixSigma runtime modules."""
 
 from __future__ import annotations
 
@@ -6,6 +6,13 @@ import hashlib
 import json
 from pathlib import Path
 from typing import Any
+
+HASH_SCOPE_DIRS: tuple[str, ...] = ("stat_engine", "backend")
+HASH_SCOPE_DESCRIPTION: str = (
+    "All runtime Python modules under stat_engine/**/*.py (core, descriptive, hypothesis, "
+    "capability, spc, doe, regression, advanced_models, data_calc incl. rng_state) and "
+    "backend/*.py (api.py, graph_suite.py, importer.py, export.py)."
+)
 
 METHOD_SPECS: dict[str, str] = {
     "descriptive": "Sample Variance ddof=1; Quartiles: Weibull (n+1)p; Skewness & Excess Kurtosis: unbiased G1/G2",
@@ -56,17 +63,18 @@ _STATUS_CACHE: dict[Path, tuple[tuple[tuple[str, int], ...], int | None, dict[st
 
 
 def _engine_py_files(base_dir: Path) -> list[Path]:
-    engine_dir = base_dir / "stat_engine"
-    if not engine_dir.is_dir():
-        return []
-    return sorted(
-        (p for p in engine_dir.rglob("*.py") if "__pycache__" not in p.parts),
-        key=lambda p: p.relative_to(base_dir).as_posix(),
-    )
+    """Collect all runtime-critical Python source files across HASH_SCOPE_DIRS."""
+    collected: list[Path] = []
+    for sub in HASH_SCOPE_DIRS:
+        sub_dir = base_dir / sub
+        if not sub_dir.is_dir():
+            continue
+        collected.extend(p for p in sub_dir.rglob("*.py") if "__pycache__" not in p.parts)
+    return sorted(collected, key=lambda p: p.relative_to(base_dir).as_posix())
 
 
 def compute_engine_sha256(base_dir: Path, py_files: list[Path] | None = None) -> tuple[str, int]:
-    """Compute a deterministic SHA-256 fingerprint across all Python source files in stat_engine/."""
+    """Compute a deterministic SHA-256 fingerprint across all Python files in HASH_SCOPE_DIRS."""
     files = py_files if py_files is not None else _engine_py_files(base_dir)
     if not files:
         return "", 0
@@ -83,10 +91,10 @@ def compute_engine_sha256(base_dir: Path, py_files: list[Path] | None = None) ->
 
 
 def evaluate_validation_status(base_dir: Path) -> dict[str, Any]:
-    """Compare the live stat_engine/ SHA-256 with backend/validation_manifest.json.
+    """Compare the live runtime engine+backend SHA-256 with backend/validation_manifest.json.
 
     "verified" means: the manifest exists, every check recorded in it passed when it was built,
-    and the engine code has not changed since. The text fields state exactly what was checked.
+    and no file in HASH_SCOPE_DIRS has changed since. The text fields state exactly what was checked.
     """
     resolved_base = base_dir.resolve()
     manifest_path = resolved_base / "backend" / "validation_manifest.json"
@@ -139,10 +147,12 @@ def evaluate_validation_status(base_dir: Path) -> dict[str, Any]:
         status, label = "MODIFIED", "MODIFIED SINCE VALIDATION (re-run generate_validation_manifest.py)"
     else:
         status, label = "INCOMPLETE", "VALIDATION INCOMPLETE"
+    unique_pytest = int(pytest_info.get("unique_tests", pytest_info.get("passed", 0)))
+    total_execs = int(manifest.get("total_test_executions", pytest_info.get("total_executions", manifest.get("total_checks", 0))))
     summary = (
-        f"NIST StRD {nist_passed}/{nist_total} datasets \u00b7 "
-        f"{int(ref.get('passed', 0))}/{int(ref.get('total', 0))} hand-calculated reference cases \u00b7 "
-        f"{int(pytest_info.get('passed', 0))} automated tests"
+        f"NIST StRD {nist_passed}/{nist_total} datasets · "
+        f"{int(ref.get('passed', 0))}/{int(ref.get('total', 0))} hand-calculated reference cases · "
+        f"{unique_pytest} unique pytest tests ({total_execs} total executions)"
     )
 
     result = {
@@ -153,17 +163,26 @@ def evaluate_validation_status(base_dir: Path) -> dict[str, Any]:
         "engine_hash": expected_hash or live_hash,
         "runtime_hash": live_hash,
         "short_hash": (expected_hash or live_hash)[:8],
+        "hash_scope": manifest.get("hash_scope") or {
+            "directories": list(HASH_SCOPE_DIRS),
+            "description": HASH_SCOPE_DESCRIPTION,
+            "file_count": live_file_count,
+        },
         "build_id": str(manifest.get("build_id") or "SIG-UNKNOWN"),
         "app_version": str(manifest.get("app_version") or "0.1.0"),
         "build_timestamp": manifest.get("build_timestamp"),
         "tolerance": float(manifest.get("tolerance", 1e-3)),
         "passed_checks": int(manifest.get("passed_checks", 0)),
         "total_checks": int(manifest.get("total_checks", 0)),
+        "unique_checks_passed": int(manifest.get("unique_checks_passed", manifest.get("passed_checks", 0))),
+        "unique_checks_total": int(manifest.get("unique_checks_total", manifest.get("total_checks", 0))),
+        "total_test_executions": total_execs,
         "reference_passed": int(ref.get("passed", 0)),
         "reference_total": int(ref.get("total", 0)),
         "nist_passed": nist_passed,
         "nist_total": nist_total,
         "pytest_passed": int(pytest_info.get("passed", 0)),
+        "pytest_unique": unique_pytest,
         "engine_file_count": live_file_count or int(manifest.get("engine_file_count", 0)),
         "standards": list(manifest.get("standards") or []),
         "method_specs": manifest.get("method_specs") or METHOD_SPECS,

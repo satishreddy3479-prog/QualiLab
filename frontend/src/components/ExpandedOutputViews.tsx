@@ -1228,6 +1228,16 @@ export const ExpandedOutputView: React.FC<{ item: OutputItem }> = ({ item }) => 
             <strong>S:</strong> {fmt(p.model_summary?.s)} &nbsp;|&nbsp; <strong>R-Sq:</strong> {fmt(p.model_summary?.r_sq, 2)}% &nbsp;|&nbsp;
             <strong>R-Sq(adj):</strong> {fmt(p.model_summary?.r_sq_adj, 2)}% &nbsp;|&nbsp; <strong>R-Sq(pred):</strong> {p.model_summary?.r_sq_pred != null ? `${fmt(p.model_summary.r_sq_pred, 2)}%` : "*"}
           </div>
+          {p.unsupported_features_warning && (
+            <div className="subdialog-result-note" style={{ fontSize: 11.5, marginTop: 6 }}>
+              <strong>Model Scope Notice:</strong> {String(p.unsupported_features_warning)}
+            </div>
+          )}
+          {Array.isArray(p.model_assumptions) && p.model_assumptions.length > 0 && (
+            <div style={{ fontSize: 11.5, color: "var(--mt-text-muted)", marginTop: 6, marginBottom: 6 }}>
+              <strong>Model Assumptions:</strong> {(p.model_assumptions as string[]).join(" | ")}
+            </div>
+          )}
           {emsRows.length > 0 && (
             <>
               <div className="mt-section-title">Expected Mean Squares &amp; Variance Components (Mixed / Random GLM)</div>
@@ -1253,13 +1263,14 @@ export const ExpandedOutputView: React.FC<{ item: OutputItem }> = ({ item }) => 
               {vcRows.length > 0 && (
                 <table className="mt-table" style={{ marginBottom: 8 }}>
                   <thead>
-                    <tr><th>Variance Component</th><th className="num">VarComp</th><th className="num">% of Total</th><th className="num">StDev</th></tr>
+                    <tr><th>Variance Component</th><th className="num">VarComp</th><th className="num">Raw Est</th><th className="num">% of Total</th><th className="num">StDev</th></tr>
                   </thead>
                   <tbody>
                     {vcRows.map((v, i) => (
                       <tr key={i}>
-                        <td>{v.source}</td>
+                        <td>{v.source}{v.clamped ? " (clamped)" : ""}</td>
                         <td className="num">{fmt(v.var_comp)}</td>
+                        <td className="num">{v.raw_var_comp != null ? fmt(v.raw_var_comp) : fmt(v.var_comp)}</td>
                         <td className="num">{fmt(v.pct_total, 2)}%</td>
                         <td className="num">{fmt(v.stdev)}</td>
                       </tr>

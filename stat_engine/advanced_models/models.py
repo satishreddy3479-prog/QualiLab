@@ -298,6 +298,19 @@ def glm_anova(
     term_denom_map: dict[str, tuple[str, float, float]] = {}
     ems_note: str | None = None
     is_balanced: bool | None = None
+    model_assumptions: list[str] = [
+        "Type III Adjusted Sums of Squares using Sum-to-Zero contrasts.",
+    ]
+    unsupported_warning: str | None = None
+    cov_mixed: np.ndarray | None = None
+
+    if len(factor_names) >= 3 and include_interactions:
+        unsupported_warning = (
+            "Three-or-more-way factor interactions are not fitted in this GLM (only pairwise 2-way interactions "
+            "are included; 3-way+ interactions are pooled into Error). Validate whether higher-order interactions "
+            "are negligible before relying on EMS denominators or variance components."
+        )
+        model_assumptions.append(unsupported_warning)
 
     if random_set:
         cell_counts = Counter(
@@ -308,16 +321,74 @@ def glm_anova(
             all_cell_combos *= len(lvls)
         count_vals = list(cell_counts.values())
         is_balanced = len(cell_counts) == all_cell_combos and len(set(count_vals)) == 1
+        model_assumptions.append(
+            "Unrestricted mixed model (both fixed effects and random interactions share random interaction EMS terms)."
+        )
+        model_assumptions.append(
+            f"Design cell balance: {'Balanced' if is_balanced else 'Unbalanced'} "
+            f"(cells observed: {len(cell_counts)}/{all_cell_combos}, cell sizes {min(count_vals)}..{max(count_vals)})."
+        )
         if not is_balanced or covariate_names:
             ems_note = (
-                "Unbalanced design or covariate model with random factors: EMS variance components use effective "
-                "replicate counts and Satterthwaite synthetic denominators where needed."
+                "Unbalanced design or covariate model with random factors: Type-III EMS coefficients are derived "
+                "from exact projection matrices Q_t' Z_u and Satterthwaite synthetic denominators."
             )
 
-        # Build denominator mapping under Minitab unrestricted mixed model
-        rand_inters = [tm for tm in term_meta.values() if tm["is_interaction"] and tm["is_random"]]
-        var_comps_raw: list[tuple[str, float, float]] = []
+        # Build exact random-effect incidence matrices Z_u for every random term u
+        design_info_ems = fit.model.data.orig_exog.design_info
+        xtx_inv_ems = np.linalg.pinv(exog.T @ exog)
+        rand_terms_ordered = sorted(
+            [expr for expr in rhs_terms if expr in term_meta and term_meta[expr]["is_random"]],
+            key=lambda e: (-len(term_meta[e]["involved_facs"]), rhs_terms.index(e)),
+        )
+        Z_map: dict[str, np.ndarray] = {}
+        for u_expr in rand_terms_ordered:
+            fac_idxs_u = term_meta[u_expr]["involved_facs"]
+            row_tuples_u = list(zip(*(cat_clean[f"fac_{fi}"] for fi in fac_idxs_u)))
+            uniq_tuples_u = sorted(set(row_tuples_u))
+            Z_map[u_expr] = np.column_stack(
+                [[1.0 if rt == ut else 0.0 for rt in row_tuples_u] for ut in uniq_tuples_u]
+            )
 
+        # Compute exact Type-III EMS coefficient c[t, u] = ||Q_t' Z_u||_F^2 / df_t
+        c_matrix: dict[str, dict[str, float]] = {}
+        for expr in rhs_terms:
+            if expr not in term_meta:
+                continue
+            sl = design_info_ems.term_name_slices.get(expr)
+            if sl is None:
+                continue
+            L_t = np.zeros((sl.stop - sl.start, exog.shape[1]), dtype=np.float64)
+            for ri, ci in enumerate(range(sl.start, sl.stop)):
+                L_t[ri, ci] = 1.0
+            A_t = exog @ xtx_inv_ems @ L_t.T
+            Q_t, _ = np.linalg.qr(A_t, mode="reduced")
+            df_q = max(1, Q_t.shape[1])
+            c_matrix[expr] = {
+                u_expr: float(np.sum((Q_t.T @ Z_map[u_expr]) ** 2)) / df_q
+                for u_expr in rand_terms_ordered
+            }
+
+        def _fmt_weight_label(w_pairs: list[tuple[str, float]], w_err: float) -> str:
+            active_u = [(s, w) for s, w in w_pairs if abs(w) > 1e-6]
+            if len(active_u) == 1 and abs(active_u[0][1] - 1.0) < 1e-4 and abs(w_err) < 1e-4:
+                return active_u[0][0]
+            if not active_u:
+                return "Error"
+            parts: list[str] = []
+            for idx_p, (src_u, w_u) in enumerate(active_u):
+                coeff_str = "" if abs(w_u - 1.0) < 1e-4 else f"{abs(w_u):.3g}*"
+                term_txt = f"{coeff_str}{src_u}"
+                if idx_p == 0:
+                    parts.append(term_txt if w_u >= 0 else f"-{term_txt}")
+                else:
+                    parts.append(f"+ {term_txt}" if w_u >= 0 else f"- {term_txt}")
+            if abs(w_err) >= 1e-4:
+                e_str = "Error" if abs(abs(w_err) - 1.0) < 1e-4 else f"{abs(w_err):.3g}*Error"
+                parts.append(f"+ {e_str}" if w_err >= 0 else f"- {e_str}")
+            return " ".join(parts)
+
+        # Derive exact Type-III EMS denominators and Satterthwaite DF for every model term
         for expr in rhs_terms:
             if expr not in term_meta:
                 continue
@@ -325,29 +396,47 @@ def glm_anova(
             ms_t = float(tm["adj_ms"])
             df_t = int(tm["df"])
             t_type = "Random" if tm["is_random"] else "Fixed"
+            fac_set_t = set(tm["involved_facs"])
 
-            if not tm["involved_facs"] or tm["is_interaction"]:
-                # Covariates and 2-way interactions use Error
-                d_src, d_ms, d_df = "Error", ms_err, float(df_err)
+            if not fac_set_t:
+                # Covariates: usually orthogonal to factors, check any unbalanced leakage
+                elig_u = [u for u in rand_terms_ordered if c_matrix.get(expr, {}).get(u, 0.0) > 1e-7]
             else:
-                fi = tm["involved_facs"][0]
-                matching_inters = [it for it in rand_inters if fi in it["involved_facs"]]
-                if len(matching_inters) == 0:
-                    d_src, d_ms, d_df = "Error", ms_err, float(df_err)
-                elif len(matching_inters) == 1:
-                    it0 = matching_inters[0]
-                    d_src, d_ms, d_df = it0["source"], float(it0["adj_ms"]), float(it0["df"])
-                else:
-                    # Satterthwaite synthetic denominator: Sum(MS_inter) - (m - 1)*MS_err
-                    m_cnt = len(matching_inters)
-                    d_ms = sum(float(it["adj_ms"]) for it in matching_inters) - (m_cnt - 1) * ms_err
-                    denom_df_terms = sum(
-                        (float(it["adj_ms"]) ** 2) / max(1, int(it["df"])) for it in matching_inters
-                    ) + (((m_cnt - 1) ** 2) * (ms_err ** 2)) / max(1, df_err)
-                    d_df = (d_ms ** 2) / denom_df_terms if (d_ms > 0 and denom_df_terms > 0) else 0.0
-                    d_src = " + ".join(it["source"] for it in matching_inters) + (
-                        f" - {m_cnt - 1}*Error" if m_cnt > 1 else ""
-                    )
+                elig_u = [
+                    u
+                    for u in rand_terms_ordered
+                    if u != expr
+                    and fac_set_t.issubset(set(term_meta[u]["involved_facs"]))
+                    and len(term_meta[u]["involved_facs"]) > len(fac_set_t)
+                    and c_matrix.get(expr, {}).get(u, 0.0) > 1e-8
+                ]
+
+            if not elig_u:
+                d_src, d_ms, d_df = "Error", ms_err, float(df_err)
+                w_map: list[tuple[str, float]] = []
+                w_err = 1.0
+            else:
+                C_sub = np.array(
+                    [[c_matrix[u_r].get(u_c, 0.0) for u_r in elig_u] for u_c in elig_u],
+                    dtype=np.float64,
+                )
+                rhs_c = np.array([c_matrix[expr].get(u_c, 0.0) for u_c in elig_u], dtype=np.float64)
+                try:
+                    w_vec = np.linalg.solve(C_sub, rhs_c)
+                except np.linalg.LinAlgError:
+                    w_vec, _, _, _ = np.linalg.lstsq(C_sub, rhs_c, rcond=None)
+                w_err = 1.0 - float(np.sum(w_vec))
+                w_map = [(term_meta[u]["source"], float(w_vec[idx_u])) for idx_u, u in enumerate(elig_u)]
+                d_ms = w_err * ms_err + sum(
+                    float(w_vec[idx_u]) * float(term_meta[u]["adj_ms"])
+                    for idx_u, u in enumerate(elig_u)
+                )
+                df_denom_parts = ((w_err * ms_err) ** 2) / max(1, df_err) + sum(
+                    ((float(w_vec[idx_u]) * float(term_meta[u]["adj_ms"])) ** 2) / max(1, int(term_meta[u]["df"]))
+                    for idx_u, u in enumerate(elig_u)
+                )
+                d_df = (d_ms ** 2) / df_denom_parts if (d_ms > 0.0 and df_denom_parts > 0.0) else 0.0
+                d_src = _fmt_weight_label(w_map, w_err)
 
             term_denom_map[expr] = (d_src, d_ms, d_df)
             if d_ms > 0.0 and d_df > 0.0:
@@ -359,38 +448,15 @@ def glm_anova(
             tm["p_value"] = new_p
             tm["error_term"] = d_src
 
-            # Symbolic EMS formula & Variance Components
-            if not tm["involved_facs"]:
-                ems_sym = f"Var(Error) + Q({tm['source']})"
-            elif tm["is_interaction"]:
-                n_grp = 1
-                for idx_f in tm["involved_facs"]:
-                    n_grp *= len(all_factor_levels[idx_f][1])
-                n_eff = n / max(1, n_grp)
-                ems_sym = (
-                    f"Var(Error) + {n_eff:.3g} Var({tm['source']})"
-                    if tm["is_random"]
-                    else f"Var(Error) + Q({tm['source']})"
-                )
-                if tm["is_random"]:
-                    vc = max(0.0, (ms_t - d_ms) / max(1e-9, n_eff))
-                    var_comps_raw.append((tm["source"], vc, math.sqrt(vc)))
-            else:
-                fi = tm["involved_facs"][0]
-                lvl_cnt = len(all_factor_levels[fi][1])
-                grp_sizes = list(Counter(cat_clean[f"fac_{fi}"]).values())
-                sum_sq_ni = sum(g * g for g in grp_sizes)
-                n_eff = (n - sum_sq_ni / n) / max(1, lvl_cnt - 1) if lvl_cnt > 1 else float(n)
-                matching_inters = [it for it in rand_inters if fi in it["involved_facs"]]
-                inter_part = "".join(
-                    f" + c*Var({it['source']})" for it in matching_inters
-                )
-                if tm["is_random"]:
-                    ems_sym = f"Var(Error){inter_part} + {n_eff:.3g} Var({tm['source']})"
-                    vc = max(0.0, (ms_t - d_ms) / max(1e-9, n_eff)) if d_ms >= 0 else 0.0
-                    var_comps_raw.append((tm["source"], vc, math.sqrt(vc)))
-                else:
-                    ems_sym = f"Var(Error){inter_part} + Q({tm['source']})"
+            # Symbolic EMS formula directly from Type-III projection coefficients c[t, u]
+            ems_terms_str = ["Var(Error)"]
+            for u_expr in rand_terms_ordered:
+                coeff_u = c_matrix.get(expr, {}).get(u_expr, 0.0)
+                if coeff_u > 1e-6:
+                    ems_terms_str.append(f"{coeff_u:.4g} Var({term_meta[u_expr]['source']})")
+            if not tm["is_random"]:
+                ems_terms_str.append(f"Q({tm['source']})")
+            ems_sym = " + ".join(ems_terms_str)
 
             ems_rows.append(
                 {
@@ -403,25 +469,84 @@ def glm_anova(
             )
 
         ems_rows.append({"source": "Error", "type": "Random", "error_term": None, "denominator_df": df_err, "ems": "Var(Error)"})
-        total_vc = sum(v[1] for v in var_comps_raw) + ms_err
-        for v_src, v_val, v_sd in var_comps_raw:
+
+        # Exact Type-III ANOVA Method-of-Moments Variance Components: solve C_RR * sigma^2 = MS_R - MS_err * 1
+        k_rand = len(rand_terms_ordered)
+        var_comps_info: list[tuple[str, str, float, float]] = []
+        if k_rand > 0:
+            C_RR = np.array(
+                [[c_matrix[u_row].get(u_col, 0.0) for u_col in rand_terms_ordered] for u_row in rand_terms_ordered],
+                dtype=np.float64,
+            )
+            rhs_vc = np.array(
+                [float(term_meta[u]["adj_ms"]) - ms_err for u in rand_terms_ordered],
+                dtype=np.float64,
+            )
+            try:
+                raw_sigma_vec = np.linalg.solve(C_RR, rhs_vc)
+            except np.linalg.LinAlgError:
+                raw_sigma_vec, _, _, _ = np.linalg.lstsq(C_RR, rhs_vc, rcond=None)
+            # Present random main effects then interactions cleanly
+            idx_by_expr = {u: idx_u for idx_u, u in enumerate(rand_terms_ordered)}
+            neg_sources: list[str] = []
+            for expr in rhs_terms:
+                if expr in idx_by_expr:
+                    raw_val = float(raw_sigma_vec[idx_by_expr[expr]])
+                    clamped_val = max(0.0, raw_val)
+                    if raw_val < 0.0:
+                        neg_sources.append(f"{term_meta[expr]['source']} (raw={raw_val:.4g})")
+                    var_comps_info.append((expr, term_meta[expr]["source"], clamped_val, raw_val))
+            if neg_sources:
+                model_assumptions.append(
+                    "Negative raw ANOVA variance component estimate(s) clamped to 0.0: "
+                    + ", ".join(neg_sources)
+                    + "."
+                )
+
+            # Build mixed sandwich covariance (X'X)^-1 X' V_hat X (X'X)^-1 for unbalanced/covariate LSMeans
+            V_terms = np.zeros((n, n), dtype=np.float64)
+            for expr_v, _src_v, clamped_v, _raw_v in var_comps_info:
+                if clamped_v > 0.0:
+                    Z_v = Z_map[expr_v]
+                    V_terms += clamped_v * (Z_v @ Z_v.T)
+            P_ols = xtx_inv_ems @ exog.T
+            cov_mixed = (ms_err * xtx_inv_ems) + P_ols @ V_terms @ P_ols.T
+
+        total_vc = sum(v[2] for v in var_comps_info) + ms_err
+        for _expr_v, v_src, v_clamped, v_raw in var_comps_info:
             vc_rows.append(
                 {
                     "source": v_src,
-                    "var_comp": v_val,
-                    "pct_total": (100.0 * v_val / total_vc) if total_vc > 0 else 0.0,
-                    "stdev": v_sd,
+                    "var_comp": v_clamped,
+                    "raw_var_comp": v_raw,
+                    "clamped": v_raw < 0.0,
+                    "diagnostic": f"Negative raw estimate ({v_raw:.4g}) clamped to 0." if v_raw < 0.0 else None,
+                    "pct_total": (100.0 * v_clamped / total_vc) if total_vc > 0 else 0.0,
+                    "stdev": math.sqrt(v_clamped),
                 }
             )
         vc_rows.append(
             {
                 "source": "Error",
                 "var_comp": ms_err,
+                "raw_var_comp": ms_err,
+                "clamped": False,
+                "diagnostic": None,
                 "pct_total": (100.0 * ms_err / total_vc) if total_vc > 0 else 0.0,
                 "stdev": math.sqrt(ms_err),
             }
         )
-        vc_rows.append({"source": "Total", "var_comp": total_vc, "pct_total": 100.0, "stdev": math.sqrt(total_vc)})
+        vc_rows.append(
+            {
+                "source": "Total",
+                "var_comp": total_vc,
+                "raw_var_comp": sum(v[3] for v in var_comps_info) + ms_err,
+                "clamped": any(v[3] < 0.0 for v in var_comps_info),
+                "diagnostic": None,
+                "pct_total": 100.0,
+                "stdev": math.sqrt(max(0.0, total_vc)),
+            }
+        )
 
     for expr in rhs_terms:
         if expr in term_meta:
@@ -462,8 +587,11 @@ def glm_anova(
             d_src, d_ms, d_df = term_denom_map.get(fac_expr, ("Error", ms_err, float(df_err)))
             if not (d_ms > 0.0 and d_df > 0.0):
                 raise ValidationError(f"Tukey comparisons for '{fname}' require a positive denominator MS and DF.")
-            scale_ratio = d_ms / ms_err if ms_err > 0 else 1.0
-            cov_eff = cov_base * scale_ratio
+            if random_set and (not is_balanced or covariate_names) and cov_mixed is not None:
+                cov_eff = cov_mixed
+            else:
+                scale_ratio = d_ms / ms_err if ms_err > 0 else 1.0
+                cov_eff = cov_base * scale_ratio
 
             lvls = all_factor_levels[fi][1]
             k_lvls = len(lvls)
@@ -507,9 +635,15 @@ def glm_anova(
             tukey_results.append(
                 {
                     "factor": fname,
+                    "factor_type": "Fixed",
                     "error_term": d_src,
                     "df_error": round(d_df, 2),
                     "confidence": confidence,
+                    "se_basis": (
+                        "mixed_sandwich"
+                        if (random_set and (not is_balanced or covariate_names) and cov_mixed is not None)
+                        else ("ems_scaled" if random_set else "ols_error")
+                    ),
                     "means": means_sorted,
                     "pairwise": pair_rows,
                 }
@@ -583,7 +717,10 @@ def glm_anova(
             "raw_residuals": _align_raw(resid, valid_indices, n_raw),
             "raw_std_residuals": _align_raw(std_resid, valid_indices, n_raw),
         },
+        "model_assumptions": model_assumptions,
     }
+    if unsupported_warning:
+        out_glm["unsupported_features_warning"] = unsupported_warning
     if ems_rows:
         out_glm["expected_mean_squares"] = ems_rows
         out_glm["variance_components"] = vc_rows
@@ -839,15 +976,44 @@ def manova_analysis(
                 term_labels[inter] = f"{factor_names[i]} * {factor_names[j]}"
 
     import pandas as pd
+    import statsmodels.formula.api as smf
     from statsmodels.multivariate.manova import MANOVA
+    try:
+        from statsmodels.multivariate.multivariate_ols import _multivariate_test as _sm_multivariate_test
+    except ImportError:
+        _sm_multivariate_test = None
 
     df = pd.DataFrame(data_dict)
-    formula = " + ".join(lhs_names) + " ~ " + " + ".join(rhs_terms)
-    try:
-        mv = MANOVA.from_formula(formula, data=df)
-        res = mv.mv_test(skip_intercept_test=True)
-    except Exception as exc:
-        raise ValidationError(f"MANOVA failed (check residual error DF >= number of responses): {exc}") from exc
+    lhs_formula = " + ".join(lhs_names) + " ~ " + " + ".join(rhs_terms)
+    fit_y0 = smf.ols("y_0 ~ " + " + ".join(rhs_terms), data=df).fit()
+    resid_y0 = np.asarray(fit_y0.resid, dtype=np.float64)
+    fitted_y0 = np.asarray(fit_y0.fittedvalues, dtype=np.float64)
+
+    X = np.asarray(fit_y0.model.exog, dtype=np.float64)
+    q_cols = X.shape[1]
+    u_svd, s_sv, vt_svd = np.linalg.svd(X, full_matrices=False)
+    sv_tol = max(X.shape) * np.finfo(np.float64).eps * (float(s_sv[0]) if s_sv.size else 1.0)
+    keep_sv = s_sv > sv_tol
+    rank_x = int(np.sum(keep_sv))
+    df_e_mv = n - rank_x
+    if df_e_mv < p_resp:
+        raise ValidationError(
+            f"MANOVA requires residual error DF >= number of responses ({p_resp}); got {df_e_mv}."
+        )
+    v_r = vt_svd[keep_sv].T
+    s_r = s_sv[keep_sv]
+    P_row = v_r @ v_r.T
+    xtx_pinv = (v_r / (s_r ** 2)) @ v_r.T
+
+    Y_mat = np.column_stack([num_clean[f"y_{i}"] for i in range(p_resp)])
+    B_hat = (v_r / s_r) @ (u_svd[:, keep_sv].T @ Y_mat)
+    E_res = Y_mat - X @ B_hat
+    E_sscp = E_res.T @ E_res
+    eig_e_vals = np.linalg.eigvalsh(0.5 * (E_sscp + E_sscp.T))
+    if np.any(eig_e_vals <= 1e-10):
+        raise ValidationError(
+            "Residual SSCP matrix is singular (check linearly dependent responses or insufficient DF)."
+        )
 
     criterion_map = {
         "Wilks' lambda": "Wilks' Lambda",
@@ -856,12 +1022,10 @@ def manova_analysis(
         "Roy's greatest root": "Roy's Largest Root",
     }
 
-    tests_by_term: list[dict[str, Any]] = []
-    for expr in rhs_terms:
-        if expr not in res.results:
-            continue
-        stat_df = res.results[expr]["stat"]
-        criteria_rows = []
+    mv_design_info = fit_y0.model.data.orig_exog.design_info
+
+    def _extract_criteria(stat_df: Any, ctx_label: str) -> list[dict[str, Any]]:
+        out_rows = []
         for sm_key, display_name in criterion_map.items():
             if sm_key not in stat_df.index:
                 continue
@@ -873,9 +1037,9 @@ def manova_analysis(
             pv = float(r["Pr > F"])
             if not all(math.isfinite(x) for x in (val, fv, ndf, ddf, pv)):
                 raise ValidationError(
-                    "MANOVA produced non-finite test statistics (check linearly dependent responses or insufficient DF)."
+                    f"{ctx_label} produced non-finite test statistics (check linearly dependent responses or insufficient DF)."
                 )
-            criteria_rows.append(
+            out_rows.append(
                 {
                     "criterion": display_name,
                     "value": val,
@@ -885,41 +1049,141 @@ def manova_analysis(
                     "p_value": pv,
                 }
             )
-        tests_by_term.append({"term": term_labels.get(expr, expr), "criteria": criteria_rows})
+        return out_rows
 
-    if not tests_by_term:
+    def _manova_stats_from_sscp(
+        E_mat: np.ndarray,
+        H_mat: np.ndarray,
+        r_contrast: int,
+        df_resid_val: int,
+        tol_eig: float = 1e-8,
+    ) -> Any:
+        """Exact SAS/Statsmodels multivariate test criteria fallback independent of private _multivariate_test."""
+        eh = np.add(E_mat, H_mat)
+        p_dim = int(np.linalg.matrix_rank(eh))
+        q_dim = int(r_contrast)
+        v_dim = int(df_resid_val)
+        eig_all = np.sort(np.linalg.eigvals(np.linalg.solve(eh, H_mat)))
+        eigv2 = np.real(eig_all[np.real(eig_all) > tol_eig])
+        eigv1 = eigv2 / np.maximum(1.0 - eigv2, 1e-30)
+
+        s_dim = min(p_dim, q_dim)
+        m_dim = (abs(p_dim - q_dim) - 1.0) / 2.0
+        n_dim = (v_dim - p_dim - 1.0) / 2.0
+
+        wilks_v = float(np.real(np.prod(1.0 - eigv2))) if eigv2.size else 1.0
+        pillai_v = float(np.real(np.sum(eigv2))) if eigv2.size else 0.0
+        hl_v = float(np.real(np.sum(eigv1))) if eigv1.size else 0.0
+        roy_v = float(np.real(np.max(eigv1))) if eigv1.size else 0.0
+
+        # Wilks' Lambda Rao F-approximation
+        r_w = v_dim - (p_dim - q_dim + 1.0) / 2.0
+        u_w = (p_dim * q_dim - 2.0) / 4.0
+        df1_w = float(p_dim * q_dim)
+        t_w = math.sqrt((p_dim * p_dim * q_dim * q_dim - 4.0) / (p_dim * p_dim + q_dim * q_dim - 5.0)) if (p_dim * p_dim + q_dim * q_dim - 5.0) > 0 else 1.0
+        df2_w = float(r_w * t_w - 2.0 * u_w)
+        lmd = wilks_v ** (1.0 / t_w)
+        f_w = ((1.0 - lmd) / lmd) * (df2_w / df1_w)
+        p_w = float(stats.f.sf(f_w, df1_w, df2_w))
+
+        # Pillai's Trace F-approximation
+        df1_p = float(s_dim * (2.0 * m_dim + s_dim + 1.0))
+        df2_p = float(s_dim * (2.0 * n_dim + s_dim + 1.0))
+        f_p = (df2_p / df1_p) * (pillai_v / (s_dim - pillai_v))
+        p_p = float(stats.f.sf(f_p, df1_p, df2_p))
+
+        # Hotelling-Lawley Trace F-approximation
+        if n_dim > 1.0:
+            b_hl = (p_dim + 2.0 * n_dim) * (q_dim + 2.0 * n_dim) / 2.0 / (2.0 * n_dim + 1.0) / (n_dim - 1.0)
+            df1_hl = float(p_dim * q_dim)
+            df2_hl = float(4.0 + (p_dim * q_dim + 2.0) / (b_hl - 1.0)) if abs(b_hl - 1.0) > 1e-12 else float(s_dim * (s_dim * n_dim + 1.0))
+            c_hl = (df2_hl - 2.0) / 2.0 / n_dim
+            f_hl = (df2_hl / df1_hl) * (hl_v / c_hl)
+        else:
+            df1_hl = float(s_dim * (2.0 * m_dim + s_dim + 1.0))
+            df2_hl = float(s_dim * (s_dim * n_dim + 1.0))
+            f_hl = (df2_hl / df1_hl) / s_dim * hl_v
+        p_hl = float(stats.f.sf(f_hl, df1_hl, df2_hl))
+
+        # Roy's Greatest Root upper-bound F
+        r_roy = float(max(p_dim, q_dim))
+        df1_r = r_roy
+        df2_r = float(v_dim - r_roy + q_dim)
+        f_r = (df2_r / df1_r) * roy_v
+        p_r = float(stats.f.sf(f_r, df1_r, df2_r))
+
+        return pd.DataFrame(
+            {
+                "Value": [wilks_v, pillai_v, hl_v, roy_v],
+                "Num DF": [df1_w, df1_p, df1_hl, df1_r],
+                "Den DF": [df2_w, df2_p, df2_hl, df2_r],
+                "F Value": [f_w, f_p, f_hl, f_r],
+                "Pr > F": [p_w, p_p, p_hl, p_r],
+            },
+            index=["Wilks' lambda", "Pillai's trace", "Hotelling-Lawley trace", "Roy's greatest root"],
+        )
+
+    def _evaluate_sscp_manova(label_key: str, L_mat_arg: np.ndarray, H_mat: np.ndarray, q_rank: int) -> Any:
+        """Evaluate SSCP hypothesis via Statsmodels _multivariate_test when compatible, else exact local solver."""
+        if callable(_sm_multivariate_test):
+            try:
+                sm_res = _sm_multivariate_test(
+                    [(label_key, L_mat_arg, None)],
+                    fit_y0.model.exog_names,
+                    lhs_names,
+                    lambda *_, _h=H_mat, _q=q_rank: (E_sscp, _h, _q, df_e_mv),
+                )
+                stat_df = sm_res.get(label_key, {}).get("stat")
+                required_cols = {"Value", "Num DF", "Den DF", "F Value", "Pr > F"}
+                if stat_df is not None and required_cols.issubset(set(stat_df.columns)):
+                    return stat_df
+            except Exception:
+                pass
+        return _manova_stats_from_sscp(E_sscp, H_mat, q_rank, df_e_mv)
+
+    tests_by_term: list[dict[str, Any]] = []
+    if rank_x == q_cols:
+        try:
+            mv = MANOVA.from_formula(lhs_formula, data=df)
+            res = mv.mv_test(skip_intercept_test=True)
+        except Exception as exc:
+            raise ValidationError(f"MANOVA failed (check residual error DF >= number of responses): {exc}") from exc
+        for expr in rhs_terms:
+            if expr not in res.results:
+                continue
+            criteria_rows = _extract_criteria(res.results[expr]["stat"], f"MANOVA term '{term_labels.get(expr, expr)}'")
+            tests_by_term.append({"term": term_labels.get(expr, expr), "criteria": criteria_rows})
+    else:
+        # Rank-deficient design (e.g., empty interaction cells): evaluate Type-III estimable subspace terms
+        for expr in rhs_terms:
+            sl = mv_design_info.term_name_slices.get(expr)
+            if sl is None:
+                continue
+            L_raw = np.zeros((sl.stop - sl.start, q_cols), dtype=np.float64)
+            for ri, ci in enumerate(range(sl.start, sl.stop)):
+                L_raw[ri, ci] = 1.0
+            # Retain estimable rows in row(X) via SVD of L_raw projected onto P_row only if fully estimable,
+            # or evaluate orthogonalized estimable subset if term does not depend on missing cells
+            est_diff = L_raw - L_raw @ P_row
+            if float(np.max(np.abs(est_diff))) <= 1e-6:
+                r_t = int(np.linalg.matrix_rank(L_raw, tol=1e-8))
+                if r_t > 0:
+                    M_t = L_raw @ xtx_pinv @ L_raw.T
+                    if abs(float(np.linalg.det(M_t))) > 1e-12:
+                        LB_t = L_raw @ B_hat
+                        H_t = LB_t.T @ np.linalg.inv(M_t) @ LB_t
+                        stat_df_t = _evaluate_sscp_manova(expr, L_raw, H_t, r_t)
+                        criteria_rows = _extract_criteria(stat_df_t, f"MANOVA term '{term_labels.get(expr, expr)}'")
+                        tests_by_term.append({"term": term_labels.get(expr, expr), "criteria": criteria_rows})
+
+    if not tests_by_term and not contrasts:
         raise ValidationError("MANOVA produced no estimable factor tests.")
-
-    import statsmodels.formula.api as smf
-    fit_y0 = smf.ols("y_0 ~ " + " + ".join(rhs_terms), data=df).fit()
-    resid_y0 = np.asarray(fit_y0.resid, dtype=np.float64)
-    fitted_y0 = np.asarray(fit_y0.fittedvalues, dtype=np.float64)
 
     custom_contrast_results: list[dict[str, Any]] = []
     if contrasts:
-        X = np.asarray(fit_y0.model.exog, dtype=np.float64)
-        q_cols = X.shape[1]
-        rank_x = int(np.linalg.matrix_rank(X))
-        if rank_x < q_cols or (n - rank_x) < p_resp:
-            raise ValidationError(
-                "MANOVA design matrix is rank-deficient or residual DF < responses; cannot evaluate custom contrasts."
-            )
-        Y_mat = np.column_stack([num_clean[f"y_{i}"] for i in range(p_resp)])
-        B_hat, _, _, _ = np.linalg.lstsq(X, Y_mat, rcond=None)
-        E_res = Y_mat - X @ B_hat
-        E_sscp = E_res.T @ E_res
-        df_e_mv = n - rank_x
-        eig_e_vals, eig_e_vecs = np.linalg.eigh(E_sscp)
-        if np.any(eig_e_vals <= 1e-10):
-            raise ValidationError("Residual SSCP matrix is singular; cannot evaluate MANOVA contrast tests.")
-        E_inv_sqrt = eig_e_vecs @ np.diag(1.0 / np.sqrt(eig_e_vals)) @ eig_e_vecs.T
-        xtx_inv = np.linalg.pinv(X.T @ X)
-        P_row = xtx_inv @ (X.T @ X)
-
         all_fac_levels: list[tuple[str, list[str]]] = [
             (f"f_{i}", sorted(set(cat_clean[f"f_{i}"]))) for i in range(len(factor_names))
         ]
-        mv_design_info = fit_y0.model.data.orig_exog.design_info
 
         for c_idx, c_spec in enumerate(contrasts):
             c_name = str(c_spec.get("name") or f"Contrast {c_idx + 1}").strip()
@@ -955,48 +1219,35 @@ def manova_analysis(
                 L_rows.append(l_beta)
 
             L_mat = np.vstack(L_rows)
-            # Algebraic estimability: L rows must lie strictly in row-space(X)
-            est_resid = L_mat - (L_mat @ P_row.T)
-            if float(np.max(np.abs(est_resid))) > 1e-6:
+            # 1. Per-row algebraic estimability: L_i must lie strictly in row-space(X)
+            bad_rows = [
+                r_i + 1
+                for r_i, l_r in enumerate(L_rows)
+                if float(np.max(np.abs(l_r - (l_r @ P_row.T)))) > 1e-6 * max(1.0, float(np.linalg.norm(l_r)))
+            ]
+            if bad_rows:
                 raise ValidationError(
-                    f"Contrast '{c_name}' is non-estimable in the fitted MANOVA design."
+                    f"Contrast '{c_name}' row(s) {bad_rows} are non-estimable in the fitted MANOVA design "
+                    "(contrast weights depend on empty/unobserved factor combinations)."
                 )
+            # 2. Distinguish rank-deficient contrast collection from estimability failures
             r_L = int(np.linalg.matrix_rank(L_mat, tol=1e-8))
             if r_L == 0 or r_L < L_mat.shape[0]:
                 raise ValidationError(
-                    f"Contrast '{c_name}' matrix is rank-deficient or zero-rank (rank={r_L}, rows={L_mat.shape[0]})."
+                    f"Contrast '{c_name}' contrast collection is rank-deficient or zero-rank (rank={r_L}, rows={L_mat.shape[0]})."
                 )
 
-            M_cov = L_mat @ xtx_inv @ L_mat.T
+            M_cov = L_mat @ xtx_pinv @ L_mat.T
             if abs(float(np.linalg.det(M_cov))) < 1e-14:
-                raise ValidationError(f"Contrast '{c_name}' hypothesis covariance matrix is singular / non-estimable.")
+                raise ValidationError(f"Contrast '{c_name}' hypothesis covariance matrix is singular.")
+            LB_c = L_mat @ B_hat
             try:
-                c_mv_res = mv.mv_test(hypotheses=[(c_name, L_mat, None)], skip_intercept_test=True)
+                M_inv = np.linalg.inv(M_cov)
+                H_c = LB_c.T @ M_inv @ LB_c
+                c_stat_df = _evaluate_sscp_manova(c_name, L_mat, H_c, r_L)
             except Exception as exc:
                 raise ValidationError(f"Contrast '{c_name}' MANOVA evaluation failed: {exc}") from exc
-            stat_df_c = c_mv_res.results[c_name]["stat"]
-            crit_rows = []
-            for sm_key, display_name in criterion_map.items():
-                if sm_key not in stat_df_c.index:
-                    continue
-                rr = stat_df_c.loc[sm_key]
-                val_c = float(rr["Value"])
-                fv_c = float(rr["F Value"])
-                ndf_c = float(rr["Num DF"])
-                ddf_c = float(rr["Den DF"])
-                pv_c = float(rr["Pr > F"])
-                if not all(math.isfinite(x) for x in (val_c, fv_c, ndf_c, ddf_c, pv_c)):
-                    raise ValidationError(f"Contrast '{c_name}' produced non-finite MANOVA statistics.")
-                crit_rows.append(
-                    {
-                        "criterion": display_name,
-                        "value": val_c,
-                        "f_value": fv_c,
-                        "num_df": ndf_c,
-                        "den_df": ddf_c,
-                        "p_value": pv_c,
-                    }
-                )
+            crit_rows = _extract_criteria(c_stat_df, f"Contrast '{c_name}'")
             custom_contrast_results.append(
                 {
                     "name": c_name,
@@ -1017,6 +1268,9 @@ def manova_analysis(
         "factors": list(factor_names),
         "n": n,
         "n_missing": n_missing,
+        "design_rank": rank_x,
+        "design_columns": q_cols,
+        "rank_deficient_design": rank_x < q_cols,
         "terms": tests_by_term,
         "residuals": resid_y0.tolist(),
         "diagnostics": {

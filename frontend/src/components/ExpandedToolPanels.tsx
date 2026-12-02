@@ -853,10 +853,29 @@ export async function runExpandedTool(
       if (ctx.multiCols2.length < 1) throw new Error("Select at least 1 Factor column.");
       const maxLen = Math.max(...multiCols.map((id) => getSlice(id).length));
       const factorNames = ctx.multiCols2.map(colLabel);
+      const rawContrastList = (() => {
+        try {
+          if (extra.manovaContrastsJson) {
+            const parsed = JSON.parse(extra.manovaContrastsJson);
+            if (Array.isArray(parsed)) return parsed as Array<{ factor: string; name: string; matrixText: string }>;
+          }
+        } catch {
+          // fall back to single contrast fields
+        }
+        return [
+          {
+            factor: (extra.manovaContrastFactor ?? "").trim() || factorNames[0],
+            name: (extra.manovaContrastName ?? "").trim(),
+            matrixText: extra.manovaContrastMatrix ?? "",
+          },
+        ];
+      })();
       const contrastsPayload: { name: string; factor: string; matrix: number[][] }[] = [];
-      const rawMatrix = (extra.manovaContrastMatrix ?? "").trim();
-      if (rawMatrix) {
-        const targetFac = (extra.manovaContrastFactor ?? "").trim() || factorNames[0];
+      for (let cIdx = 0; cIdx < rawContrastList.length; cIdx++) {
+        const block = rawContrastList[cIdx];
+        const rawMatrix = (block.matrixText ?? "").trim();
+        if (!rawMatrix) continue;
+        const targetFac = (block.factor ?? "").trim() || factorNames[0];
         const rows = rawMatrix
           .split(/\r?\n|;/)
           .map((line) => line.trim())
@@ -867,15 +886,17 @@ export async function runExpandedTool(
               .filter(Boolean)
               .map((tok) => {
                 const n = Number(tok);
-                if (!Number.isFinite(n)) throw new Error(`MANOVA Contrast Row ${rIdx + 1}: invalid number '${tok}'.`);
+                if (!Number.isFinite(n)) {
+                  throw new Error(`MANOVA Contrast ${cIdx + 1} Row ${rIdx + 1}: invalid number '${tok}'.`);
+                }
                 return n;
               });
-            if (nums.length === 0) throw new Error(`MANOVA Contrast Row ${rIdx + 1} cannot be empty.`);
+            if (nums.length === 0) throw new Error(`MANOVA Contrast ${cIdx + 1} Row ${rIdx + 1} cannot be empty.`);
             return nums;
           });
         if (rows.length > 0) {
           contrastsPayload.push({
-            name: (extra.manovaContrastName ?? "").trim() || `Contrast on ${targetFac}`,
+            name: (block.name ?? "").trim() || `Contrast ${cIdx + 1} on ${targetFac}`,
             factor: targetFac,
             matrix: rows,
           });
@@ -1593,44 +1614,91 @@ export const ExpandedToolFields: React.FC<{ ctx: ExpandedPanelContext }> = ({ ct
         </div>
       )}
 
-      {toolId === "manova" && multiCols2.length > 0 && (
-        <div style={{ display: "grid", gap: 6, padding: "6px 8px", background: "var(--surface-sub, rgba(148,163,184,0.08))", borderRadius: 4, fontSize: 12 }}>
-          <div style={{ fontWeight: 600 }}>Optional Custom Linear Contrast Matrix (L):</div>
-          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
-            <div className="field-row" style={{ margin: 0 }}>
-              <label>Factor for Contrast:</label>
-              <select
-                className="mt-select"
-                value={extra.manovaContrastFactor ?? colLabel(multiCols2[0])}
-                onChange={(e) => setExtraVal("manovaContrastFactor", e.target.value)}
+      {toolId === "manova" && multiCols2.length > 0 && (() => {
+        const blocks: Array<{ factor: string; name: string; matrixText: string }> = (() => {
+          try {
+            if (extra.manovaContrastsJson) {
+              const p = JSON.parse(extra.manovaContrastsJson);
+              if (Array.isArray(p) && p.length > 0) return p;
+            }
+          } catch {
+            // fallback
+          }
+          return [
+            {
+              factor: extra.manovaContrastFactor ?? colLabel(multiCols2[0]),
+              name: extra.manovaContrastName ?? "",
+              matrixText: extra.manovaContrastMatrix ?? "",
+            },
+          ];
+        })();
+        const saveBlocks = (next: Array<{ factor: string; name: string; matrixText: string }>) => {
+          setExtraVal("manovaContrastsJson", JSON.stringify(next));
+          setExtraVal("manovaContrastFactor", next[0]?.factor ?? colLabel(multiCols2[0]));
+          setExtraVal("manovaContrastName", next[0]?.name ?? "");
+          setExtraVal("manovaContrastMatrix", next[0]?.matrixText ?? "");
+        };
+        return (
+          <div style={{ display: "grid", gap: 8, padding: "6px 8px", background: "var(--surface-sub, rgba(148,163,184,0.08))", borderRadius: 4, fontSize: 12 }}>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+              <span style={{ fontWeight: 600 }}>Optional Custom Linear Contrast Matrices (L):</span>
+              <button
+                type="button"
+                className="tool-btn compact"
+                onClick={() => saveBlocks([...blocks, { factor: colLabel(multiCols2[0]), name: "", matrixText: "" }])}
               >
-                {multiCols2.map((id) => (
-                  <option key={id} value={colLabel(id)}>{colLabel(id)}</option>
-                ))}
-              </select>
+                + Add Contrast
+              </button>
             </div>
-            <div className="field-row" style={{ margin: 0 }}>
-              <label>Contrast Label:</label>
-              <input
-                className="mt-input"
-                placeholder="e.g. Level 1 vs Rest"
-                value={extra.manovaContrastName ?? ""}
-                onChange={(e) => setExtraVal("manovaContrastName", e.target.value)}
-              />
-            </div>
+            {blocks.map((blk, bIdx) => (
+              <div key={bIdx} style={{ display: "grid", gap: 6, padding: "6px", border: "1px solid var(--border-color, rgba(148,163,184,0.25))", borderRadius: 4 }}>
+                <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr auto", gap: 8, alignItems: "end" }}>
+                  <div className="field-row" style={{ margin: 0 }}>
+                    <label>Factor for Contrast #{bIdx + 1}:</label>
+                    <select
+                      className="mt-select"
+                      value={blk.factor || colLabel(multiCols2[0])}
+                      onChange={(e) => saveBlocks(blocks.map((it, i) => (i === bIdx ? { ...it, factor: e.target.value } : it)))}
+                    >
+                      {multiCols2.map((id) => (
+                        <option key={id} value={colLabel(id)}>{colLabel(id)}</option>
+                      ))}
+                    </select>
+                  </div>
+                  <div className="field-row" style={{ margin: 0 }}>
+                    <label>Contrast Label:</label>
+                    <input
+                      className="mt-input"
+                      placeholder="e.g. Level 1 vs Rest"
+                      value={blk.name}
+                      onChange={(e) => saveBlocks(blocks.map((it, i) => (i === bIdx ? { ...it, name: e.target.value } : it)))}
+                    />
+                  </div>
+                  {blocks.length > 1 && (
+                    <button
+                      type="button"
+                      className="tool-btn compact"
+                      onClick={() => saveBlocks(blocks.filter((_, i) => i !== bIdx))}
+                    >
+                      Remove
+                    </button>
+                  )}
+                </div>
+                <div className="field-row" style={{ margin: 0 }}>
+                  <label>Contrast Row(s) across sorted factor levels (comma-separated, one row per line):</label>
+                  <textarea
+                    className="mt-input"
+                    rows={2}
+                    placeholder="e.g. 1, -0.5, -0.5"
+                    value={blk.matrixText}
+                    onChange={(e) => saveBlocks(blocks.map((it, i) => (i === bIdx ? { ...it, matrixText: e.target.value } : it)))}
+                  />
+                </div>
+              </div>
+            ))}
           </div>
-          <div className="field-row" style={{ margin: 0 }}>
-            <label>Contrast Row(s) across sorted factor levels (comma-separated, one row per line):</label>
-            <textarea
-              className="mt-input"
-              rows={2}
-              placeholder="e.g. 1, -0.5, -0.5"
-              value={extra.manovaContrastMatrix ?? ""}
-              onChange={(e) => setExtraVal("manovaContrastMatrix", e.target.value)}
-            />
-          </div>
-        </div>
-      )}
+        );
+      })()}
 
       {toolId === "ordinal-logistic" && (
         <div className="field-row">

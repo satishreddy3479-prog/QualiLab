@@ -48,6 +48,7 @@ _LAZY_IMPORTS: dict[str, tuple[str, str]] = {
     "inspect_uploaded_file": ("backend.importer", "inspect_uploaded_file"),
     "multi_level_sort_columns": ("backend.importer", "multi_level_sort_columns"),
     "recode_values": ("backend.importer", "recode_values"),
+    "recode_values_with_meta": ("backend.importer", "recode_values_with_meta"),
     "split_worksheet_by_group": ("backend.importer", "split_worksheet_by_group"),
     "subset_worksheet_rows": ("backend.importer", "subset_worksheet_rows"),
     "compute_capability_nonnormal": ("stat_engine.capability.nonnormal", "compute_capability_nonnormal"),
@@ -58,7 +59,9 @@ _LAZY_IMPORTS: dict[str, tuple[str, str]] = {
     "evaluate_column_expression_with_type": ("stat_engine.data_calc.operations", "evaluate_column_expression_with_type"),
     "generate_patterned_data": ("stat_engine.data_calc.operations", "generate_patterned_data"),
     "generate_random_data": ("stat_engine.data_calc.operations", "generate_random_data"),
+    "activate_rng_session": ("stat_engine.data_calc.rng_state", "activate_rng_session"),
     "get_rng_status": ("stat_engine.data_calc.rng_state", "get_rng_status"),
+    "reset_rng_session": ("stat_engine.data_calc.rng_state", "reset_rng_session"),
     "set_rng_base": ("stat_engine.data_calc.rng_state", "set_rng_base"),
     "sort_worksheet_columns": ("stat_engine.data_calc.operations", "sort_worksheet_columns"),
     "stack_columns": ("stat_engine.data_calc.operations", "stack_columns"),
@@ -293,7 +296,14 @@ async def _local_access_guard(request: Request, call_next: Any) -> Any:
         token = request.headers.get("x-sixsigma-token") or request.headers.get("x-qualilab-token") or ""
         if host not in ("127.0.0.1", "localhost") or not hmac.compare_digest(token, _API_TOKEN):
             return JSONResponse(status_code=403, content={"detail": "Forbidden: requests must come from the Six Sigma window."})
-    return await call_next(request)
+    # X-SixSigma-Session / X-Qualilab-Session are unauthenticated client-supplied RNG stream
+    # partition keys only — never authentication, authorization, or user-data access tokens.
+    session_hdr = request.headers.get("x-sixsigma-session") or request.headers.get("x-qualilab-session")
+    rng_token = activate_rng_session(session_hdr)
+    try:
+        return await call_next(request)
+    finally:
+        reset_rng_session(rng_token)
 
 
 @app.exception_handler(ValidationError)
@@ -421,7 +431,27 @@ class RegressionRequest(BaseModel):
     boxcox_lambda: float | None = None
 
 
-class RegressionPredictRequest(RegressionRequest):
+class RegressionPredictRequest(BaseModel):
+    response_name: str = "Y"
+    predictor_names: list[str] | None = None
+    response: list[Any] | None = None
+    predictors: list[list[Any]] = Field(default_factory=list)
+    categorical_names: list[str] | None = None
+    categorical_predictors: list[list[Any]] | None = None
+    reference_levels: dict[str, str] | None = None
+    include_interactions: bool = False
+    include_squares: bool = False
+    enforce_hierarchy: bool = True
+    stepwise_method: Literal["none", "stepwise", "forward", "backward"] = "none"
+    alpha_enter: float = 0.15
+    alpha_remove: float = 0.15
+    stepwise_criterion: Literal["pvalue", "aicc", "bic"] = "pvalue"
+    weights: list[Any] | None = None
+    confidence: float = Field(default=0.95, ge=0.5, lt=1.0)
+    fit_intercept: bool = True
+    boxcox_mode: Literal["none", "optimal", "lambda_0", "lambda_0.5", "custom"] = "none"
+    boxcox_lambda: float | None = None
+    fitted_spec: dict[str, Any] | None = None
     new_continuous: list[list[Any]] = Field(default_factory=list)
     new_categorical: list[list[Any]] | None = None
 
@@ -1110,6 +1140,7 @@ def api_regression_predict(req: RegressionPredictRequest) -> dict[str, Any]:
         fit_intercept=req.fit_intercept,
         boxcox_mode=req.boxcox_mode,
         boxcox_lambda=req.boxcox_lambda,
+        fitted_spec=req.fitted_spec,
     )
 
 
@@ -1638,14 +1669,27 @@ def api_split(req: SplitRequest) -> dict[str, Any]:
 
 @app.post("/api/data/recode")
 def api_recode(req: RecodeRequest) -> dict[str, Any]:
-    values, col_type = recode_values(
+    values, col_type, warnings = recode_values_with_meta(
         req.values,
         [(m.from_val, m.to_val) for m in req.mappings],
         interval_rules=[r.model_dump() for r in req.interval_rules],
         missing_to=req.missing_to,
         default_to=req.default_to,
     )
-    return {"values": values, "type": col_type}
+    return {"values": values, "type": col_type, **({"warnings": warnings} if warnings else {})}
+
+
+_MAX_UPLOAD_BYTES = 25 * 1024 * 1024  # 25 MB cap prevents memory exhaustion on Render 512 MB tier
+
+
+async def _read_bounded_upload(file: UploadFile) -> bytes:
+    raw = await file.read(_MAX_UPLOAD_BYTES + 1)
+    if len(raw) > _MAX_UPLOAD_BYTES:
+        raise HTTPException(
+            status_code=413,
+            detail="Uploaded file exceeds the 25 MB limit for server import.",
+        )
+    return raw
 
 
 @app.post("/api/io/inspect-file")
@@ -1656,7 +1700,7 @@ async def api_inspect_file(
     data_start_row: int = Form(2),
     type_overrides: str | None = Form(None),
 ) -> dict[str, Any]:
-    raw = await file.read()
+    raw = await _read_bounded_upload(file)
     overrides: dict[str, str] = {}
     if type_overrides:
         import json as _json
@@ -1692,7 +1736,7 @@ async def api_import_file(
     type_overrides: str | None = Form(None),
 ) -> dict[str, Any]:
     """Import .csv/.tsv or single/multi-sheet .xlsx/.xls into Minitab C1 / C2-T worksheet structure."""
-    raw = await file.read()
+    raw = await _read_bounded_upload(file)
     try:
         return import_uploaded_file(
             raw,
@@ -3176,7 +3220,7 @@ class OptimalDoeRequest(BaseModel):
     n_runs: int
     model: Literal["linear", "interactions", "quadratic"] = "interactions"
     constraints: list[dict[str, Any]] = Field(default_factory=list)
-    seed: int = 42
+    seed: int | None = 42
 
 
 @app.post("/api/doe/create-optimal")

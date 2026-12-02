@@ -528,6 +528,12 @@ export const AnalysisDialog: React.FC<DialogProps> = ({
         const preds = multiCols.map((id) => getSlice(id, resp.length));
         const catPreds = multiCols2.map((id) => getSlice(id, resp.length));
         const wCol = ss.weightsCol ? getSlice(ss.weightsCol, resp.length) : null;
+        const refLevels: Record<string, string> = {};
+        if (ss.referenceLevels && typeof ss.referenceLevels === "object") {
+          for (const [fn, lv] of Object.entries(ss.referenceLevels as Record<string, string>)) {
+            if (typeof lv === "string" && lv.trim()) refLevels[fn] = lv.trim();
+          }
+        }
         const regReq = {
           response_name: colLabel(primaryCol),
           predictor_names: multiCols.map(colLabel),
@@ -535,6 +541,7 @@ export const AnalysisDialog: React.FC<DialogProps> = ({
           predictors: preds,
           categorical_names: multiCols2.map(colLabel),
           categorical_predictors: catPreds,
+          ...(Object.keys(refLevels).length > 0 ? { reference_levels: refLevels } : {}),
           include_interactions: Boolean(ss.includeInteractions),
           include_squares: Boolean(ss.includeSquares),
           enforce_hierarchy: ss.enforceHierarchy !== false,
@@ -549,7 +556,12 @@ export const AnalysisDialog: React.FC<DialogProps> = ({
           boxcox_lambda: optNum(ss.boxcoxLambda),
         };
         const data = await postStat<Record<string, unknown>>("/api/stat/regression", regReq);
-        data._modelSpec = regReq;
+        data._modelSpec = {
+          fitted_spec: data.fitted_spec,
+          response_name: colLabel(primaryCol),
+          confidence: confFrac,
+          ...(Object.keys(refLevels).length > 0 ? { reference_levels: refLevels } : {}),
+        };
         emitResult(`Regression: ${colLabel(primaryCol)}`, toolId, data);
       } else if (toolId === "imr-chart") {
         const vals = getSlice(primaryCol);
@@ -1356,6 +1368,46 @@ export const AnalysisDialog: React.FC<DialogProps> = ({
                     </button>
                   )}
                 </div>
+                {multiCols2.length > 0 && (
+                  <div style={{ display: "grid", gap: 4, marginTop: 6, padding: "6px 8px", borderRadius: 4, background: "var(--surface-sub, rgba(148,163,184,0.08))" }}>
+                    <div style={{ fontSize: 11.5, fontWeight: 600 }}>Categorical Reference Levels (optional; blank = first sorted level):</div>
+                    {multiCols2.map((fid) => {
+                      const fname = colLabel(fid);
+                      const colObj = worksheet.columns.find((c) => c.id === fid);
+                      const lvls = Array.from(
+                        new Set(
+                          (colObj?.values ?? [])
+                            .map((v) => String(v ?? "").trim())
+                            .filter((s) => s !== "" && s !== "*" && s.toLowerCase() !== "nan")
+                        )
+                      ).sort();
+                      const refMap = (subState.referenceLevels && typeof subState.referenceLevels === "object"
+                        ? (subState.referenceLevels as Record<string, string>)
+                        : {});
+                      return (
+                        <div key={fid} style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, fontSize: 12 }}>
+                          <span>{fname}:</span>
+                          <select
+                            className="mt-select"
+                            style={{ maxWidth: 180 }}
+                            value={refMap[fname] ?? ""}
+                            onChange={(e) => {
+                              const nextMap = { ...refMap };
+                              if (e.target.value) nextMap[fname] = e.target.value;
+                              else delete nextMap[fname];
+                              setSubState((prev: Record<string, any>) => ({ ...prev, referenceLevels: nextMap }));
+                            }}
+                          >
+                            <option value="">Default ({lvls[0] ?? "first"})</option>
+                            {lvls.map((lv) => (
+                              <option key={lv} value={lv}>{lv}</option>
+                            ))}
+                          </select>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
               </div>
             )}
 
