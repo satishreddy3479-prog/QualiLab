@@ -58,6 +58,7 @@ interface CanvasInspectorProps {
   doc: DiagramDoc;
   isVsm: boolean;
   isCrossFunc: boolean;
+  isFishbone?: boolean;
   readOnly: boolean;
   selectedShape: CanvasShape | null;
   selectedConnector: CanvasConnector | null;
@@ -70,6 +71,7 @@ interface CanvasInspectorProps {
   onSendBack: () => void;
   onReverseConnector: () => void;
   onDeleteSelection: () => void;
+  onAddFishboneChild?: (parentId: string) => void;
   onClose: () => void;
 }
 
@@ -77,6 +79,7 @@ export const CanvasInspector: React.FC<CanvasInspectorProps> = ({
   doc,
   isVsm,
   isCrossFunc,
+  isFishbone = false,
   readOnly,
   selectedShape,
   selectedConnector,
@@ -89,6 +92,7 @@ export const CanvasInspector: React.FC<CanvasInspectorProps> = ({
   onSendBack,
   onReverseConnector,
   onDeleteSelection,
+  onAddFishboneChild,
   onClose,
 }) => {
   const [activeTab, setActiveTab] = useState<"design" | "data" | "notes">("design");
@@ -279,6 +283,20 @@ export const CanvasInspector: React.FC<CanvasInspectorProps> = ({
               <Trash2 size={13} />
             </button>
           </div>
+
+          {isFishbone &&
+            onAddFishboneChild &&
+            !readOnly &&
+            (selectedShape.shapeType === "brain_category" || selectedShape.shapeType === "brain_cause") && (
+              <button
+                type="button"
+                className="ws-btn-accent"
+                style={{ width: "100%", justifyContent: "center" }}
+                onClick={() => onAddFishboneChild(selectedShape.id)}
+              >
+                + Add {selectedShape.shapeType === "brain_category" ? "Cause" : "Sub-Cause"} Under Selected
+              </button>
+            )}
 
           <div className="ws-insp-tabs" role="tablist">
             <button

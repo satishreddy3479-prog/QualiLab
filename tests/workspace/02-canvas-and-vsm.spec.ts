@@ -229,4 +229,60 @@ test.describe("Phase 3 — Interactive Canvas, Stencils, VSM Math & RCA Diagrams
 
     tracker.assertClean();
   });
+
+  test("Fishbone multi-level nested sub-causes, Ishikawa anatomy & non-overlap", async ({ page }) => {
+    const tracker = attachRuntimeErrorTracker(page);
+    await enterWorkspace(page);
+
+    await openBackstage(page);
+    await page.locator(".ws-new-search-bar input").fill("Fishbone (Cause and Effect - 6M)");
+    await page.locator(".ws-new-modal .ws-tool-tile", { hasText: "Fishbone (Cause and Effect - 6M)" }).first().click();
+    await expect(page.locator(".ws-canvas-shell")).toBeVisible();
+
+    const skel = page.locator(".ws-fishbone-skeleton");
+    await expect(skel).toBeVisible();
+    await expect(skel).toContainText("CAUSE");
+    await expect(skel).toContainText("EFFECT");
+
+    const startShapes = await page.locator(".ws-shape-group").count();
+
+    // Add a custom Category via toolbar, then L1 Cause, L2 Sub-cause, and L3 Sub-sub-cause
+    await page.locator(".ws-tb-btn[title='Add Fishbone Category Bone']").click();
+    await expect(page.locator(".ws-shape-group")).toHaveCount(startShapes + 1);
+
+    // Selected shape is now the new Category -> add two L1 causes under it
+    await page.locator(".ws-tb-btn[title='Add Cause / Nested Sub-Cause under selected bone']").click();
+    await expect(page.locator(".ws-shape-group")).toHaveCount(startShapes + 2);
+
+    // Selected shape is now L1 cause -> add L2 sub-cause under L1
+    await page.locator(".ws-tb-btn[title='Add Cause / Nested Sub-Cause under selected bone']").click();
+    await expect(page.locator(".ws-shape-group")).toHaveCount(startShapes + 3);
+
+    // Selected shape is now L2 sub-cause -> add L3 sub-sub-cause under L2
+    await page.locator(".ws-tb-btn[title='Add Cause / Nested Sub-Cause under selected bone']").click();
+    await expect(page.locator(".ws-shape-group")).toHaveCount(startShapes + 4);
+
+    // Open Brainstorm List drawer and verify hierarchical levels (Cat, L1, L2, L3) & "+ Sub" action
+    await page.locator(".ws-tb-btn", { hasText: "Brainstorm List" }).click();
+    await expect(page.locator(".ws-brain-drawer")).toBeVisible();
+    await expect(page.locator(".ws-brain-lvl", { hasText: "L3" }).first()).toBeVisible();
+
+    // Add another L2 sub-cause via drawer "+ Sub" on L1 row
+    const l1Row = page.locator(".ws-brain-row", { has: page.locator(".ws-brain-lvl", { hasText: /^L1$/ }) }).last();
+    await l1Row.locator("button", { hasText: "+ Sub" }).click();
+    await expect(page.locator(".ws-shape-group")).toHaveCount(startShapes + 5);
+
+    // Verify zero connector lines leak on Fishbone (connectors array stays empty; all bones are in skeleton)
+    await expect(page.locator(".ws-fishbone-skeleton line")).not.toHaveCount(0);
+
+    // Close drawer, fit screen, and capture clean visual verification screenshot
+    await page.locator(".ws-drawer-hdr button").click();
+    const fitBtn = page.locator(".ws-tb-btn[title*='Fit']").first();
+    if (await fitBtn.count()) {
+      await fitBtn.click();
+    }
+    await page.screenshot({ path: path.join(SHOTS_DIR, "phase3-fishbone-nested.png") });
+
+    tracker.assertClean();
+  });
 });

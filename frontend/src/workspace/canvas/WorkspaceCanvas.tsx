@@ -39,6 +39,8 @@ import { ShapeSvg } from "./ShapeSvg";
 import { CanvasInspector } from "./CanvasInspector";
 import { CanvasMinimap } from "./CanvasMinimap";
 import { calculateVsmMetricsLocal, VsmSvgTimelineLayer } from "./VsmTimelineFooter";
+import { computeFishboneLayout } from "./fishboneLayout";
+import { FishboneSvgLayer } from "./FishboneSvgLayer";
 
 interface PaletteItem {
   kind: CanvasShapeKind;
@@ -213,6 +215,15 @@ export const WorkspaceCanvas: React.FC<WorkspaceCanvasProps> = ({
 
   const isVsm = doc.diagramKind.startsWith("vsm_");
   const isCrossFunc = doc.diagramKind === "cross_functional_map";
+  const isFishbone = doc.diagramKind.startsWith("fishbone_");
+  const fishboneComputed = useMemo(
+    () => (isFishbone ? computeFishboneLayout(doc) : null),
+    [doc, isFishbone]
+  );
+  const renderShapes = fishboneComputed ? fishboneComputed.doc.shapes : doc.shapes;
+  const fishHeadShape = fishboneComputed
+    ? renderShapes.find((s) => s.shapeType === "brain_root")
+    : undefined;
   const isBrain = [
     "fishbone_6m",
     "fishbone_4s",
@@ -252,7 +263,10 @@ export const WorkspaceCanvas: React.FC<WorkspaceCanvasProps> = ({
       setUndoStack((prev) => [...prev.slice(-49), doc]);
       setRedoStack([]);
       const next = updater(doc);
-      onChange({ ...next, updatedAt: new Date().toISOString() });
+      const normalized = next.diagramKind.startsWith("fishbone_")
+        ? computeFishboneLayout(next).doc
+        : next;
+      onChange({ ...normalized, updatedAt: new Date().toISOString() });
     },
     [doc, onChange, readOnly]
   );
@@ -348,8 +362,8 @@ export const WorkspaceCanvas: React.FC<WorkspaceCanvasProps> = ({
   }, []);
 
   const primarySelectedShape = useMemo(
-    () => (selectedIds.length === 1 ? doc.shapes.find((s) => s.id === selectedIds[0]) || null : null),
-    [doc.shapes, selectedIds]
+    () => (selectedIds.length === 1 ? renderShapes.find((s) => s.id === selectedIds[0]) || null : null),
+    [renderShapes, selectedIds]
   );
 
   const selectedConnector = useMemo(
@@ -399,18 +413,24 @@ export const WorkspaceCanvas: React.FC<WorkspaceCanvasProps> = ({
   }, [doc.phases]);
 
   const worldBounds = useMemo(() => {
-    if (doc.shapes.length === 0) return { minX: 0, minY: 0, maxX: 960, maxY: 540 };
-    const minX = Math.min(...doc.shapes.map((s) => s.x), isCrossFunc ? 0 : 40) - 48;
-    const minY = Math.min(...doc.shapes.map((s) => s.y), 12) - 36;
-    const maxX = Math.max(...doc.shapes.map((s) => s.x + s.width), isCrossFunc ? swimlaneTotalWidth + 24 : 960) + (isVsm ? 240 : 64);
-    const maxY = Math.max(...doc.shapes.map((s) => s.y + s.height), isVsm ? 510 : 420) + 56;
+    if (renderShapes.length === 0) return { minX: 0, minY: 0, maxX: 960, maxY: 540 };
+    const fbMinX = fishboneComputed ? fishboneComputed.geometry.tailX - 74 : Infinity;
+    const fbMaxX = fishboneComputed
+      ? fishboneComputed.geometry.headX + (fishHeadShape?.width || 190) + 84
+      : -Infinity;
+    const fbMinY = fishboneComputed ? fishboneComputed.geometry.spineY - 120 : Infinity;
+    const fbMaxY = fishboneComputed ? fishboneComputed.geometry.spineY + 130 : -Infinity;
+    const minX = Math.min(...renderShapes.map((s) => s.x), isCrossFunc ? 0 : 40, fbMinX) - 48;
+    const minY = Math.min(...renderShapes.map((s) => s.y), 12, fbMinY) - 36;
+    const maxX = Math.max(...renderShapes.map((s) => s.x + s.width), isCrossFunc ? swimlaneTotalWidth + 24 : 960, fbMaxX) + (isVsm ? 240 : 64);
+    const maxY = Math.max(...renderShapes.map((s) => s.y + s.height), isVsm ? 510 : 420, fbMaxY) + 56;
     return {
       minX: Math.round(minX),
       minY: Math.round(minY),
       maxX: Math.round(maxX),
       maxY: Math.round(maxY),
     };
-  }, [doc.shapes, isCrossFunc, isVsm, swimlaneTotalWidth]);
+  }, [fishHeadShape?.width, fishboneComputed, isCrossFunc, isVsm, renderShapes, swimlaneTotalWidth]);
 
   const worldBoundsRef = useRef(worldBounds);
   worldBoundsRef.current = worldBounds;
@@ -651,8 +671,112 @@ export const WorkspaceCanvas: React.FC<WorkspaceCanvasProps> = ({
     setSnapGuides({});
   };
 
+  const addFishboneCategory = useCallback(
+    (label?: string) => {
+      if (readOnly || !isFishbone) return;
+      const catCount = doc.shapes.filter((s) => s.shapeType === "brain_category").length;
+      const newCat: CanvasShape = {
+        id: uid("fb-cat"),
+        shapeType: "brain_category",
+        x: 200,
+        y: 80,
+        width: 140,
+        height: 36,
+        text: label || `Category ${catCount + 1}`,
+        fill: "#FEF08A",
+        stroke: "#CA8A04",
+      };
+      commitChange((cur) => ({ ...cur, shapes: [...cur.shapes, newCat] }));
+      setSelectedIds([newCat.id]);
+      setSelectedConnectorId(null);
+      openInspector();
+    },
+    [commitChange, doc.shapes, isFishbone, openInspector, readOnly]
+  );
+
+  const addFishboneCause = useCallback(
+    (explicitParentId?: string, label?: string) => {
+      if (readOnly || !isFishbone) return;
+      const shapesList = fishboneComputed ? fishboneComputed.doc.shapes : doc.shapes;
+      const selectedPrimary =
+        selectedIds.length > 0 ? shapesList.find((s) => s.id === selectedIds[0]) : undefined;
+      const fallbackCat = shapesList.find((s) => s.shapeType === "brain_category");
+      let parent = explicitParentId ? shapesList.find((s) => s.id === explicitParentId) : undefined;
+      if (!parent) {
+        if (
+          selectedPrimary &&
+          (selectedPrimary.shapeType === "brain_category" ||
+            selectedPrimary.shapeType === "brain_cause" ||
+            selectedPrimary.shapeType === "brain_node")
+        ) {
+          parent = selectedPrimary;
+        } else {
+          parent = fallbackCat;
+        }
+      }
+      if (!parent) {
+        addFishboneCategory(label);
+        return;
+      }
+      const siblingCount = shapesList.filter((s) => s.parentId === parent!.id).length;
+      const newCause: CanvasShape = {
+        id: uid("fb-c"),
+        shapeType: "brain_cause",
+        x: parent.x,
+        y: parent.y,
+        width: 144,
+        height: 28,
+        text: label || `Sub-cause ${siblingCount + 1}`,
+        parentId: parent.id,
+        fill: "#FFFFFF",
+        stroke: parent.shapeType === "brain_category" ? "#16A34A" : "#DB2777",
+      };
+      commitChange((cur) => ({ ...cur, shapes: [...cur.shapes, newCause] }));
+      setSelectedIds([newCause.id]);
+      setSelectedConnectorId(null);
+      openInspector();
+    },
+    [addFishboneCategory, commitChange, doc.shapes, fishboneComputed, isFishbone, openInspector, readOnly, selectedIds]
+  );
+
+  const deleteFishboneSubtreeById = useCallback(
+    (targetId: string) => {
+      if (readOnly) return;
+      commitChange((cur) => {
+        const delSet = new Set<string>([targetId]);
+        let added = true;
+        while (added) {
+          added = false;
+          for (const sh of cur.shapes) {
+            if (sh.parentId && delSet.has(sh.parentId) && !delSet.has(sh.id)) {
+              delSet.add(sh.id);
+              added = true;
+            }
+          }
+        }
+        return {
+          ...cur,
+          shapes: cur.shapes.filter((s) => !delSet.has(s.id) || s.locked),
+          connectors: cur.connectors.filter((c) => !delSet.has(c.fromShapeId) && !delSet.has(c.toShapeId)),
+        };
+      });
+      setSelectedIds((prev) => prev.filter((id) => id !== targetId));
+    },
+    [commitChange, readOnly]
+  );
+
   const addShapeToCanvas = (item: PaletteItem, x?: number, y?: number) => {
     if (readOnly) return;
+    if (isFishbone) {
+      if (item.kind === "brain_category") {
+        addFishboneCategory();
+        return;
+      }
+      if (item.kind === "brain_cause" || item.kind === "brain_node") {
+        addFishboneCause();
+        return;
+      }
+    }
     const offset = (doc.shapes.length % 6) * 18;
     const cx = x ?? Math.round((-pan.x + vpSize.w / 2) / zoom - item.w / 2);
     const cy = y ?? Math.round((-pan.y + vpSize.h / 2) / zoom - item.h / 2);
@@ -687,12 +811,26 @@ export const WorkspaceCanvas: React.FC<WorkspaceCanvasProps> = ({
       return;
     }
     if (selectedIds.length > 0) {
-      const selSet = new Set(selectedIds);
-      commitChange((cur) => ({
-        ...cur,
-        shapes: cur.shapes.filter((s) => !selSet.has(s.id) || s.locked),
-        connectors: cur.connectors.filter((c) => !selSet.has(c.fromShapeId) && !selSet.has(c.toShapeId)),
-      }));
+      commitChange((cur) => {
+        const selSet = new Set<string>(selectedIds);
+        if (cur.diagramKind.startsWith("fishbone_")) {
+          let added = true;
+          while (added) {
+            added = false;
+            for (const sh of cur.shapes) {
+              if (sh.parentId && selSet.has(sh.parentId) && !selSet.has(sh.id)) {
+                selSet.add(sh.id);
+                added = true;
+              }
+            }
+          }
+        }
+        return {
+          ...cur,
+          shapes: cur.shapes.filter((s) => !selSet.has(s.id) || s.locked),
+          connectors: cur.connectors.filter((c) => !selSet.has(c.fromShapeId) && !selSet.has(c.toShapeId)),
+        };
+      });
       setSelectedIds([]);
     }
   }, [commitChange, readOnly, selectedConnectorId, selectedIds]);
@@ -849,8 +987,6 @@ export const WorkspaceCanvas: React.FC<WorkspaceCanvasProps> = ({
     []
   );
 
-  // Fishbone central horizontal spine when fishbone diagram is active
-  const isFishbone = doc.diagramKind.startsWith("fishbone_");
   const isPanCursor = toolMode === "pan" || spacePressed;
 
   return (
@@ -1015,6 +1151,26 @@ export const WorkspaceCanvas: React.FC<WorkspaceCanvasProps> = ({
             <button type="button" className="ws-tb-btn accent" onClick={() => onCloneFutureVsm(doc)}>
               <Copy size={13} /> Create Future State
             </button>
+          )}
+          {isFishbone && !readOnly && (
+            <>
+              <button
+                type="button"
+                className="ws-tb-btn"
+                onClick={() => addFishboneCategory()}
+                title="Add Fishbone Category Bone"
+              >
+                <Plus size={13} /> <span>Category</span>
+              </button>
+              <button
+                type="button"
+                className="ws-tb-btn accent"
+                onClick={() => addFishboneCause()}
+                title="Add Cause / Nested Sub-Cause under selected bone"
+              >
+                <Plus size={13} /> <span>Sub-Cause</span>
+              </button>
+            </>
           )}
           {isBrain && (
             <button
@@ -1210,18 +1366,20 @@ export const WorkspaceCanvas: React.FC<WorkspaceCanvasProps> = ({
                 </g>
               )}
 
-              {/* Fishbone Central Backbone Spine */}
-              {isFishbone && (
-                <g style={{ pointerEvents: "none" }}>
-                  <line x1={80} y1={290} x2={930} y2={290} stroke="#475569" strokeWidth={3} />
-                  <polygon points="922,282 934,290 922,298" fill="#475569" />
-                </g>
+              {/* Authentic Ishikawa Fishbone Anatomy (Tail, Spine, Slanted Ribs, Level-1/2/3 Twigs, Head) */}
+              {isFishbone && fishboneComputed && (
+                <FishboneSvgLayer
+                  geometry={fishboneComputed.geometry}
+                  isDark={isDark}
+                  headWidth={fishHeadShape?.width || 190}
+                  headHeight={fishHeadShape?.height || 76}
+                />
               )}
 
               {/* Connectors */}
               {doc.connectors.map((c) => {
-                const from = doc.shapes.find((s) => s.id === c.fromShapeId);
-                const to = doc.shapes.find((s) => s.id === c.toShapeId);
+                const from = renderShapes.find((s) => s.id === c.fromShapeId);
+                const to = renderShapes.find((s) => s.id === c.toShapeId);
                 if (!from || !to) return null;
                 const { d, mx, my } = buildConnectorPath(c, from, to);
                 const isSel = selectedConnectorId === c.id;
@@ -1274,11 +1432,12 @@ export const WorkspaceCanvas: React.FC<WorkspaceCanvasProps> = ({
               })}
 
               {/* Shapes */}
-              {doc.shapes.map((s) => (
+              {renderShapes.map((s) => (
                 <ShapeSvg
                   key={s.id}
                   shape={s}
                   isDark={isDark}
+                  isFishbone={isFishbone}
                   isSelected={selectedIds.includes(s.id)}
                   isOverTakt={Boolean(vsmMetrics?.bottleneckIds.includes(s.id))}
                   isBottleneck={!isVsm && processMetrics.bottleneckId === s.id}
@@ -1294,6 +1453,7 @@ export const WorkspaceCanvas: React.FC<WorkspaceCanvasProps> = ({
                     }
                     setEditingShapeId(null);
                   }}
+                  onAddSubCause={(targetShape) => addFishboneCause(targetShape.id)}
                   onMouseDown={(e) => {
                     if (isPanCursor || e.button === 1) {
                       e.stopPropagation();
@@ -1317,9 +1477,9 @@ export const WorkspaceCanvas: React.FC<WorkspaceCanvasProps> = ({
                     setSelectedIds(nextSel);
                     setSelectedConnectorId(null);
                     openInspector();
-                    if (!readOnly) {
+                    if (!readOnly && !isFishbone) {
                       const origPositions: Record<string, { x: number; y: number; w: number; h: number }> = {};
-                      doc.shapes.forEach((sh) => {
+                      renderShapes.forEach((sh) => {
                         if (nextSel.includes(sh.id)) {
                           origPositions[sh.id] = { x: sh.x, y: sh.y, w: sh.width, h: sh.height };
                         }
@@ -1447,33 +1607,103 @@ export const WorkspaceCanvas: React.FC<WorkspaceCanvasProps> = ({
               </div>
               <p className="ws-drawer-hint">Edit cause labels directly or flag Confirmed Root Causes.</p>
               <div className="ws-brain-list">
-                {doc.shapes.map((s) => (
-                  <div key={s.id} className="ws-brain-row">
-                    <input
-                      value={s.text}
-                      disabled={readOnly}
-                      onChange={(e) =>
-                        onChange({
-                          ...doc,
-                          shapes: doc.shapes.map((x) => (x.id === s.id ? { ...x, text: e.target.value } : x)),
-                        })
+                {(() => {
+                  const orderedRows: Array<{ shape: CanvasShape; depth: number; badge: string }> = [];
+                  if (isFishbone) {
+                    const visited = new Set<string>();
+                    const byParent = new Map<string, CanvasShape[]>();
+                    renderShapes.forEach((sh) => {
+                      if (sh.parentId) {
+                        const arr = byParent.get(sh.parentId) || [];
+                        arr.push(sh);
+                        byParent.set(sh.parentId, arr);
                       }
-                    />
-                    <button
-                      type="button"
-                      className={s.isConfirmedRootCause ? "active" : ""}
-                      title="Mark Confirmed Root Cause"
-                      onClick={() =>
-                        commitChange((cur) => ({
-                          ...cur,
-                          shapes: cur.shapes.map((x) => (x.id === s.id ? { ...x, isConfirmedRootCause: !x.isConfirmedRootCause } : x)),
-                        }))
+                    });
+                    const root = renderShapes.find((sh) => sh.shapeType === "brain_root");
+                    if (root) {
+                      visited.add(root.id);
+                      orderedRows.push({ shape: root, depth: 0, badge: "EFF" });
+                    }
+                    const walk = (node: CanvasShape, depth: number) => {
+                      visited.add(node.id);
+                      const badge =
+                        node.shapeType === "brain_category" ? "Cat" : `L${Math.max(1, depth)}`;
+                      orderedRows.push({ shape: node, depth, badge });
+                      for (const ch of byParent.get(node.id) || []) {
+                        if (!visited.has(ch.id)) walk(ch, depth + 1);
                       }
+                    };
+                    renderShapes
+                      .filter((sh) => sh.shapeType === "brain_category")
+                      .forEach((cat) => walk(cat, 0));
+                    renderShapes.forEach((sh) => {
+                      if (!visited.has(sh.id)) {
+                        orderedRows.push({ shape: sh, depth: 1, badge: "Node" });
+                      }
+                    });
+                  } else {
+                    renderShapes.forEach((sh) => {
+                      orderedRows.push({ shape: sh, depth: 0, badge: "" });
+                    });
+                  }
+                  return orderedRows.map(({ shape: s, depth, badge }) => (
+                    <div
+                      key={s.id}
+                      className="ws-brain-row"
+                      style={depth > 0 ? { paddingLeft: Math.min(48, depth * 14) } : undefined}
                     >
-                      RCA
-                    </button>
-                  </div>
-                ))}
+                      {badge && <span className="ws-brain-lvl">{badge}</span>}
+                      <input
+                        value={s.text}
+                        disabled={readOnly}
+                        onFocus={() => {
+                          setSelectedIds([s.id]);
+                          setSelectedConnectorId(null);
+                        }}
+                        onChange={(e) =>
+                          onChange({
+                            ...doc,
+                            shapes: doc.shapes.map((x) => (x.id === s.id ? { ...x, text: e.target.value } : x)),
+                          })
+                        }
+                      />
+                      {isFishbone && !readOnly && s.shapeType !== "brain_root" && (
+                        <button
+                          type="button"
+                          title="Add Sub-Cause under this bone"
+                          onClick={() => addFishboneCause(s.id)}
+                        >
+                          + Sub
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        className={s.isConfirmedRootCause ? "active" : ""}
+                        title="Mark Confirmed Root Cause"
+                        disabled={readOnly}
+                        onClick={() =>
+                          commitChange((cur) => ({
+                            ...cur,
+                            shapes: cur.shapes.map((x) =>
+                              x.id === s.id ? { ...x, isConfirmedRootCause: !x.isConfirmedRootCause } : x
+                            ),
+                          }))
+                        }
+                      >
+                        RCA
+                      </button>
+                      {isFishbone && !readOnly && !s.locked && s.shapeType !== "brain_root" && (
+                        <button
+                          type="button"
+                          title="Delete Bone & Sub-causes"
+                          onClick={() => deleteFishboneSubtreeById(s.id)}
+                        >
+                          ×
+                        </button>
+                      )}
+                    </div>
+                  ));
+                })()}
               </div>
             </div>
           )}
@@ -1485,6 +1715,7 @@ export const WorkspaceCanvas: React.FC<WorkspaceCanvasProps> = ({
             doc={doc}
             isVsm={isVsm}
             isCrossFunc={isCrossFunc}
+            isFishbone={isFishbone}
             readOnly={readOnly}
             selectedShape={primarySelectedShape}
             selectedConnector={selectedConnector}
@@ -1504,6 +1735,7 @@ export const WorkspaceCanvas: React.FC<WorkspaceCanvasProps> = ({
             onBringFront={bringSelectedFront}
             onSendBack={sendSelectedBack}
             onReverseConnector={reverseSelectedConnector}
+            onAddFishboneChild={(parentId) => addFishboneCause(parentId)}
             onDeleteSelection={deleteSelection}
             onClose={closeInspector}
           />

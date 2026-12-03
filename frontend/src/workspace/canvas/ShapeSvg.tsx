@@ -4,6 +4,7 @@ import { CanvasShape } from "../types";
 interface ShapeSvgProps {
   shape: CanvasShape;
   isDark: boolean;
+  isFishbone?: boolean;
   isSelected: boolean;
   isOverTakt?: boolean;
   isBottleneck?: boolean;
@@ -15,9 +16,10 @@ interface ShapeSvgProps {
   onDoubleClick: (e: React.MouseEvent) => void;
   onPortClick?: (port: "N" | "E" | "S" | "W", e: React.MouseEvent) => void;
   onStartResize?: (handle: string, e: React.MouseEvent) => void;
+  onAddSubCause?: (shape: CanvasShape) => void;
 }
 
-function renderGeometry(shape: CanvasShape, isDark: boolean) {
+function renderGeometry(shape: CanvasShape, isDark: boolean, isFishbone: boolean) {
   const { width: w, height: h, shapeType } = shape;
   const fill = shape.fill || (isDark ? "#182338" : "#FFFFFF");
   const stroke = shape.stroke || (isDark ? "#64748B" : "#334155");
@@ -337,16 +339,63 @@ function renderGeometry(shape: CanvasShape, isDark: boolean) {
       );
     // --- Brainstorming / SIPOC ---
     case "brain_root":
+      if (isFishbone) {
+        return (
+          <rect
+            x={0}
+            y={0}
+            width={w}
+            height={h}
+            rx={12}
+            fill={shape.fill || (isDark ? "#3F1D2B" : "#FFE4E6")}
+            stroke={shape.stroke || "#E11D48"}
+            strokeWidth={2.2}
+          />
+        );
+      }
       return <rect x={0} y={0} width={w} height={h} rx={10} fill={shape.fill || (isDark ? "#312E81" : "#EEF2FF")} stroke={shape.stroke || "#4F46E5"} strokeWidth={2} />;
     case "brain_category":
+      if (isFishbone) {
+        return (
+          <rect
+            x={0}
+            y={0}
+            width={w}
+            height={h}
+            rx={5}
+            fill={shape.fill || (isDark ? "#422006" : "#FEF08A")}
+            stroke={shape.stroke || (isDark ? "#FACC15" : "#CA8A04")}
+            strokeWidth={1.8}
+          />
+        );
+      }
       return <rect x={0} y={0} width={w} height={h} rx={8} fill={shape.fill || (isDark ? "#0F3D3E" : "#ECFEFF")} stroke={shape.stroke || "#0891B2"} strokeWidth={1.6} />;
-    case "brain_cause":
+    case "brain_cause": {
+      if (isFishbone) {
+        const lvl = Number(shape.extra?.level ?? 1);
+        const defaultStroke = lvl >= 2 ? "#EC4899" : "#10B981";
+        return (
+          <g>
+            <rect
+              x={0}
+              y={0}
+              width={w}
+              height={h}
+              rx={5}
+              fill={shape.fill || (isDark ? "#0F172A" : "#FFFFFF")}
+              stroke={shape.isConfirmedRootCause ? "#DC2626" : (shape.stroke || defaultStroke)}
+              strokeWidth={shape.isConfirmedRootCause ? 2.2 : 1.3}
+            />
+          </g>
+        );
+      }
       return (
         <g>
           <rect x={0} y={0} width={w} height={h} rx={6} fill={fill} stroke={shape.isConfirmedRootCause ? "#DC2626" : stroke} strokeWidth={shape.isConfirmedRootCause ? 2.2 : 1.2} />
           <line x1={0} y1={h} x2={w} y2={h} stroke={stroke} strokeWidth={1.2} />
         </g>
       );
+    }
     case "brain_node":
       return <rect x={0} y={0} width={w} height={h} rx={8} fill={fill} stroke={shape.isConfirmedRootCause ? "#DC2626" : (shape.stroke || stroke)} strokeWidth={shape.isConfirmedRootCause ? 2.2 : 1.4} />;
     case "sipoc_col":
@@ -365,6 +414,7 @@ function renderGeometry(shape: CanvasShape, isDark: boolean) {
 export const ShapeSvg: React.FC<ShapeSvgProps> = ({
   shape,
   isDark,
+  isFishbone = false,
   isSelected,
   isOverTakt = false,
   isBottleneck = false,
@@ -376,6 +426,7 @@ export const ShapeSvg: React.FC<ShapeSvgProps> = ({
   onDoubleClick,
   onPortClick,
   onStartResize,
+  onAddSubCause,
 }) => {
   const textColor = shape.textColor || (isDark ? "#F1F5F9" : "#0F172A");
   const { width: w, height: h } = shape;
@@ -416,7 +467,7 @@ export const ShapeSvg: React.FC<ShapeSvgProps> = ({
       onDoubleClick={onDoubleClick}
       style={{ cursor: shape.locked ? "default" : "move" }}
     >
-      {renderGeometry(shape, isDark)}
+      {renderGeometry(shape, isDark, isFishbone)}
 
       {/* Over-Takt or Bottleneck glow outline */}
       {(isOverTakt || isBottleneck) && (
@@ -577,6 +628,24 @@ export const ShapeSvg: React.FC<ShapeSvgProps> = ({
             fill={isDark ? "#CBD5E1" : "#334155"}
           >
             {badgePills.join(" | ")}
+          </text>
+        </g>
+      )}
+
+      {/* Quick + Sub-Cause Trigger on Selected Fishbone Category or Cause */}
+      {isSelected && isFishbone && (shape.shapeType === "brain_category" || shape.shapeType === "brain_cause") && onAddSubCause && (
+        <g
+          transform={`translate(${w + 6}, ${h / 2 - 10})`}
+          style={{ cursor: "pointer" }}
+          onMouseDown={(e) => e.stopPropagation()}
+          onClick={(e) => {
+            e.stopPropagation();
+            onAddSubCause(shape);
+          }}
+        >
+          <rect x={0} y={0} width={44} height={20} rx={10} fill="var(--mt-accent)" />
+          <text x={22} y={10.5} textAnchor="middle" dominantBaseline="middle" fontSize={9.5} fontWeight={700} fill="#FFFFFF">
+            + Sub
           </text>
         </g>
       )}

@@ -642,10 +642,21 @@
 }
 .ws-brain-row {
   display: flex;
+  align-items: center;
   gap: 4px;
+}
+.ws-brain-lvl {
+  font-size: 9.5px;
+  font-weight: 700;
+  padding: 1px 4px;
+  border-radius: 4px;
+  background: var(--mt-accent-soft);
+  color: var(--mt-accent);
+  flex-shrink: 0;
 }
 .ws-brain-row input {
   flex: 1;
+  min-width: 0;
   font-size: 11.5px;
   padding: 4px 6px;
   border-radius: 5px;
@@ -658,7 +669,14 @@
   padding: 2px 6px;
   border-radius: 5px;
   border: 1px solid var(--mt-border-strong);
+  background: var(--mt-surface-alt);
+  color: var(--mt-text);
   cursor: pointer;
+  flex-shrink: 0;
+}
+.ws-brain-row button:hover {
+  border-color: var(--mt-accent);
+  color: var(--mt-accent);
 }
 .ws-brain-row button.active {
   background: #dc2626;

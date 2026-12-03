@@ -11,6 +11,7 @@ import {
   WorkspacePhase,
   WorkspaceProjectState,
 } from "../types";
+import { computeFishboneLayout } from "../canvas/fishboneLayout";
 
 export function uid(prefix = "ws"): string {
   return `${prefix}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
@@ -154,34 +155,78 @@ export function createDiagramStarter(
 
   if (diagramKind.startsWith("fishbone_")) {
     const cats = fishboneCategories(diagramKind);
-    const spineY = 290;
+    const starterByCat: Record<string, { label: string; subs?: string[] }[]> = {
+      Man: [
+        { label: "Training gap", subs: ["No SOP check", "New operator"] },
+        { label: "Fatigue / shift handoff" },
+      ],
+      Machines: [
+        { label: "Spindle wear", subs: ["Bearing play", "Tool chatter"] },
+        { label: "Calibration drift" },
+      ],
+      Materials: [
+        { label: "Alloy hardness variation", subs: ["Lot-to-lot variance"] },
+        { label: "Surface contamination" },
+      ],
+      Methods: [
+        { label: "Incorrect setup sequence", subs: ["Wrong fixture offset", "Clamping order"] },
+        { label: "Missing in-process check" },
+      ],
+      Measurements: [
+        { label: "Gage R&R > 20%", subs: ["Probe anvil wear"] },
+        { label: "Fixture parallax" },
+      ],
+      Environment: [
+        { label: "Shop humidity spike" },
+        { label: "Coolant temp drift", subs: ["Chiller clog"] },
+      ],
+    };
     const shapes: CanvasShape[] = [
-      { id: "fb-head", shapeType: "brain_root", x: 930, y: spineY - 38, width: 210, height: 76, text: "Effect: High Defect Rate", priority: "H" },
+      { id: "fb-head", shapeType: "brain_root", x: 930, y: 252, width: 190, height: 76, text: "Effect: High Defect Rate", priority: "H" },
     ];
-    const connectors: CanvasConnector[] = [];
-    const cols = Math.ceil(cats.length / 2);
     cats.forEach((cat, idx) => {
-      const top = idx % 2 === 0;
-      const groupIdx = Math.floor(idx / 2);
-      const x = 180 + groupIdx * (cols > 3 ? 210 : 250);
-      const y = top ? 70 : 455;
       const catId = `fb-cat-${idx}`;
-      shapes.push({ id: catId, shapeType: "brain_category", x, y, width: 150, height: 46, text: cat });
-      const causeId = `fb-cause-${idx}`;
       shapes.push({
-        id: causeId,
-        shapeType: "brain_cause",
-        x: x - 95,
-        y: top ? 148 : 385,
-        width: 155,
-        height: 36,
-        text: `${cat} Cause 1`,
-        parentId: catId,
+        id: catId,
+        shapeType: "brain_category",
+        x: 180,
+        y: 80,
+        width: 148,
+        height: 40,
+        text: cat,
+        extra: { side: idx % 2 === 0 ? "top" : "bottom" },
       });
-      connectors.push({ id: `fb-l-${idx}`, fromShapeId: catId, toShapeId: "fb-head", fromPort: top ? "S" : "N", toPort: "W", routing: "straight", lineStyle: "solid", arrowEnd: "none" });
-      connectors.push({ id: `fb-c-${idx}`, fromShapeId: causeId, toShapeId: catId, fromPort: "E", toPort: "W", routing: "straight", lineStyle: "solid", arrowEnd: "none" });
+      const presets = starterByCat[cat] || [{ label: `${cat} Cause 1`, subs: [`${cat} Sub-Cause A`] }];
+      presets.forEach((p, cIdx) => {
+        const cId = `fb-cause-${idx}-${cIdx}`;
+        shapes.push({
+          id: cId,
+          shapeType: "brain_cause",
+          x: 120,
+          y: 150,
+          width: 145,
+          height: 28,
+          text: p.label,
+          parentId: catId,
+          extra: { level: 1 },
+        });
+        (p.subs || []).forEach((subTxt, sIdx) => {
+          shapes.push({
+            id: `fb-sub-${idx}-${cIdx}-${sIdx}`,
+            shapeType: "brain_cause",
+            x: 100,
+            y: 120,
+            width: 125,
+            height: 24,
+            text: subTxt,
+            parentId: cId,
+            extra: { level: 2 },
+          });
+        });
+      });
     });
-    return {
+
+    const rawDoc: DiagramDoc = {
       ...base,
       title:
         title ||
@@ -194,8 +239,9 @@ export function createDiagramStarter(
               : "Fishbone Diagram (6M)"),
       diagramKind,
       shapes,
-      connectors,
+      connectors: [],
     };
+    return computeFishboneLayout(rawDoc).doc;
   }
 
   if (diagramKind === "why_why_tree") {
