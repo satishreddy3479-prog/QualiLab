@@ -12,6 +12,7 @@ import {
   GitBranch,
   Grid,
   Hand,
+  LayoutGrid,
   ListTree,
   Map as MapIcon,
   Maximize2,
@@ -19,6 +20,8 @@ import {
   PanelRight,
   Plus,
   Redo2,
+  Search,
+  Shapes,
   Trash2,
   Undo2,
   ZoomIn,
@@ -41,6 +44,7 @@ import { CanvasMinimap } from "./CanvasMinimap";
 import { calculateVsmMetricsLocal, VsmSvgTimelineLayer } from "./VsmTimelineFooter";
 import { computeFishboneLayout } from "./fishboneLayout";
 import { FishboneSvgLayer } from "./FishboneSvgLayer";
+import { buildCleanPrintSvgMarkup } from "../workspaceExport";
 
 interface PaletteItem {
   kind: CanvasShapeKind;
@@ -252,6 +256,15 @@ export const WorkspaceCanvas: React.FC<WorkspaceCanvasProps> = ({
   const [editingShapeId, setEditingShapeId] = useState<string | null>(null);
   const [editDraft, setEditDraft] = useState<string>("");
   const [showBrainSync, setShowBrainSync] = useState<boolean>(false);
+  const [showShapesDrawer, setShowShapesDrawer] = useState<boolean>(false);
+  const [paletteWidth, setPaletteWidth] = useState<number>(168);
+  const [inspectorWidth, setInspectorWidth] = useState<number>(280);
+  const [resizingShapeId, setResizingShapeId] = useState<string | null>(null);
+  const [marqueeBox, setMarqueeBox] = useState<{ x: number; y: number; w: number; h: number } | null>(null);
+  const [showFindBar, setShowFindBar] = useState<boolean>(false);
+  const [findQuery, setFindQuery] = useState<string>("");
+  const [ctxMenu, setCtxMenu] = useState<{ x: number; y: number; shapeId: string } | null>(null);
+  const clipboardRef = useRef<{ shapes: CanvasShape[]; connectors: CanvasConnector[] } | null>(null);
 
   // 50-step Undo / Redo
   const [undoStack, setUndoStack] = useState<DiagramDoc[]>([]);
@@ -287,27 +300,11 @@ export const WorkspaceCanvas: React.FC<WorkspaceCanvasProps> = ({
     onChange(next);
   }, [doc, onChange, readOnly, redoStack]);
 
-  useEffect(() => {
-    if (!actionSignal) return;
-    if (actionSignal.type === "undo") handleUndo();
-    else if (actionSignal.type === "redo") handleRedo();
-    else if (actionSignal.type === "zoom_fit") {
-      userMovedCameraRef.current = false;
-      applyFitCanvas();
-    } else if (actionSignal.type === "zoom_100") {
-      applyReset100();
-    } else if (actionSignal.type === "toggle_grid") {
-      onChange({ ...doc, showGrid: !doc.showGrid });
-    } else if (actionSignal.type === "toggle_snap") {
-      onChange({ ...doc, snapToGrid: !doc.snapToGrid });
-    } else if (actionSignal.type === "toggle_brain_sync") {
-      setShowBrainSync((s) => !s);
-    }
-  }, [actionSignal?.id]);
+  // actionSignal handled cleanly after all canvas helper callbacks are defined
 
-  // Dragging & Resizing State
+  // Dragging, Resizing & Marquee Selection State
   const dragStateRef = useRef<{
-    kind: "shape" | "pan" | "resize";
+    kind: "shape" | "pan" | "resize" | "marquee";
     startX: number;
     startY: number;
     origPositions: Record<string, { x: number; y: number; w: number; h: number }>;
@@ -439,7 +436,7 @@ export const WorkspaceCanvas: React.FC<WorkspaceCanvasProps> = ({
     const b = worldBoundsRef.current;
     const contentW = Math.max(360, b.maxX - b.minX);
     const contentH = Math.max(240, b.maxY - b.minY);
-    const z = Math.max(0.35, Math.min(1.12, Math.min((vpSize.w - 36) / contentW, (vpSize.h - 36) / contentH)));
+    const z = Math.max(0.28, Math.min(1.12, Math.min((vpSize.w - 36) / contentW, (vpSize.h - 36) / contentH)));
     const nextZ = +z.toFixed(2);
     const nextX = Math.round((vpSize.w - contentW * nextZ) / 2 - b.minX * nextZ);
     const nextY = Math.round((vpSize.h - contentH * nextZ) / 2 - b.minY * nextZ);
@@ -582,6 +579,24 @@ export const WorkspaceCanvas: React.FC<WorkspaceCanvasProps> = ({
       return;
     }
 
+    if (st.kind === "marquee") {
+      const p0 = toCanvasCoords(st.startX, st.startY);
+      const p1 = toCanvasCoords(e.clientX, e.clientY);
+      const bx = Math.min(p0.x, p1.x);
+      const by = Math.min(p0.y, p1.y);
+      const bw = Math.abs(p1.x - p0.x);
+      const bh = Math.abs(p1.y - p0.y);
+      setMarqueeBox({ x: bx, y: by, w: bw, h: bh });
+      if (bw > 4 || bh > 4) {
+        const hits = renderShapes
+          .filter((s) => s.x + s.width >= bx && s.x <= bx + bw && s.y + s.height >= by && s.y <= by + bh)
+          .map((s) => s.id);
+        setSelectedIds(hits);
+        setSelectedConnectorId(null);
+      }
+      return;
+    }
+
     const dx = (e.clientX - st.startX) / zoom;
     const dy = (e.clientY - st.startY) / zoom;
 
@@ -594,14 +609,36 @@ export const WorkspaceCanvas: React.FC<WorkspaceCanvasProps> = ({
     if (st.kind === "resize" && st.resizeShapeId) {
       const orig = st.origPositions[st.resizeShapeId];
       if (!orig) return;
+      const h = st.resizeHandle || "se";
       const g = doc.snapToGrid ? doc.gridSize : 1;
-      const nw = Math.max(48, Math.round((orig.w + (st.resizeHandle?.includes("e") ? dx : -dx)) / g) * g);
-      const nh = Math.max(32, Math.round((orig.h + (st.resizeHandle?.includes("s") ? dy : -dy)) / g) * g);
-      const nx = st.resizeHandle?.includes("w") ? orig.x + (orig.w - nw) : orig.x;
-      const ny = st.resizeHandle?.includes("n") ? orig.y + (orig.h - nh) : orig.y;
+      let dw = 0;
+      let dh = 0;
+      if (h.includes("e")) dw = dx;
+      else if (h.includes("w")) dw = -dx;
+      if (h.includes("s")) dh = dy;
+      else if (h.includes("n")) dh = -dy;
+      if (e.shiftKey && (h.includes("e") || h.includes("w")) && (h.includes("n") || h.includes("s"))) {
+        const ratio = orig.w / Math.max(24, orig.h);
+        dh = dw / ratio;
+      }
+      const nw = Math.max(48, Math.round((orig.w + dw) / g) * g);
+      const nh = Math.max(24, Math.round((orig.h + dh) / g) * g);
+      const nx = h.includes("w") ? orig.x + (orig.w - nw) : orig.x;
+      const ny = h.includes("n") ? orig.y + (orig.h - nh) : orig.y;
       onChange({
         ...doc,
-        shapes: doc.shapes.map((s) => (s.id === st.resizeShapeId ? { ...s, x: nx, y: ny, width: nw, height: nh } : s)),
+        shapes: doc.shapes.map((s) =>
+          s.id === st.resizeShapeId
+            ? {
+                ...s,
+                x: nx,
+                y: ny,
+                width: nw,
+                height: nh,
+                extra: { ...(s.extra || {}), customWidth: nw, customHeight: nh },
+              }
+            : s
+        ),
       });
       return;
     }
@@ -617,7 +654,7 @@ export const WorkspaceCanvas: React.FC<WorkspaceCanvasProps> = ({
         let nx = Math.max(8, Math.round((orig.x + dx) / g) * g);
         let ny = Math.max(8, Math.round((orig.y + dy) / g) * g);
 
-        // Magnetic center alignment against nearest sibling shape
+        // Magnetic center & edge alignment against sibling shapes
         const cx = nx + orig.w / 2;
         const cy = ny + orig.h / 2;
         for (const other of doc.shapes) {
@@ -627,10 +664,22 @@ export const WorkspaceCanvas: React.FC<WorkspaceCanvasProps> = ({
           if (Math.abs(cx - ocx) <= 7) {
             nx = ocx - orig.w / 2;
             guideX = ocx;
+          } else if (Math.abs(nx - other.x) <= 6) {
+            nx = other.x;
+            guideX = other.x;
+          } else if (Math.abs(nx + orig.w - (other.x + other.width)) <= 6) {
+            nx = other.x + other.width - orig.w;
+            guideX = other.x + other.width;
           }
           if (Math.abs(cy - ocy) <= 7) {
             ny = ocy - orig.h / 2;
             guideY = ocy;
+          } else if (Math.abs(ny - other.y) <= 6) {
+            ny = other.y;
+            guideY = other.y;
+          } else if (Math.abs(ny + orig.h - (other.y + other.height)) <= 6) {
+            ny = other.y + other.height - orig.h;
+            guideY = other.y + other.height;
           }
         }
 
@@ -668,6 +717,8 @@ export const WorkspaceCanvas: React.FC<WorkspaceCanvasProps> = ({
   const handleCanvasMouseUp = () => {
     dragStateRef.current = null;
     setIsDraggingPan(false);
+    setResizingShapeId(null);
+    setMarqueeBox(null);
     setSnapGuides({});
   };
 
@@ -914,12 +965,8 @@ export const WorkspaceCanvas: React.FC<WorkspaceCanvasProps> = ({
   const handleExportSvgFile = () => {
     const svg = effectiveSvgRef.current;
     if (!svg) return;
-    const clone = svg.cloneNode(true) as SVGSVGElement;
-    clone.setAttribute("xmlns", "http://www.w3.org/2000/svg");
-    const styleEl = document.createElementNS("http://www.w3.org/2000/svg", "style");
-    styleEl.textContent = `:root { --mt-text: #0F172A; --mt-muted: #475569; --mt-surface: #FFFFFF; --mt-surface-alt: #F8FAFC; --mt-border-strong: #CBD5E1; --mt-accent: #4F46E5; --mt-font: "Segoe UI", system-ui, sans-serif; --mt-mono: monospace; }`;
-    clone.insertBefore(styleEl, clone.firstChild);
-    const blob = new Blob([new XMLSerializer().serializeToString(clone)], { type: "image/svg+xml" });
+    const { markup } = buildCleanPrintSvgMarkup(svg);
+    const blob = new Blob([markup], { type: "image/svg+xml" });
     const a = document.createElement("a");
     a.href = URL.createObjectURL(blob);
     a.download = `${doc.title.replace(/[^a-z0-9_-]+/gi, "_")}.svg`;
@@ -931,8 +978,247 @@ export const WorkspaceCanvas: React.FC<WorkspaceCanvasProps> = ({
     if (!primarySelectedShape || readOnly) return;
     commitChange((cur) => ({
       ...cur,
-      shapes: cur.shapes.map((s) => (s.id === primarySelectedShape.id ? { ...s, ...patch } : s)),
+      shapes: cur.shapes.map((s) => {
+        if (s.id !== primarySelectedShape.id) return s;
+        const nextExtra =
+          patch.width !== undefined || patch.height !== undefined
+            ? {
+                ...(s.extra || {}),
+                ...(patch.extra || {}),
+                ...(patch.width !== undefined ? { customWidth: patch.width } : {}),
+                ...(patch.height !== undefined ? { customHeight: patch.height } : {}),
+              }
+            : patch.extra !== undefined
+              ? patch.extra
+              : s.extra;
+        return { ...s, ...patch, ...(nextExtra !== undefined ? { extra: nextExtra } : {}) };
+      }),
     }));
+  };
+
+  const quickSpawnFromShape = (src: CanvasShape, dir: "N" | "E" | "S" | "W") => {
+    if (readOnly) return;
+    const nw = src.width;
+    const nh = src.height;
+    const gap = 88;
+    const nx =
+      dir === "E" ? Math.round(src.x + src.width + gap) : dir === "W" ? Math.max(16, Math.round(src.x - gap - nw)) : src.x;
+    const ny =
+      dir === "S" ? Math.round(src.y + src.height + gap) : dir === "N" ? Math.max(16, Math.round(src.y - gap - nh)) : src.y;
+    const spawnType: CanvasShapeKind = isVsm ? "vsm_process" : "process";
+    const newShape: CanvasShape = {
+      id: uid("shp"),
+      shapeType: spawnType,
+      x: nx,
+      y: ny,
+      width: nw,
+      height: nh,
+      text: isVsm ? "Next Process" : "Next Step",
+      shapeData: { inputs: [], outputs: [], process: { yieldPct: 99 }, lean: { cycleTime: 30, vaTime: 25, fte: 1, uptimePct: 98 } },
+      visibleDataBadges: spawnType === "process" ? ["ct", "yield"] : undefined,
+      laneId: src.laneId,
+      phaseId: src.phaseId,
+    };
+    const oppPort: PortAnchor = dir === "E" ? "W" : dir === "W" ? "E" : dir === "S" ? "N" : "S";
+    const newConn: CanvasConnector = {
+      id: uid("conn"),
+      fromShapeId: dir === "W" || dir === "N" ? newShape.id : src.id,
+      toShapeId: dir === "W" || dir === "N" ? src.id : newShape.id,
+      fromPort: dir === "W" || dir === "N" ? oppPort : dir,
+      toPort: dir === "W" || dir === "N" ? dir : oppPort,
+      routing: connectRouting,
+      lineStyle: connectLineStyle,
+      arrowEnd: "arrow",
+    };
+    commitChange((cur) => ({
+      ...cur,
+      shapes: [...cur.shapes, newShape],
+      connectors: [...cur.connectors, newConn],
+    }));
+    setSelectedIds([newShape.id]);
+    setSelectedConnectorId(null);
+    openInspector();
+  };
+
+  const copySelection = () => {
+    if (selectedIds.length === 0) return;
+    const selSet = new Set(selectedIds);
+    const copiedShapes = JSON.parse(JSON.stringify(renderShapes.filter((s) => selSet.has(s.id)))) as CanvasShape[];
+    const copiedConns = JSON.parse(
+      JSON.stringify(doc.connectors.filter((c) => selSet.has(c.fromShapeId) && selSet.has(c.toShapeId)))
+    ) as CanvasConnector[];
+    clipboardRef.current = { shapes: copiedShapes, connectors: copiedConns };
+  };
+
+  const pasteClipboard = () => {
+    if (readOnly || !clipboardRef.current || clipboardRef.current.shapes.length === 0) return;
+    const idMap = new Map<string, string>();
+    const newShapes = clipboardRef.current.shapes.map((s) => {
+      const nid = uid("shp");
+      idMap.set(s.id, nid);
+      return { ...s, id: nid, x: s.x + 36, y: s.y + 36, locked: false };
+    });
+    const newConns = clipboardRef.current.connectors
+      .map((c) => ({
+        ...c,
+        id: uid("conn"),
+        fromShapeId: idMap.get(c.fromShapeId) || c.fromShapeId,
+        toShapeId: idMap.get(c.toShapeId) || c.toShapeId,
+      }))
+      .filter((c) => idMap.has(c.fromShapeId) || newShapes.some((s) => s.id === c.fromShapeId));
+    commitChange((cur) => ({
+      ...cur,
+      shapes: [...cur.shapes, ...newShapes],
+      connectors: [...cur.connectors, ...newConns],
+    }));
+    setSelectedIds(newShapes.map((s) => s.id));
+    setSelectedConnectorId(null);
+  };
+
+  const autoArrangeDiagram = () => {
+    if (readOnly) return;
+    if (isFishbone) {
+      commitChange((cur) => computeFishboneLayout(cur).doc);
+      userMovedCameraRef.current = false;
+      requestAnimationFrame(() => applyFitCanvas());
+      return;
+    }
+    if (doc.shapes.length === 0) return;
+    // Topological BFS rank layout left-to-right
+    const inDeg = new Map<string, number>();
+    const adj = new Map<string, string[]>();
+    doc.shapes.forEach((s) => {
+      inDeg.set(s.id, 0);
+      adj.set(s.id, []);
+    });
+    doc.connectors.forEach((c) => {
+      if (adj.has(c.fromShapeId) && inDeg.has(c.toShapeId)) {
+        adj.get(c.fromShapeId)!.push(c.toShapeId);
+        inDeg.set(c.toShapeId, (inDeg.get(c.toShapeId) || 0) + 1);
+      }
+    });
+    const rank = new Map<string, number>();
+    const queue = doc.shapes.filter((s) => (inDeg.get(s.id) || 0) === 0).map((s) => s.id);
+    if (queue.length === 0) queue.push(doc.shapes[0].id);
+    queue.forEach((id) => rank.set(id, 0));
+    let head = 0;
+    while (head < queue.length) {
+      const u = queue[head++];
+      const ru = rank.get(u) || 0;
+      for (const v of adj.get(u) || []) {
+        if (!rank.has(v)) {
+          rank.set(v, ru + 1);
+          queue.push(v);
+        }
+      }
+    }
+    doc.shapes.forEach((s) => {
+      if (!rank.has(s.id)) rank.set(s.id, 0);
+    });
+    const byRank = new Map<number, CanvasShape[]>();
+    doc.shapes.forEach((s) => {
+      const r = rank.get(s.id) || 0;
+      const arr = byRank.get(r) || [];
+      arr.push(s);
+      byRank.set(r, arr);
+    });
+    const nextPos = new Map<string, { x: number; y: number }>();
+    let curX = 64;
+    const sortedRanks = Array.from(byRank.keys()).sort((a, b) => a - b);
+    for (const r of sortedRanks) {
+      const col = byRank.get(r) || [];
+      const maxW = Math.max(...col.map((s) => s.width), 140);
+      let curY = isVsm ? 185 : 90;
+      for (const s of col) {
+        if (!s.locked) {
+          nextPos.set(s.id, { x: Math.round(curX), y: Math.round(curY) });
+        }
+        curY += s.height + 48;
+      }
+      curX += maxW + 78;
+    }
+    commitChange((cur) => ({
+      ...cur,
+      shapes: cur.shapes.map((s) => (nextPos.has(s.id) ? { ...s, ...nextPos.get(s.id)! } : s)),
+    }));
+    userMovedCameraRef.current = false;
+    requestAnimationFrame(() => applyFitCanvas());
+  };
+
+  const startWindowResizeDrag = (shape: CanvasShape, handle: string, startEvent: React.MouseEvent) => {
+    if (readOnly || shape.locked) return;
+    startEvent.stopPropagation();
+    startEvent.preventDefault();
+    setResizingShapeId(shape.id);
+    setUndoStack((u) => [...u.slice(-49), doc]);
+    setRedoStack([]);
+    const startX = startEvent.clientX;
+    const startY = startEvent.clientY;
+    const orig = { x: shape.x, y: shape.y, w: shape.width, h: shape.height };
+    const curZoom = zoom;
+    const gridSnap = doc.snapToGrid ? doc.gridSize : 1;
+    const docSnapshot = doc;
+
+    const onMove = (ev: MouseEvent) => {
+      const dx = (ev.clientX - startX) / curZoom;
+      const dy = (ev.clientY - startY) / curZoom;
+      const hasX = handle.includes("e") || handle.includes("w");
+      const hasY = handle.includes("n") || handle.includes("s");
+      let dw = 0;
+      let dh = 0;
+      if (handle.includes("e")) dw = dx;
+      else if (handle.includes("w")) dw = -dx;
+      if (handle.includes("s")) dh = dy;
+      else if (handle.includes("n")) dh = -dy;
+      if (ev.shiftKey && hasX && hasY) {
+        const ratio = orig.w / Math.max(24, orig.h);
+        dh = dw / ratio;
+      }
+      const nw = hasX ? Math.max(48, Math.round((orig.w + dw) / gridSnap) * gridSnap) : orig.w;
+      const nh = hasY ? Math.max(24, Math.round((orig.h + dh) / gridSnap) * gridSnap) : orig.h;
+      const nx = handle.includes("w") ? orig.x + (orig.w - nw) : orig.x;
+      const ny = handle.includes("n") ? orig.y + (orig.h - nh) : orig.y;
+      onChange({
+        ...docSnapshot,
+        shapes: docSnapshot.shapes.map((it) =>
+          it.id === shape.id
+            ? {
+                ...it,
+                x: nx,
+                y: ny,
+                width: nw,
+                height: nh,
+                extra: { ...(it.extra || {}), customWidth: nw, customHeight: nh },
+              }
+            : it
+        ),
+      });
+    };
+    const onUp = () => {
+      setResizingShapeId(null);
+      window.removeEventListener("mousemove", onMove);
+      window.removeEventListener("mouseup", onUp);
+    };
+    window.addEventListener("mousemove", onMove);
+    window.addEventListener("mouseup", onUp);
+  };
+
+  const startSidePanelResize = (side: "palette" | "inspector", startClientX: number) => {
+    const startW = side === "palette" ? paletteWidth : inspectorWidth;
+    const onMove = (ev: MouseEvent) => {
+      const dx = ev.clientX - startClientX;
+      if (side === "palette") {
+        setPaletteWidth(Math.max(132, Math.min(280, startW + dx)));
+      } else {
+        setInspectorWidth(Math.max(240, Math.min(480, startW - dx)));
+      }
+    };
+    const onUp = () => {
+      window.removeEventListener("mousemove", onMove);
+      window.removeEventListener("mouseup", onUp);
+    };
+    window.addEventListener("mousemove", onMove);
+    window.addEventListener("mouseup", onUp);
   };
 
   const duplicateSelectedShape = () => {
@@ -989,40 +1275,157 @@ export const WorkspaceCanvas: React.FC<WorkspaceCanvasProps> = ({
 
   const isPanCursor = toolMode === "pan" || spacePressed;
 
+  useEffect(() => {
+    if (!actionSignal) return;
+    const cmd = actionSignal.type;
+    if (cmd.startsWith("insert_shape:")) {
+      const kind = cmd.slice("insert_shape:".length);
+      const found =
+        PALETTE_ITEMS.find((p) => p.kind === kind) ||
+        (kind === "sticky_note" ? PALETTE_ITEMS.find((p) => p.kind === "callout") : undefined);
+      if (found) addShapeToCanvas(found);
+      return;
+    }
+    if (cmd === "undo") handleUndo();
+    else if (cmd === "redo") handleRedo();
+    else if (cmd === "copy") copySelection();
+    else if (cmd === "paste") pasteClipboard();
+    else if (cmd === "duplicate") duplicateSelectedShape();
+    else if (cmd === "select_all") {
+      setSelectedIds(renderShapes.map((s) => s.id));
+      setSelectedConnectorId(null);
+    } else if (cmd === "delete") deleteSelection();
+    else if (cmd === "find_node") setShowFindBar((s) => !s);
+    else if (cmd === "auto_layout") autoArrangeDiagram();
+    else if (cmd === "zoom_fit") {
+      userMovedCameraRef.current = false;
+      applyFitCanvas();
+    } else if (cmd === "zoom_100") applyReset100();
+    else if (cmd === "zoom_in") zoomAroundScreenPoint(zoom + 0.15);
+    else if (cmd === "zoom_out") zoomAroundScreenPoint(zoom - 0.15);
+    else if (cmd === "toggle_grid") onChange({ ...doc, showGrid: !doc.showGrid });
+    else if (cmd === "toggle_snap") onChange({ ...doc, snapToGrid: !doc.snapToGrid });
+    else if (cmd === "toggle_minimap") setShowMinimap((m) => !m);
+    else if (cmd === "toggle_brain_sync") setShowBrainSync((s) => !s);
+    else if (cmd === "toggle_shapes_drawer") setShowShapesDrawer((s) => !s);
+    else if (cmd === "mode_select") { setToolMode("select"); setConnectStart(null); }
+    else if (cmd === "mode_pan") { setToolMode("pan"); setConnectStart(null); }
+    else if (cmd === "mode_connect") { setToolMode("connect"); }
+    else if (cmd === "route_elbow") setConnectRouting("elbow");
+    else if (cmd === "route_straight") setConnectRouting("straight");
+    else if (cmd === "route_curve") setConnectRouting("curve");
+    else if (cmd === "style_solid") setConnectLineStyle("solid");
+    else if (cmd === "style_dashed") setConnectLineStyle("dashed");
+    else if (cmd === "style_push_striped") setConnectLineStyle("push_striped");
+    else if (cmd === "style_lightning") setConnectLineStyle("lightning");
+    else if (cmd === "align_left") alignSelected("left");
+    else if (cmd === "align_centerX") alignSelected("centerX");
+    else if (cmd === "align_right") alignSelected("right");
+    else if (cmd === "align_top") alignSelected("top");
+    else if (cmd === "align_centerY") alignSelected("centerY");
+    else if (cmd === "align_bottom") alignSelected("bottom");
+    else if (cmd === "dist_h") distributeSelected("h");
+    else if (cmd === "dist_v") distributeSelected("v");
+    else if (cmd === "bring_front") bringSelectedFront();
+    else if (cmd === "send_back") sendSelectedBack();
+    else if (cmd === "fb_add_cat") addFishboneCategory();
+    else if (cmd === "fb_add_cause") addFishboneCause();
+    else if (cmd === "fb_toggle_rca" && primarySelectedShape) {
+      updateSelectedShape({ isConfirmedRootCause: !primarySelectedShape.isConfirmedRootCause });
+    } else if (cmd === "export_svg") handleExportSvgFile();
+    else if (cmd === "cf_add_lane" && isCrossFunc) {
+      commitChange((cur) => ({
+        ...cur,
+        swimlanes: [...(cur.swimlanes || []), { id: uid("lane"), label: `Lane ${(cur.swimlanes?.length || 0) + 1}`, height: 125 }],
+      }));
+    } else if (cmd === "cf_add_phase" && isCrossFunc) {
+      commitChange((cur) => ({
+        ...cur,
+        phases: [...(cur.phases || []), { id: uid("ph"), label: `Phase ${(cur.phases?.length || 0) + 1}`, width: 320 }],
+      }));
+    } else if (cmd === "promote_form" && onPromoteToForm) {
+      const rows = renderShapes
+        .filter((s) => (s.shapeData?.inputs?.length || 0) > 0 || s.isConfirmedRootCause || s.shapeType === "brain_cause")
+        .map((s) => ({
+          _sourceShapeId: s.id,
+          process_step: s.text,
+          x_var: s.shapeData?.inputs.map((i) => i.name).join(", ") || s.text,
+          c1: 9,
+          c2: 9,
+          c3: 3,
+          c4: 3,
+        }));
+      onPromoteToForm(doc.title, isBrain ? "five_whys" : "ce_matrix", rows);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [actionSignal?.id]);
+
   return (
-    <div className="ws-canvas-shell" tabIndex={0} onKeyDown={(e) => {
-      const tag = (document.activeElement as HTMLElement | null)?.tagName;
-      const isEditingInput = tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT";
-      if ((e.key === "Delete" || e.key === "Backspace") && !isEditingInput) {
-        deleteSelection();
-      } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z") {
-        e.preventDefault();
-        handleUndo();
-      } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "y") {
-        e.preventDefault();
-        handleRedo();
-      } else if (!isEditingInput && e.key.toLowerCase() === "h") {
-        setToolMode("pan");
-      } else if (!isEditingInput && e.key.toLowerCase() === "v") {
-        setToolMode("select");
-      }
-    }}>
-      {/* Top Vector Studio Ribbon */}
+    <div
+      className="ws-canvas-shell"
+      tabIndex={0}
+      onClick={() => ctxMenu && setCtxMenu(null)}
+      onKeyDown={(e) => {
+        const tag = (document.activeElement as HTMLElement | null)?.tagName;
+        const isEditingInput = tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT";
+        if ((e.key === "Delete" || e.key === "Backspace") && !isEditingInput) {
+          deleteSelection();
+        } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z") {
+          e.preventDefault();
+          handleUndo();
+        } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "y") {
+          e.preventDefault();
+          handleRedo();
+        } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "c" && !isEditingInput) {
+          e.preventDefault();
+          copySelection();
+        } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "v" && !isEditingInput) {
+          e.preventDefault();
+          pasteClipboard();
+        } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "d" && !isEditingInput) {
+          e.preventDefault();
+          duplicateSelectedShape();
+        } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "a" && !isEditingInput) {
+          e.preventDefault();
+          setSelectedIds(renderShapes.map((s) => s.id));
+        } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "f") {
+          e.preventDefault();
+          setShowFindBar(true);
+        } else if (e.key === "Escape") {
+          setShowFindBar(false);
+          setCtxMenu(null);
+          setConnectStart(null);
+        } else if (!isEditingInput && e.key.toLowerCase() === "h") {
+          setToolMode("pan");
+        } else if (!isEditingInput && e.key.toLowerCase() === "v") {
+          setToolMode("select");
+        }
+      }}
+    >
+      {/* Slim Single-Row Vector Studio Ribbon */}
       <div className="ws-canvas-toolbar">
         <div className="ws-tb-group">
           <button
             type="button"
+            className={`ws-tb-btn ${showShapesDrawer ? "active" : ""}`}
+            onClick={() => setShowShapesDrawer((s) => !s)}
+            title="Show / Hide Stencil Shapes Drawer (all shapes also in Insert -> Shapes)"
+          >
+            <Shapes size={14} /> <span>Shapes</span>
+          </button>
+          <button
+            type="button"
             className={`ws-tb-btn ${toolMode === "select" && !spacePressed ? "active" : ""}`}
             onClick={() => { setToolMode("select"); setConnectStart(null); }}
-            title="Select & Move (V)"
+            title="Select & Marquee (V)"
           >
-            <MousePointer size={14} /> <span>Select</span>
+            <MousePointer size={14} />
           </button>
           <button
             type="button"
             className={`ws-tb-btn ${isPanCursor ? "active" : ""}`}
             onClick={() => { setToolMode((m) => (m === "pan" ? "select" : "pan")); setConnectStart(null); }}
-            title="Pan / Move Canvas (H or hold Space+Drag)"
+            title="Pan Canvas (H or Space+Drag)"
           >
             <Hand size={14} /> <span>Pan</span>
           </button>
@@ -1030,9 +1433,9 @@ export const WorkspaceCanvas: React.FC<WorkspaceCanvasProps> = ({
             type="button"
             className={`ws-tb-btn ${toolMode === "connect" ? "active" : ""}`}
             onClick={() => setToolMode((m) => (m === "connect" ? "select" : "connect"))}
-            title="Connect Shapes (click source port then target port)"
+            title="Connect Shapes (click source port then target)"
           >
-            <ArrowRight size={14} /> <span>{connectStart ? "Click Target Port..." : "Connect"}</span>
+            <ArrowRight size={14} /> <span>{connectStart ? "Target..." : "Connect"}</span>
           </button>
           <select
             className="ws-tb-select"
@@ -1066,18 +1469,12 @@ export const WorkspaceCanvas: React.FC<WorkspaceCanvasProps> = ({
           <button type="button" className="ws-tb-btn" disabled={selectedIds.length < 2} onClick={() => alignSelected("top")} title="Align Top"><AlignStartVertical size={14} /></button>
           <button type="button" className="ws-tb-btn" disabled={selectedIds.length < 2} onClick={() => alignSelected("centerY")} title="Align Middle Y"><AlignCenterVertical size={14} /></button>
           <button type="button" className="ws-tb-btn" disabled={selectedIds.length < 3} onClick={() => distributeSelected("h")} title="Distribute Horizontally"><AlignHorizontalJustifyCenter size={14} /></button>
+          <button type="button" className="ws-tb-btn" disabled={readOnly} onClick={autoArrangeDiagram} title="Smart Auto-Arrange Layout"><LayoutGrid size={14} /></button>
           <button type="button" className="ws-tb-btn danger" disabled={readOnly || (!selectedIds.length && !selectedConnectorId)} onClick={deleteSelection} title="Delete Selected"><Trash2 size={14} /></button>
         </div>
 
         <div className="ws-tb-group">
-          <button
-            type="button"
-            className={`ws-tb-btn ${doc.showGrid ? "active" : ""}`}
-            onClick={() => onChange({ ...doc, showGrid: !doc.showGrid })}
-            title="Toggle Dot Grid"
-          >
-            <Grid size={14} />
-          </button>
+          <button type="button" className={`ws-tb-btn ${doc.showGrid ? "active" : ""}`} onClick={() => onChange({ ...doc, showGrid: !doc.showGrid })} title="Toggle Dot Grid"><Grid size={14} /></button>
           <button type="button" className="ws-tb-btn" onClick={() => zoomAroundScreenPoint(zoom - 0.15)} title="Zoom Out"><ZoomOut size={14} /></button>
           <select
             className="ws-tb-select ws-zoom-select"
@@ -1107,86 +1504,27 @@ export const WorkspaceCanvas: React.FC<WorkspaceCanvasProps> = ({
             <option value="250">250%</option>
           </select>
           <button type="button" className="ws-tb-btn" onClick={() => zoomAroundScreenPoint(zoom + 0.15)} title="Zoom In"><ZoomIn size={14} /></button>
-          <button type="button" className="ws-tb-btn" onClick={() => { userMovedCameraRef.current = false; applyFitCanvas(); }} title="Fit Entire Diagram"><Maximize2 size={14} /></button>
-          <button
-            type="button"
-            className={`ws-tb-btn ${showMinimap ? "active" : ""}`}
-            onClick={() => setShowMinimap((m) => !m)}
-            title="Toggle Canvas Navigator Minimap"
-          >
-            <MapIcon size={14} />
-          </button>
-        </div>
-
-        <div className="ws-tb-group">
-          {isCrossFunc && !readOnly && (
-            <>
-              <button
-                type="button"
-                className="ws-tb-btn"
-                onClick={() =>
-                  commitChange((cur) => ({
-                    ...cur,
-                    swimlanes: [...(cur.swimlanes || []), { id: uid("lane"), label: `Lane ${(cur.swimlanes?.length || 0) + 1}`, height: 125 }],
-                  }))
-                }
-              >
-                <Plus size={13} /> Lane
-              </button>
-              <button
-                type="button"
-                className="ws-tb-btn"
-                onClick={() =>
-                  commitChange((cur) => ({
-                    ...cur,
-                    phases: [...(cur.phases || []), { id: uid("ph"), label: `Phase ${(cur.phases?.length || 0) + 1}`, width: 320 }],
-                  }))
-                }
-              >
-                <Plus size={13} /> Phase
-              </button>
-            </>
-          )}
-          {isVsm && onCloneFutureVsm && (
-            <button type="button" className="ws-tb-btn accent" onClick={() => onCloneFutureVsm(doc)}>
-              <Copy size={13} /> Create Future State
-            </button>
-          )}
+          <button type="button" className="ws-tb-btn" onClick={() => { userMovedCameraRef.current = false; applyFitCanvas(); }} title="Fit diagram to screen"><Maximize2 size={14} /></button>
+          <button type="button" className={`ws-tb-btn ${showFindBar ? "active" : ""}`} onClick={() => setShowFindBar((s) => !s)} title="Find Shape on Canvas (Ctrl+F)"><Search size={14} /></button>
+          <button type="button" className={`ws-tb-btn ${showMinimap ? "active" : ""}`} onClick={() => setShowMinimap((m) => !m)} title="Toggle Canvas Navigator Minimap"><MapIcon size={14} /></button>
           {isFishbone && !readOnly && (
             <>
-              <button
-                type="button"
-                className="ws-tb-btn"
-                onClick={() => addFishboneCategory()}
-                title="Add Fishbone Category Bone"
-              >
-                <Plus size={13} /> <span>Category</span>
-              </button>
-              <button
-                type="button"
-                className="ws-tb-btn accent"
-                onClick={() => addFishboneCause()}
-                title="Add Cause / Nested Sub-Cause under selected bone"
-              >
-                <Plus size={13} /> <span>Sub-Cause</span>
-              </button>
+              <button type="button" className="ws-tb-btn" onClick={() => addFishboneCategory()} title="Add Fishbone Category Bone"><Plus size={13} /> <span>Category</span></button>
+              <button type="button" className="ws-tb-btn accent" onClick={() => addFishboneCause()} title="Add Cause / Nested Sub-Cause under selected bone"><Plus size={13} /> <span>Sub-Cause</span></button>
             </>
           )}
           {isBrain && (
-            <button
-              type="button"
-              className={`ws-tb-btn ${showBrainSync ? "active" : ""}`}
-              onClick={() => setShowBrainSync((s) => !s)}
-            >
-              <ListTree size={14} /> <span>Brainstorm List</span>
-            </button>
+            <button type="button" className={`ws-tb-btn ${showBrainSync ? "active" : ""}`} onClick={() => setShowBrainSync((s) => !s)}><ListTree size={14} /> <span>Brainstorm List</span></button>
+          )}
+          {isVsm && onCloneFutureVsm && (
+            <button type="button" className="ws-tb-btn accent" onClick={() => onCloneFutureVsm(doc)} title="Clone Current -> Future State VSM"><Copy size={13} /> <span>Future State</span></button>
           )}
           {onPromoteToForm && (
             <button
               type="button"
               className="ws-tb-btn"
               onClick={() => {
-                const rows = doc.shapes
+                const rows = renderShapes
                   .filter((s) => (s.shapeData?.inputs?.length || 0) > 0 || s.isConfirmedRootCause || s.shapeType === "brain_cause")
                   .map((s) => ({
                     _sourceShapeId: s.id,
@@ -1201,64 +1539,63 @@ export const WorkspaceCanvas: React.FC<WorkspaceCanvasProps> = ({
               }}
               title={isBrain ? "Promote Causes -> Five Whys" : "Send X's & Y's -> C&E Matrix"}
             >
-              <GitBranch size={13} /> <span>{isBrain ? "Promote -> 5 Whys" : "Send X/Y -> C&E"}</span>
+              <GitBranch size={13} />
             </button>
           )}
-          <button type="button" className="ws-tb-btn" onClick={handleExportSvgFile} title="Download Crisp SVG">
-            <Download size={14} /> SVG
-          </button>
-          <button
-            type="button"
-            className={`ws-tb-btn ${showInspector ? "active" : ""}`}
-            onClick={toggleInspector}
-            title={showInspector ? "Hide Shape Data Inspector" : "Show Shape Data Inspector"}
-          >
-            <PanelRight size={14} /> <span>Inspector</span>
-          </button>
+          <button type="button" className="ws-tb-btn" onClick={handleExportSvgFile} title="Download Crisp White SVG"><Download size={14} /></button>
+          <button type="button" className={`ws-tb-btn ${showInspector ? "active" : ""}`} onClick={toggleInspector} title={showInspector ? "Hide Shape Data Inspector" : "Show Shape Data Inspector"}><PanelRight size={14} /></button>
         </div>
       </div>
 
-      {/* Main 3-Column Studio Body */}
+      {/* Main Studio Body (Collapsible Resizable Shapes Drawer + Wide Interactive Canvas + Resizable Inspector) */}
       <div className="ws-canvas-body">
-        {/* Left Symbol Palette (Modern 2-Column SVG Grid) */}
-        <aside className="ws-palette">
-          <div className="ws-palette-tabs">
-            {(
-              [
-                ["flow", "Flow"],
-                ["vsm", "VSM"],
-                ["brain", "RCA"],
-                ["all", "All"],
-              ] as const
-            ).map(([k, lbl]) => (
-              <button
-                key={k}
-                type="button"
-                className={paletteGroup === k ? "active" : ""}
-                onClick={() => setPaletteGroup(k)}
-              >
-                {lbl}
-              </button>
-            ))}
-          </div>
-          <div className="ws-palette-list">
-            {visiblePalette.map((item) => (
-              <button
-                key={item.kind}
-                type="button"
-                className="ws-palette-chip"
-                disabled={readOnly}
-                draggable={!readOnly}
-                onDragStart={(e) => e.dataTransfer.setData("application/x-ws-shape", JSON.stringify(item))}
-                onClick={() => addShapeToCanvas(item)}
-                title={`Click or drag to add ${item.label}`}
-              >
-                <span className="ws-palette-glyph"><ShapeMiniIcon kind={item.kind} /></span>
-                <span className="ws-palette-lbl">{item.label}</span>
-              </button>
-            ))}
-          </div>
-        </aside>
+        {showShapesDrawer && (
+          <>
+            <aside className="ws-palette" style={{ width: paletteWidth }}>
+              <div className="ws-palette-tabs">
+                {(
+                  [
+                    ["flow", "Flow"],
+                    ["vsm", "VSM"],
+                    ["brain", "RCA"],
+                    ["all", "All"],
+                  ] as const
+                ).map(([k, lbl]) => (
+                  <button
+                    key={k}
+                    type="button"
+                    className={paletteGroup === k ? "active" : ""}
+                    onClick={() => setPaletteGroup(k)}
+                  >
+                    {lbl}
+                  </button>
+                ))}
+              </div>
+              <div className="ws-palette-list">
+                {visiblePalette.map((item) => (
+                  <button
+                    key={item.kind}
+                    type="button"
+                    className="ws-palette-chip"
+                    disabled={readOnly}
+                    draggable={!readOnly}
+                    onDragStart={(e) => e.dataTransfer.setData("application/x-ws-shape", JSON.stringify(item))}
+                    onClick={() => addShapeToCanvas(item)}
+                    title={`Click or drag to add ${item.label}`}
+                  >
+                    <span className="ws-palette-glyph"><ShapeMiniIcon kind={item.kind} /></span>
+                    <span className="ws-palette-lbl">{item.label}</span>
+                  </button>
+                ))}
+              </div>
+            </aside>
+            <div
+              className="ws-splitter-v no-print"
+              title="Drag to resize Shapes Drawer"
+              onMouseDown={(e) => startSidePanelResize("palette", e.clientX)}
+            />
+          </>
+        )}
 
         {/* Center Interactive SVG Artboard */}
         <div
@@ -1287,6 +1624,7 @@ export const WorkspaceCanvas: React.FC<WorkspaceCanvasProps> = ({
             onMouseUp={handleCanvasMouseUp}
             onMouseLeave={handleCanvasMouseUp}
             onMouseDown={(e) => {
+              setCtxMenu(null);
               if (isPanCursor || e.button === 1) {
                 e.preventDefault();
                 setIsDraggingPan(true);
@@ -1300,6 +1638,8 @@ export const WorkspaceCanvas: React.FC<WorkspaceCanvasProps> = ({
                 if (e.shiftKey) {
                   setIsDraggingPan(true);
                   dragStateRef.current = { kind: "pan", startX: e.clientX, startY: e.clientY, origPositions: {}, origPan: { ...pan } };
+                } else if (toolMode === "select" && e.button === 0) {
+                  dragStateRef.current = { kind: "marquee", startX: e.clientX, startY: e.clientY, origPositions: {}, origPan: { ...pan } };
                 }
               }
             }}
@@ -1316,15 +1656,16 @@ export const WorkspaceCanvas: React.FC<WorkspaceCanvasProps> = ({
               </marker>
             </defs>
 
-            <g transform={`translate(${pan.x}, ${pan.y}) scale(${zoom})`}>
+            <g className="ws-export-world" transform={`translate(${pan.x}, ${pan.y}) scale(${zoom})`}>
               <rect
-                className="ws-bg-rect"
+                className="ws-bg-rect ws-no-export"
                 x={-3000}
                 y={-3000}
                 width={10000}
                 height={8000}
                 fill={doc.showGrid ? "url(#ws-grid-pat)" : "transparent"}
               />
+              <g className="ws-export-content">
               {/* Cross-Functional Swimlanes + Phases Backdrop */}
               {isCrossFunc && doc.swimlanes && (
                 <g className="ws-swimlanes-layer">
@@ -1439,6 +1780,8 @@ export const WorkspaceCanvas: React.FC<WorkspaceCanvasProps> = ({
                   isDark={isDark}
                   isFishbone={isFishbone}
                   isSelected={selectedIds.includes(s.id)}
+                  showPorts={toolMode === "connect"}
+                  isResizing={resizingShapeId === s.id}
                   isOverTakt={Boolean(vsmMetrics?.bottleneckIds.includes(s.id))}
                   isBottleneck={!isVsm && processMetrics.bottleneckId === s.id}
                   isEditingText={editingShapeId === s.id}
@@ -1454,7 +1797,22 @@ export const WorkspaceCanvas: React.FC<WorkspaceCanvasProps> = ({
                     setEditingShapeId(null);
                   }}
                   onAddSubCause={(targetShape) => addFishboneCause(targetShape.id)}
+                  onQuickSpawn={(targetShape, dir) => quickSpawnFromShape(targetShape, dir)}
                   onMouseDown={(e) => {
+                    setCtxMenu(null);
+                    if (e.button === 2) {
+                      e.stopPropagation();
+                      e.preventDefault();
+                      setSelectedIds([s.id]);
+                      setSelectedConnectorId(null);
+                      const rect = viewportRef.current?.getBoundingClientRect();
+                      setCtxMenu({
+                        x: rect ? e.clientX - rect.left : e.clientX,
+                        y: rect ? e.clientY - rect.top : e.clientY,
+                        shapeId: s.id,
+                      });
+                      return;
+                    }
                     if (isPanCursor || e.button === 1) {
                       e.stopPropagation();
                       e.preventDefault();
@@ -1501,29 +1859,35 @@ export const WorkspaceCanvas: React.FC<WorkspaceCanvasProps> = ({
                     setEditDraft(s.text);
                   }}
                   onPortClick={(port) => handlePortClick(s.id, port)}
-                  onStartResize={(handle, e) => {
-                    dragStateRef.current = {
-                      kind: "resize",
-                      startX: e.clientX,
-                      startY: e.clientY,
-                      origPositions: { [s.id]: { x: s.x, y: s.y, w: s.width, h: s.height } },
-                      origPan: { ...pan },
-                      resizeHandle: handle,
-                      resizeShapeId: s.id,
-                    };
-                  }}
+                  onStartResize={(handle, e) => startWindowResizeDrag(s, handle, e)}
                 />
               ))}
 
               {/* Automated VSM Takt & Sawtooth Ladder */}
               {isVsm && <VsmSvgTimelineLayer shapes={doc.shapes} meta={doc.vsmMeta} isDark={isDark} />}
+              </g>
+
+              {/* Marquee Rubberband Box Selection */}
+              {marqueeBox && marqueeBox.w > 2 && marqueeBox.h > 2 && (
+                <rect
+                  className="ws-no-export ws-marquee-rect"
+                  x={marqueeBox.x}
+                  y={marqueeBox.y}
+                  width={marqueeBox.w}
+                  height={marqueeBox.h}
+                  fill="rgba(79, 70, 229, 0.08)"
+                  stroke="#4F46E5"
+                  strokeWidth={1.4}
+                  strokeDasharray="4 3"
+                />
+              )}
 
               {/* Dynamic Snap Lines */}
               {snapGuides.x !== undefined && (
-                <line x1={snapGuides.x} y1={-500} x2={snapGuides.x} y2={2000} stroke="#EF4444" strokeWidth={1} strokeDasharray="4 3" />
+                <line className="ws-no-export" x1={snapGuides.x} y1={-500} x2={snapGuides.x} y2={2000} stroke="#EF4444" strokeWidth={1} strokeDasharray="4 3" />
               )}
               {snapGuides.y !== undefined && (
-                <line x1={-500} y1={snapGuides.y} x2={2500} y2={snapGuides.y} stroke="#EF4444" strokeWidth={1} strokeDasharray="4 3" />
+                <line className="ws-no-export" x1={-500} y1={snapGuides.y} x2={2500} y2={snapGuides.y} stroke="#EF4444" strokeWidth={1} strokeDasharray="4 3" />
               )}
             </g>
           </svg>
@@ -1587,7 +1951,7 @@ export const WorkspaceCanvas: React.FC<WorkspaceCanvasProps> = ({
 
           {/* Bottom-Right Interactive Canvas Minimap */}
           <CanvasMinimap
-            shapes={doc.shapes}
+            shapes={renderShapes}
             selectedIds={selectedIds}
             worldBounds={worldBounds}
             pan={pan}
@@ -1597,6 +1961,87 @@ export const WorkspaceCanvas: React.FC<WorkspaceCanvasProps> = ({
             onToggleOpen={() => setShowMinimap((m) => !m)}
             onCenterWorldAt={centerWorldAt}
           />
+
+          {/* Floating Find-on-Canvas Search Bar (Ctrl+F) */}
+          {showFindBar && (
+            <div className="ws-find-bar no-print" onClick={(e) => e.stopPropagation()}>
+              <Search size={13} />
+              <input
+                autoFocus
+                placeholder="Find node / step label..."
+                value={findQuery}
+                onChange={(e) => setFindQuery(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" && findQuery.trim()) {
+                    const hit = renderShapes.find((s) => s.text.toLowerCase().includes(findQuery.trim().toLowerCase()));
+                    if (hit) {
+                      setSelectedIds([hit.id]);
+                      centerWorldAt(hit.x + hit.width / 2, hit.y + hit.height / 2);
+                    }
+                  } else if (e.key === "Escape") {
+                    setShowFindBar(false);
+                  }
+                }}
+              />
+              {findQuery.trim() && (
+                <span className="ws-find-count">
+                  {renderShapes.filter((s) => s.text.toLowerCase().includes(findQuery.trim().toLowerCase())).length} match
+                </span>
+              )}
+              <button type="button" onClick={() => setShowFindBar(false)}>✕</button>
+            </div>
+          )}
+
+          {/* Right-Click Intelligent Shape Context Menu */}
+          {ctxMenu && (() => {
+            const targetShape = renderShapes.find((s) => s.id === ctxMenu.shapeId);
+            if (!targetShape) return null;
+            return (
+              <div
+                className="ws-ctx-menu no-print"
+                style={{ left: ctxMenu.x, top: ctxMenu.y }}
+                onClick={(e) => e.stopPropagation()}
+              >
+                <button type="button" disabled={readOnly} onClick={() => { setEditingShapeId(targetShape.id); setEditDraft(targetShape.text); setCtxMenu(null); }}>
+                  Edit Label
+                </button>
+                {!isFishbone ? (
+                  <button type="button" disabled={readOnly || targetShape.locked} onClick={() => { quickSpawnFromShape(targetShape, "E"); setCtxMenu(null); }}>
+                    Add Connected Next Step (&rarr;)
+                  </button>
+                ) : (
+                  (targetShape.shapeType === "brain_category" || targetShape.shapeType === "brain_cause") && (
+                    <button type="button" disabled={readOnly} onClick={() => { addFishboneCause(targetShape.id); setCtxMenu(null); }}>
+                      Add Nested Sub-Cause (+ Sub)
+                    </button>
+                  )
+                )}
+                <button type="button" disabled={readOnly} onClick={() => { updateSelectedShape({ isConfirmedRootCause: !targetShape.isConfirmedRootCause }); setCtxMenu(null); }}>
+                  {targetShape.isConfirmedRootCause ? "Unmark Root Cause (RCA)" : "Mark Confirmed Root Cause (RCA)"}
+                </button>
+                <div className="ws-ctx-div" />
+                <button type="button" disabled={readOnly} onClick={() => { duplicateSelectedShape(); setCtxMenu(null); }}>
+                  Duplicate (Ctrl+D)
+                </button>
+                <button type="button" onClick={() => { copySelection(); setCtxMenu(null); }}>
+                  Copy (Ctrl+C)
+                </button>
+                <button type="button" disabled={readOnly} onClick={() => { bringSelectedFront(); setCtxMenu(null); }}>
+                  Bring to Front
+                </button>
+                <button type="button" disabled={readOnly} onClick={() => { sendSelectedBack(); setCtxMenu(null); }}>
+                  Send to Back
+                </button>
+                <button type="button" disabled={readOnly} onClick={() => { updateSelectedShape({ locked: !targetShape.locked }); setCtxMenu(null); }}>
+                  {targetShape.locked ? "Unlock Shape" : "Lock Shape"}
+                </button>
+                <div className="ws-ctx-div" />
+                <button type="button" className="danger" disabled={readOnly || targetShape.locked} onClick={() => { deleteSelection(); setCtxMenu(null); }}>
+                  Delete Shape
+                </button>
+              </div>
+            );
+          })()}
 
           {/* Brainstorm Live Outliner Drawer */}
           {showBrainSync && (
@@ -1709,36 +2154,45 @@ export const WorkspaceCanvas: React.FC<WorkspaceCanvasProps> = ({
           )}
         </div>
 
-        {/* Right Inspector Panel: Full Editable Shape & Connector Studio */}
+        {/* Right Inspector Panel: Resizable Shape & Connector Studio */}
         {showInspector && (
-          <CanvasInspector
-            doc={doc}
-            isVsm={isVsm}
-            isCrossFunc={isCrossFunc}
-            isFishbone={isFishbone}
-            readOnly={readOnly}
-            selectedShape={primarySelectedShape}
-            selectedConnector={selectedConnector}
-            shapePaletteOptions={shapePaletteOptions}
-            onUpdateDoc={(patch) => onChange({ ...doc, ...patch })}
-            onUpdateShape={updateSelectedShape}
-            onUpdateConnector={(patch) => {
-              if (!selectedConnector || readOnly) return;
-              commitChange((cur) => ({
-                ...cur,
-                connectors: cur.connectors.map((c) =>
-                  c.id === selectedConnector.id ? { ...c, ...patch } : c
-                ),
-              }));
-            }}
-            onDuplicateShape={duplicateSelectedShape}
-            onBringFront={bringSelectedFront}
-            onSendBack={sendSelectedBack}
-            onReverseConnector={reverseSelectedConnector}
-            onAddFishboneChild={(parentId) => addFishboneCause(parentId)}
-            onDeleteSelection={deleteSelection}
-            onClose={closeInspector}
-          />
+          <>
+            <div
+              className="ws-splitter-v no-print"
+              title="Drag to resize Inspector Panel"
+              onMouseDown={(e) => startSidePanelResize("inspector", e.clientX)}
+            />
+            <div className="ws-inspector-wrap" style={{ width: inspectorWidth, display: "flex", minHeight: 0, flexShrink: 0 }}>
+              <CanvasInspector
+                doc={doc}
+                isVsm={isVsm}
+                isCrossFunc={isCrossFunc}
+                isFishbone={isFishbone}
+                readOnly={readOnly}
+                selectedShape={primarySelectedShape}
+                selectedConnector={selectedConnector}
+                shapePaletteOptions={shapePaletteOptions}
+                onUpdateDoc={(patch) => onChange({ ...doc, ...patch })}
+                onUpdateShape={updateSelectedShape}
+                onUpdateConnector={(patch) => {
+                  if (!selectedConnector || readOnly) return;
+                  commitChange((cur) => ({
+                    ...cur,
+                    connectors: cur.connectors.map((c) =>
+                      c.id === selectedConnector.id ? { ...c, ...patch } : c
+                    ),
+                  }));
+                }}
+                onDuplicateShape={duplicateSelectedShape}
+                onBringFront={bringSelectedFront}
+                onSendBack={sendSelectedBack}
+                onReverseConnector={reverseSelectedConnector}
+                onAddFishboneChild={(parentId) => addFishboneCause(parentId)}
+                onDeleteSelection={deleteSelection}
+                onClose={closeInspector}
+              />
+            </div>
+          </>
         )}
       </div>
 

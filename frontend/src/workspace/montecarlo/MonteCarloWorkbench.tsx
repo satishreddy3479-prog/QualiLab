@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { Activity, Play, Plus, Sliders, Sparkles, Trash2, Upload } from "lucide-react";
 import { OutputItem, Worksheet } from "../../types/minitab";
 import { MonteCarloDoc, MonteCarloInputVar } from "../types";
@@ -16,6 +16,7 @@ interface MonteCarloWorkbenchProps {
   worksheets: Worksheet[];
   statOutputs: OutputItem[];
   onChange: (next: MonteCarloDoc) => void;
+  actionSignal?: { id: number; type: string } | null;
 }
 
 const DIST_OPTIONS: { id: MonteCarloInputVar["distribution"]; label: string; keys: string[] }[] = [
@@ -43,6 +44,7 @@ export const MonteCarloWorkbench: React.FC<MonteCarloWorkbenchProps> = ({
   worksheets,
   statOutputs,
   onChange,
+  actionSignal,
 }) => {
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -50,6 +52,14 @@ export const MonteCarloWorkbench: React.FC<MonteCarloWorkbenchProps> = ({
   const [suggestTargetVarId, setSuggestTargetVarId] = useState<string | null>(null);
   const [suggestColId, setSuggestColId] = useState<string>("");
   const [suggestCandidates, setSuggestCandidates] = useState<{ distribution: string; label?: string; params: Record<string, number>; aic: number; ks_pvalue: number }[]>([]);
+
+  useEffect(() => {
+    if (!actionSignal) return;
+    if (actionSignal.type === "run") void runSim();
+    else if (actionSignal.type === "sensitivity") void runSens();
+    else if (actionSignal.type === "optimize") void runOpt();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [actionSignal?.id]);
 
   const runSim = async () => {
     setBusy("sim");

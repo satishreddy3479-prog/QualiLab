@@ -21,6 +21,7 @@ import { DataDefinitionsModal } from "./DataDefinitionsModal";
 import { FormRenderer } from "./forms/FormRenderer";
 import { MonteCarloWorkbench } from "./montecarlo/MonteCarloWorkbench";
 import {
+  createBlankWorkspaceProject,
   createDiagramStarter,
   createEmptyWorkspaceProject,
   createFormStarter,
@@ -67,11 +68,15 @@ export interface WorkspaceMenuCommand {
     | "insert_diagram"
     | "insert_form"
     | "insert_mc"
+    | "insert_shape"
     | "export"
     | "toggle_explorer"
     | "toggle_inspector"
+    | "toggle_shapes_drawer"
     | "cascade_fmea"
     | "clone_vsm"
+    | "form_action"
+    | "mc_action"
     | "canvas_action";
   payload?: string;
 }
@@ -104,13 +109,43 @@ export const WorkspaceApp: React.FC<WorkspaceAppProps> = ({
   const [catalog, setCatalog] = useState<WorkspaceCatalogResponse | null>(null);
   const [showNewModal, setShowNewModal] = useState(false);
   const [showDataDefs, setShowDataDefs] = useState(false);
-  const [showExplorer, setShowExplorer] = useState(true);
+  const [showExplorer, setShowExplorer] = useState<boolean>(() => project.items.length > 0 || !project.toolsOnly);
+  const [explorerWidth, setExplorerWidth] = useState<number>(216);
   const [showInspector, setShowInspector] = useState(false);
   const [showExportMenu, setShowExportMenu] = useState(false);
   const [canvasSignal, setCanvasSignal] = useState<{ id: number; type: string } | null>(null);
+  const [formSignal, setFormSignal] = useState<{ id: number; type: string } | null>(null);
+  const [mcSignal, setMcSignal] = useState<{ id: number; type: string } | null>(null);
   const [targetPhaseId, setTargetPhaseId] = useState<string | undefined>(project.phases[0]?.id);
   const [exportingFmt, setExportingFmt] = useState<string | null>(null);
   const activeSvgRef = useRef<SVGSVGElement | null>(null);
+  const projectRef = useRef(project);
+  projectRef.current = project;
+
+  useEffect(() => {
+    if (!project.phases.some((p) => p.id === targetPhaseId)) {
+      setTargetPhaseId(project.phases[0]?.id);
+    }
+  }, [project.phases, targetPhaseId]);
+
+  useEffect(() => {
+    setCanvasSignal(null);
+    setFormSignal(null);
+    setMcSignal(null);
+  }, [project.activeItemId]);
+
+  const startExplorerResize = (startClientX: number) => {
+    const startW = explorerWidth;
+    const onMove = (ev: MouseEvent) => {
+      setExplorerWidth(Math.max(168, Math.min(400, startW + (ev.clientX - startClientX))));
+    };
+    const onUp = () => {
+      window.removeEventListener("mousemove", onMove);
+      window.removeEventListener("mouseup", onUp);
+    };
+    window.addEventListener("mousemove", onMove);
+    window.addEventListener("mouseup", onUp);
+  };
 
   const mergedCustomTemplates = useMemo(() => {
     const map = new Map<string, WorkspaceCustomTemplate>();
@@ -215,6 +250,7 @@ export const WorkspaceApp: React.FC<WorkspaceAppProps> = ({
         items: [...project.items, cloned],
         activeItemId: cloned.id,
       });
+      setShowExplorer(true);
       onStatus("Created Future State VSM copy for comparison.");
     },
     [onChange, onStatus, project, readOnly]
@@ -354,14 +390,16 @@ export const WorkspaceApp: React.FC<WorkspaceAppProps> = ({
       items: [...project.items, created],
       activeItemId: created.id,
     };
+    setCanvasSignal(null);
     onChange(nextProject);
     onStatus(`Created ${schema.name} from ${sourceTitle}.`);
     if (targetTemplateId === "ce_matrix" && rows.length > 0) {
       void evaluateWorkspaceForm("ce_matrix", created.values)
         .then((res) => {
+          const latest = projectRef.current;
           onChange({
-            ...nextProject,
-            items: nextProject.items.map((x) =>
+            ...latest,
+            items: latest.items.map((x) =>
               x.id === created.id && x.kind === "form"
                 ? { ...x, values: res.values, derived: res.derived, updatedAt: new Date().toISOString() }
                 : x
@@ -407,11 +445,21 @@ export const WorkspaceApp: React.FC<WorkspaceAppProps> = ({
       case "toggle_inspector":
         setShowInspector((s) => !s);
         break;
+      case "toggle_shapes_drawer":
+        setCanvasSignal({ id: menuCommand.id, type: "toggle_shapes_drawer" });
+        break;
       case "new_project": {
         const p = menuCommand.payload || "dmaic";
+        if (p === "blank") {
+          onChange(createBlankWorkspaceProject());
+          setShowExplorer(false);
+          onStatus("Opened blank Workspace screen.");
+          break;
+        }
         const toolsOnly = p === "tools_only";
         const rmMeta = catalog?.roadmaps.find((r) => r.id === p);
         onChange(createEmptyWorkspaceProject(p, toolsOnly, rmMeta));
+        setShowExplorer(true);
         onStatus(toolsOnly ? "Started Tools-Only Workspace project." : `Started ${p.toUpperCase()} project.`);
         break;
       }
@@ -427,6 +475,54 @@ export const WorkspaceApp: React.FC<WorkspaceAppProps> = ({
       }
       case "insert_mc":
         addMonteCarlo();
+        break;
+      case "insert_shape": {
+        const shapeKind = menuCommand.payload || "process";
+        if (activeItem?.kind === "diagram") {
+          setCanvasSignal({ id: menuCommand.id, type: `insert_shape:${shapeKind}` });
+        } else {
+          // From blank screen or form: launch a clean diagram canvas and insert the requested shape
+          const dKind = shapeKind.startsWith("vsm_")
+            ? "vsm_4_process"
+            : shapeKind.startsWith("brain_")
+              ? "fishbone_6m"
+              : "process_map";
+          const blankCanvas: DiagramDoc = {
+            ...createDiagramStarter(dKind, dKind === "vsm_4_process" ? "Value Stream Map" : dKind === "fishbone_6m" ? "Fishbone RCA" : "Drawing Canvas", targetPhaseId),
+            ...(dKind === "process_map" ? { shapes: [], connectors: [] } : {}),
+          };
+          onChange({
+            ...project,
+            items: [...project.items, blankCanvas],
+            activeItemId: blankCanvas.id,
+          });
+          setTimeout(() => {
+            setCanvasSignal({ id: menuCommand.id, type: `insert_shape:${shapeKind}` });
+          }, 30);
+        }
+        break;
+      }
+      case "form_action":
+        if (menuCommand.payload) {
+          setFormSignal({ id: menuCommand.id, type: menuCommand.payload });
+          if (menuCommand.payload === "next_pdca" && activeItem?.kind === "form" && !readOnly) {
+            const nextNum = Number(activeItem.values?.cycle_no ?? 1) + 1;
+            const nextCycle: FormDoc = {
+              ...JSON.parse(JSON.stringify(activeItem)),
+              id: uid("form"),
+              title: `PDCA Cycle #${nextNum}`,
+              values: { ...activeItem.values, cycle_no: nextNum, baseline_val: activeItem.values?.actual_val ?? 0, actual_val: 0 },
+              updatedAt: new Date().toISOString(),
+            };
+            onChange({ ...project, items: [...project.items, nextCycle], activeItemId: nextCycle.id });
+            onStatus(`Started PDCA Cycle #${nextNum}.`);
+          }
+        }
+        break;
+      case "mc_action":
+        if (menuCommand.payload) {
+          setMcSignal({ id: menuCommand.id, type: menuCommand.payload });
+        }
         break;
       case "export":
         if (
@@ -484,7 +580,9 @@ export const WorkspaceApp: React.FC<WorkspaceAppProps> = ({
             value={project.projectName}
             onChange={(e) => onChange({ ...project, projectName: e.target.value })}
           />
-          <span className="ws-roadmap-chip">{project.toolsOnly ? "TOOLS-ONLY" : project.roadmapId.toUpperCase()}</span>
+          <span className="ws-roadmap-chip">
+            {project.roadmapId === "blank" ? "BLANK" : project.toolsOnly ? "TOOLS-ONLY" : project.roadmapId.toUpperCase()}
+          </span>
           <span className="ws-count-chip">{project.items.length} tools</span>
         </div>
 
@@ -522,10 +620,11 @@ export const WorkspaceApp: React.FC<WorkspaceAppProps> = ({
         </div>
       </div>
 
-      {/* Main Split: Collapsible Explorer + Active Workbench */}
+      {/* Main Split: Collapsible & Resizable Explorer + Active Workbench */}
       <div className="ws-main-split">
         {showExplorer && (
-          <aside className="ws-explorer no-print">
+          <>
+          <aside className="ws-explorer no-print" style={{ width: explorerWidth }}>
             <div className="ws-explorer-hdr">
               <span>Workspace Explorer</span>
               {!readOnly && (
@@ -649,6 +748,12 @@ export const WorkspaceApp: React.FC<WorkspaceAppProps> = ({
                 ))}
             </div>
           </aside>
+          <div
+            className="ws-splitter-v no-print"
+            title="Drag to resize Workspace Explorer"
+            onMouseDown={(e) => startExplorerResize(e.clientX)}
+          />
+          </>
         )}
 
         {/* Active Center Work Area */}
@@ -719,6 +824,7 @@ export const WorkspaceApp: React.FC<WorkspaceAppProps> = ({
               otherForms={forms}
               statOutputs={statOutputs}
               trizParameters={catalog.triz_parameters}
+              actionSignal={formSignal}
               onChange={(nextForm) =>
                 onChange({
                   ...project,
@@ -767,6 +873,7 @@ export const WorkspaceApp: React.FC<WorkspaceAppProps> = ({
               readOnly={readOnly}
               worksheets={worksheets}
               statOutputs={statOutputs}
+              actionSignal={mcSignal}
               onChange={(nextMc) =>
                 onChange({
                   ...project,
@@ -777,11 +884,89 @@ export const WorkspaceApp: React.FC<WorkspaceAppProps> = ({
           )}
 
           {!activeItem && (
-            <div className="ws-empty-stage">
-              <p>No active tool selected.</p>
-              <button type="button" className="ws-btn-accent" onClick={() => setShowNewModal(true)}>
-                <Plus size={14} /> Open Tool &amp; Template Gallery
-              </button>
+            <div className="ws-empty-stage ws-blank-canvas">
+              <div className="ws-blank-card">
+                <div className="ws-blank-badge">MINITAB WORKSPACE STUDIO</div>
+                <h2>Blank Workspace</h2>
+                <p>Use the <strong>Insert</strong> menu above to insert Shapes, Diagrams, Forms, or Monte Carlo simulations — or pick a starter below.</p>
+                <div className="ws-blank-quick-row">
+                  <button
+                    type="button"
+                    className="ws-btn-accent"
+                    disabled={readOnly}
+                    onClick={() => {
+                      const blankFlow: DiagramDoc = {
+                        ...createDiagramStarter("process_map", "Drawing Canvas", targetPhaseId),
+                        shapes: [],
+                        connectors: [],
+                      };
+                      onChange({ ...project, items: [...project.items, blankFlow], activeItemId: blankFlow.id });
+                    }}
+                  >
+                    <Plus size={14} /> Blank Canvas
+                  </button>
+                  <button
+                    type="button"
+                    className="ws-tb-btn"
+                    disabled={readOnly}
+                    onClick={() => {
+                      const d = createDiagramStarter("process_map", "Process Map", targetPhaseId);
+                      onChange({ ...project, items: [...project.items, d], activeItemId: d.id });
+                    }}
+                  >
+                    <Workflow size={14} /> Process Map
+                  </button>
+                  <button
+                    type="button"
+                    className="ws-tb-btn"
+                    disabled={readOnly}
+                    onClick={() => {
+                      const d = createDiagramStarter("fishbone_6m", "Fishbone (6M Ishikawa)", targetPhaseId);
+                      onChange({ ...project, items: [...project.items, d], activeItemId: d.id });
+                    }}
+                  >
+                    <GitBranch size={14} /> Fishbone (RCA)
+                  </button>
+                  <button
+                    type="button"
+                    className="ws-tb-btn"
+                    disabled={readOnly}
+                    onClick={() => {
+                      const d = createDiagramStarter("vsm_4_process", "Value Stream Map", targetPhaseId);
+                      onChange({ ...project, items: [...project.items, d], activeItemId: d.id });
+                    }}
+                  >
+                    <Workflow size={14} /> Value Stream Map
+                  </button>
+                  <button type="button" className="ws-tb-btn" onClick={() => setShowNewModal(true)}>
+                    <Plus size={14} /> Browse All 136 Tools...
+                  </button>
+                </div>
+                {catalog && catalog.roadmaps.length > 0 && (
+                  <div className="ws-blank-roadmaps">
+                    <span>Start a Structured Roadmap:</span>
+                    {["dmaic", "pdca", "a3", "8d", "kaizen", "cdov"].map((rid) => {
+                      const meta = catalog.roadmaps.find((r) => r.id === rid);
+                      return (
+                        <button
+                          key={rid}
+                          type="button"
+                          disabled={readOnly}
+                          onClick={() => {
+                            onChange({
+                              ...createEmptyWorkspaceProject(rid, false, meta),
+                              customTemplates: mergedCustomTemplates,
+                            });
+                            setShowExplorer(true);
+                          }}
+                        >
+                          {rid.toUpperCase()}
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
             </div>
           )}
         </main>
@@ -808,6 +993,7 @@ export const WorkspaceApp: React.FC<WorkspaceAppProps> = ({
               ...createEmptyWorkspaceProject(rmId, toolsOnly, rmMeta),
               customTemplates: mergedCustomTemplates,
             });
+            setShowExplorer(true);
             setShowNewModal(false);
             onStatus(toolsOnly ? "Created new Tools-Only Workspace project." : `Started new ${rmId.toUpperCase()} project.`);
           }}

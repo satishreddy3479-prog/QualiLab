@@ -1,6 +1,6 @@
 import path from "node:path";
 import fs from "node:fs";
-import { test, expect, attachRuntimeErrorTracker, enterWorkspace, openBackstage } from "./pw";
+import { test, expect, attachRuntimeErrorTracker, enterWorkspace, enterDmaicWorkspace, ensureShapesDrawerOpen, openBackstage } from "./pw";
 
 const SHOTS_DIR = path.resolve(__dirname, "screenshots");
 
@@ -23,12 +23,22 @@ test.describe("Phase 5 — Global Shell, Top Menus, Locking, Explorer, Persisten
       await page.mouse.click(10, 10);
     }
 
-    // Exercise live menu triggers across Insert, Edit, Tools, Project, View, Help
+    // Exercise MS-Office Insert -> Shapes flyout directly from Blank screen, then VSM + adaptive VSM menu!
+    await page.locator(".menu-bar .menu-trigger", { hasText: /^Insert$/ }).click();
+    await page.locator(".menu-dropdown .menu-entry", { hasText: "Shapes & Stencils" }).hover();
+    await expect(page.locator(".ws-insert-shapes-panel")).toBeVisible();
+    await page.locator(".ws-insert-shape-btn", { hasText: /^Decision$/ }).click();
+    await expect(page.locator(".ws-canvas-shell")).toBeVisible();
+    await expect(page.locator(".ws-shape-group", { hasText: "Decision" })).toBeVisible();
+    await expect(page.locator(".menu-bar .menu-trigger", { hasText: /^Diagram$/ })).toBeVisible();
+
+    // Switch via Insert -> Value Stream Map (4-Process) & verify adaptive VSM menu
     await page.locator(".menu-bar .menu-trigger", { hasText: /^Insert$/ }).click();
     await page.locator(".menu-dropdown .menu-entry", { hasText: "Value Stream Map (4-Process)" }).click();
     await expect(page.locator(".ws-canvas-metrics-bar")).toContainText("Process Cycle Efficiency");
+    await expect(page.locator(".menu-bar .menu-trigger", { hasText: /^VSM$/ })).toBeVisible();
 
-    await page.locator(".menu-bar .menu-trigger", { hasText: /^Tools$/ }).click();
+    await page.locator(".menu-bar .menu-trigger", { hasText: /^VSM$/ }).click();
     await page.locator(".menu-dropdown .menu-entry", { hasText: "Clone Current VSM" }).click();
     await expect(page.locator(".ws-tree-item.active")).toContainText("Future State");
 
@@ -54,13 +64,20 @@ test.describe("Phase 5 — Global Shell, Top Menus, Locking, Explorer, Persisten
     await page.locator(".menu-bar .menu-trigger", { hasText: /^Project$/ }).click();
     await page.locator(".menu-dropdown .menu-entry", { hasText: "Switch to 8D Roadmap" }).click();
     await expect(page.locator(".ws-roadmap-chip")).toHaveText("8D");
+    await page.screenshot({ path: path.join(SHOTS_DIR, "phase5-8d-adaptive.png") });
+
+    // Capture Blank Initial Workspace screenshot cleanly via File -> New Blank Workspace
+    await page.locator(".menu-bar .menu-trigger", { hasText: /^File$/ }).click();
+    await page.locator(".menu-dropdown .menu-entry", { hasText: "New Blank Workspace" }).click();
+    await expect(page.locator(".ws-blank-canvas")).toBeVisible();
+    await page.screenshot({ path: path.join(SHOTS_DIR, "phase5-blank-start.png") });
 
     tracker.assertClean();
   });
 
   test("Explorer rename, phase status, duplicate, reorder, delete & strict Study Lock / VALIDATED", async ({ page }) => {
     const tracker = attachRuntimeErrorTracker(page);
-    await enterWorkspace(page);
+    await enterDmaicWorkspace(page);
 
     // 1. Project rename sets Unsaved indicator
     const titleInput = page.locator(".ws-proj-title-input");
@@ -105,8 +122,9 @@ test.describe("Phase 5 — Global Shell, Top Menus, Locking, Explorer, Persisten
     await expect(page.locator(".ws-form-title-input")).toBeDisabled();
     await expect(page.locator(".ws-form-actions button", { hasText: "Recalculate" })).toBeDisabled();
 
-    // Switch to Process Flow while locked -> palette chips disabled + Inspector fields disabled
+    // Switch to Process Flow while locked -> open Shapes drawer & verify palette chips disabled
     await page.locator(".ws-tree-item", { hasText: "Current Process Flow" }).click();
+    await ensureShapesDrawerOpen(page);
     await expect(page.locator(".ws-palette-chip").first()).toBeDisabled();
     await page.screenshot({ path: path.join(SHOTS_DIR, "phase5-locked.png") });
 
@@ -119,9 +137,9 @@ test.describe("Phase 5 — Global Shell, Top Menus, Locking, Explorer, Persisten
     tracker.assertClean();
   });
 
-  test("Save Template, .qlab Persistence Reload & Exports (SVG, PNG, PDF, DOCX, XLSX, JSON)", async ({ page }) => {
+  test("Save Template, .qlab Persistence Reload & Exports (Clean White SVG, PNG, PDF, DOCX, XLSX, JSON)", async ({ page }) => {
     const tracker = attachRuntimeErrorTracker(page);
-    await enterWorkspace(page);
+    await enterDmaicWorkspace(page);
 
     // 1. Save Template (using window.prompt dialog handler) & instantiate in a fresh project
     await page.locator(".ws-proj-title-input").fill("Persisted Bearing Study");
@@ -165,9 +183,16 @@ test.describe("Phase 5 — Global Shell, Top Menus, Locking, Explorer, Persisten
     await page.locator(".ws-tree-item", { hasText: "My Custom Flow Template" }).click();
 
     const svgDlPromise = page.waitForEvent("download");
-    await page.locator(".ws-canvas-toolbar button[title='Download Crisp SVG']").click();
+    await page.locator(".ws-canvas-toolbar button[title='Download Crisp White SVG']").click();
     const svgDl = await svgDlPromise;
     expect(svgDl.suggestedFilename()).toMatch(/\.svg$/i);
+    const svgPath = path.resolve(SHOTS_DIR, svgDl.suggestedFilename());
+    await svgDl.saveAs(svgPath);
+    const svgXml = fs.readFileSync(svgPath, "utf-8");
+    expect(svgXml).toContain('fill="#FFFFFF"');
+    expect(svgXml).not.toContain("ws-bg-rect");
+    expect(svgXml).not.toContain("ws-grid-pat");
+    expect(svgXml).not.toContain("ws-no-export");
 
     const exportFormats = [
       { label: "Export PDF Report (.pdf)", ext: /\.pdf$/i },

@@ -47,6 +47,7 @@ export async function enterWorkspace(page: Page): Promise<void> {
   await wsTab.click();
   await page.waitForLoadState("networkidle");
   await expect(page.locator(".ws-root")).toBeVisible();
+  await expect(page.locator(".ws-blank-canvas")).toBeVisible();
   await expect(page.locator(".menu-bar .menu-trigger")).toHaveText([
     "File",
     "Edit",
@@ -56,6 +57,22 @@ export async function enterWorkspace(page: Page): Promise<void> {
     "View",
     "Help",
   ]);
+}
+
+export async function enterDmaicWorkspace(page: Page): Promise<void> {
+  await enterWorkspace(page);
+  await page.locator(".ws-blank-roadmaps button", { hasText: /^DMAIC$/ }).click();
+  await page.waitForLoadState("networkidle");
+  await expect(page.locator(".ws-canvas-shell")).toBeVisible();
+  await expect(page.locator(".ws-explorer")).toBeVisible();
+}
+
+export async function ensureShapesDrawerOpen(page: Page): Promise<void> {
+  const palette = page.locator(".ws-palette");
+  if (!(await palette.isVisible())) {
+    await page.locator(".ws-canvas-toolbar button", { hasText: "Shapes" }).click();
+    await expect(palette).toBeVisible();
+  }
 }
 
 export async function openBackstage(page: Page): Promise<void> {

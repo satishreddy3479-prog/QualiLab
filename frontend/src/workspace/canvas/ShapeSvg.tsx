@@ -6,6 +6,8 @@ interface ShapeSvgProps {
   isDark: boolean;
   isFishbone?: boolean;
   isSelected: boolean;
+  showPorts?: boolean;
+  isResizing?: boolean;
   isOverTakt?: boolean;
   isBottleneck?: boolean;
   isEditingText: boolean;
@@ -17,6 +19,33 @@ interface ShapeSvgProps {
   onPortClick?: (port: "N" | "E" | "S" | "W", e: React.MouseEvent) => void;
   onStartResize?: (handle: string, e: React.MouseEvent) => void;
   onAddSubCause?: (shape: CanvasShape) => void;
+  onQuickSpawn?: (shape: CanvasShape, dir: "N" | "E" | "S" | "W") => void;
+}
+
+function wrapSvgLines(text: string, maxW: number, fontSize: number, maxLines: number): string[] {
+  const words = text.trim().split(/\s+/);
+  if (words.length === 0) return [""];
+  const maxChars = Math.max(7, Math.floor(maxW / Math.max(5.5, fontSize * 0.56)));
+  const lines: string[] = [];
+  let cur = "";
+  for (const word of words) {
+    const cand = cur ? `${cur} ${word}` : word;
+    if (cand.length <= maxChars) {
+      cur = cand;
+    } else {
+      if (cur) lines.push(cur);
+      cur = word.length > maxChars ? `${word.slice(0, Math.max(4, maxChars - 1))}…` : word;
+    }
+    if (lines.length >= maxLines) break;
+  }
+  if (cur && lines.length < maxLines) lines.push(cur);
+  if (lines.length === maxLines && words.join(" ").length > lines.join(" ").length + 1) {
+    const last = lines[maxLines - 1];
+    if (!last.endsWith("…")) {
+      lines[maxLines - 1] = last.length > 3 ? `${last.slice(0, last.length - 1)}…` : `${last}…`;
+    }
+  }
+  return lines.length > 0 ? lines : [text];
 }
 
 function renderGeometry(shape: CanvasShape, isDark: boolean, isFishbone: boolean) {
@@ -416,6 +445,8 @@ export const ShapeSvg: React.FC<ShapeSvgProps> = ({
   isDark,
   isFishbone = false,
   isSelected,
+  showPorts = false,
+  isResizing = false,
   isOverTakt = false,
   isBottleneck = false,
   isEditingText,
@@ -427,6 +458,7 @@ export const ShapeSvg: React.FC<ShapeSvgProps> = ({
   onPortClick,
   onStartResize,
   onAddSubCause,
+  onQuickSpawn,
 }) => {
   const textColor = shape.textColor || (isDark ? "#F1F5F9" : "#0F172A");
   const { width: w, height: h } = shape;
@@ -484,47 +516,6 @@ export const ShapeSvg: React.FC<ShapeSvgProps> = ({
         />
       )}
 
-      {/* Selection ring & 8 resize handles */}
-      {isSelected && (
-        <g>
-          <rect
-            x={-4}
-            y={-4}
-            width={w + 8}
-            height={h + 8}
-            rx={6}
-            fill="none"
-            stroke="#4F46E5"
-            strokeWidth={1.6}
-            strokeDasharray="4 2"
-          />
-          {!shape.locked && onStartResize &&
-            [
-              { k: "nw", cx: -4, cy: -4, cursor: "nwse-resize" },
-              { k: "ne", cx: w + 4, cy: -4, cursor: "nesw-resize" },
-              { k: "se", cx: w + 4, cy: h + 4, cursor: "nwse-resize" },
-              { k: "sw", cx: -4, cy: h + 4, cursor: "nesw-resize" },
-            ].map((hd) => (
-              <rect
-                key={hd.k}
-                x={hd.cx - 4}
-                y={hd.cy - 4}
-                width={8}
-                height={8}
-                rx={1.5}
-                fill="#FFFFFF"
-                stroke="#4F46E5"
-                strokeWidth={1.5}
-                style={{ cursor: hd.cursor }}
-                onMouseDown={(e) => {
-                  e.stopPropagation();
-                  onStartResize(hd.k, e);
-                }}
-              />
-            ))}
-        </g>
-      )}
-
       {/* Label / Inline Edit */}
       {isEditingText ? (
         <foreignObject x={4} y={Math.max(2, labelY - 14)} width={w - 8} height={Math.max(28, h - 8)}>
@@ -542,29 +533,43 @@ export const ShapeSvg: React.FC<ShapeSvgProps> = ({
         </foreignObject>
       ) : (
         <g style={{ pointerEvents: "none" }}>
-          <text
-            x={w / 2}
-            y={labelY}
-            textAnchor="middle"
-            dominantBaseline="middle"
-            fill={textColor}
-            fontSize={shape.fontSize || 12}
-            fontWeight={shape.shapeType === "brain_root" || shape.shapeType === "vsm_process" ? 600 : 500}
-            fontFamily="var(--mt-font)"
-          >
-            {shape.text.length > 30 ? `${shape.text.slice(0, 28)}…` : shape.text}
-          </text>
+          {(() => {
+            const fs = shape.fontSize || 12;
+            const maxLines = shape.shapeType === "vsm_process" ? 1 : Math.max(1, Math.min(4, Math.floor((h - 8) / (fs * 1.25))));
+            const lines = wrapSvgLines(shape.text, Math.max(40, w - 16), fs, maxLines);
+            const lineH = fs * 1.22;
+            const hasSub = Boolean(shape.subtitle && shape.shapeType !== "vsm_process" && shape.shapeType !== "sipoc_col");
+            const startY = labelY - ((lines.length - 1) * lineH) / 2 - (hasSub ? 7 : 0);
+            return (
+              <text
+                x={w / 2}
+                y={startY}
+                textAnchor="middle"
+                dominantBaseline="middle"
+                fill={textColor}
+                fontSize={fs}
+                fontWeight={shape.shapeType === "brain_root" || shape.shapeType === "vsm_process" ? 600 : 500}
+                fontFamily="var(--mt-font)"
+              >
+                {lines.map((ln, idx) => (
+                  <tspan key={idx} x={w / 2} y={startY + idx * lineH}>
+                    {idx < lines.length - 1 ? `${ln} ` : ln}
+                  </tspan>
+                ))}
+              </text>
+            );
+          })()}
           {shape.subtitle && shape.shapeType !== "vsm_process" && (
             <text
               x={w / 2}
-              y={shape.shapeType === "sipoc_col" ? 68 : labelY + 17}
+              y={shape.shapeType === "sipoc_col" ? 68 : Math.min(h - 8, labelY + 14)}
               textAnchor="middle"
               dominantBaseline="middle"
               fill={isDark ? "#94A3B8" : "#475569"}
               fontSize={10.5}
               fontFamily="var(--mt-font)"
             >
-              {shape.subtitle.length > 34 ? `${shape.subtitle.slice(0, 32)}…` : shape.subtitle}
+              {shape.subtitle.length > Math.max(18, Math.floor(w / 5.5)) ? `${shape.subtitle.slice(0, Math.max(16, Math.floor(w / 5.5) - 2))}…` : shape.subtitle}
             </text>
           )}
         </g>
@@ -635,6 +640,7 @@ export const ShapeSvg: React.FC<ShapeSvgProps> = ({
       {/* Quick + Sub-Cause Trigger on Selected Fishbone Category or Cause */}
       {isSelected && isFishbone && (shape.shapeType === "brain_category" || shape.shapeType === "brain_cause") && onAddSubCause && (
         <g
+          className="ws-no-export"
           transform={`translate(${w + 6}, ${h / 2 - 10})`}
           style={{ cursor: "pointer" }}
           onMouseDown={(e) => e.stopPropagation()}
@@ -650,8 +656,37 @@ export const ShapeSvg: React.FC<ShapeSvgProps> = ({
         </g>
       )}
 
-      {/* 4 Connection Ports */}
-      {onPortClick &&
+      {/* Intelligent Directional Quick-Add (+) Arrows on Selected Flowchart / VSM Shape */}
+      {isSelected && !isFishbone && !isResizing && !shape.locked && onQuickSpawn && (
+        <g className="ws-no-export">
+          {[
+            { d: "N" as const, tx: w / 2, ty: -22 },
+            { d: "E" as const, tx: w + 22, ty: h / 2 },
+            { d: "S" as const, tx: w / 2, ty: h + 22 },
+            { d: "W" as const, tx: -22, ty: h / 2 },
+          ].map((dir) => (
+            <g
+              key={dir.d}
+              data-quick-spawn={dir.d}
+              transform={`translate(${dir.tx}, ${dir.ty})`}
+              style={{ cursor: "pointer" }}
+              onMouseDown={(e) => e.stopPropagation()}
+              onClick={(e) => {
+                e.stopPropagation();
+                onQuickSpawn(shape, dir.d);
+              }}
+            >
+              <circle cx={0} cy={0} r={8.5} fill="var(--mt-surface)" stroke="var(--mt-accent)" strokeWidth={1.3} />
+              <text x={0} y={0.8} textAnchor="middle" dominantBaseline="middle" fontSize={12} fontWeight={700} fill="var(--mt-accent)">
+                +
+              </text>
+            </g>
+          ))}
+        </g>
+      )}
+
+      {/* 4 Connection Ports (visible in Connect mode so Resize Handles stay unobstructed in Select mode) */}
+      {showPorts && onPortClick &&
         [
           { p: "N" as const, cx: w / 2, cy: 0 },
           { p: "E" as const, cx: w, cy: h / 2 },
@@ -663,7 +698,7 @@ export const ShapeSvg: React.FC<ShapeSvgProps> = ({
             cx={pt.cx}
             cy={pt.cy}
             r={4.5}
-            className="ws-port-dot"
+            className="ws-port-dot ws-no-export"
             onMouseDown={(e) => e.stopPropagation()}
             onClick={(e) => {
               e.stopPropagation();
@@ -671,6 +706,61 @@ export const ShapeSvg: React.FC<ShapeSvgProps> = ({
             }}
           />
         ))}
+
+      {/* Selection ring & 8-way resize handles (rendered LAST = topmost z-order!) */}
+      {isSelected && (
+        <g className="ws-no-export">
+          <rect
+            x={-4}
+            y={-4}
+            width={w + 8}
+            height={h + 8}
+            rx={6}
+            fill="none"
+            stroke="#4F46E5"
+            strokeWidth={1.6}
+            strokeDasharray="4 2"
+            style={{ pointerEvents: "none" }}
+          />
+          {!shape.locked && onStartResize &&
+            [
+              { k: "nw", cx: -4, cy: -4, cursor: "nwse-resize" },
+              { k: "n", cx: w / 2, cy: -5, cursor: "ns-resize" },
+              { k: "ne", cx: w + 4, cy: -4, cursor: "nesw-resize" },
+              { k: "e", cx: w + 5, cy: h / 2, cursor: "ew-resize" },
+              { k: "se", cx: w + 4, cy: h + 4, cursor: "nwse-resize" },
+              { k: "s", cx: w / 2, cy: h + 5, cursor: "ns-resize" },
+              { k: "sw", cx: -4, cy: h + 4, cursor: "nesw-resize" },
+              { k: "w", cx: -5, cy: h / 2, cursor: "ew-resize" },
+            ].map((hd) => (
+              <rect
+                key={hd.k}
+                data-resize-handle={hd.k}
+                x={hd.cx - 5}
+                y={hd.cy - 5}
+                width={10}
+                height={10}
+                rx={2}
+                fill="#FFFFFF"
+                stroke="#4F46E5"
+                strokeWidth={1.6}
+                style={{ cursor: hd.cursor }}
+                onMouseDown={(e) => {
+                  e.stopPropagation();
+                  onStartResize(hd.k, e);
+                }}
+              />
+            ))}
+          {isResizing && (
+            <g transform={`translate(${w / 2}, ${h + 18})`} style={{ pointerEvents: "none" }}>
+              <rect x={-36} y={-9} width={72} height={18} rx={5} fill="#0F172A" />
+              <text x={0} y={0.5} textAnchor="middle" dominantBaseline="middle" fontSize={10} fontWeight={600} fill="#FFFFFF" fontFamily="var(--mt-mono)">
+                {Math.round(w)} × {Math.round(h)}
+              </text>
+            </g>
+          )}
+        </g>
+      )}
     </g>
   );
 };

@@ -1,20 +1,89 @@
 import { DiagramDoc, FormDoc, FormTemplateSchema, MonteCarloDoc, WorkspaceProjectState } from "./types";
 import { downloadBackendFile, downloadBlob } from "../utils/exportReport";
 
-export async function renderSvgToPngBase64(svg: SVGSVGElement): Promise<string> {
-  const width = 1280;
-  const height = 720;
+export function buildCleanPrintSvgMarkup(svg: SVGSVGElement): { markup: string; width: number; height: number } {
   const clone = svg.cloneNode(true) as SVGSVGElement;
   clone.setAttribute("xmlns", "http://www.w3.org/2000/svg");
-  clone.setAttribute("width", String(width));
-  clone.setAttribute("height", String(height));
-  if (!clone.getAttribute("viewBox")) {
-    clone.setAttribute("viewBox", "0 0 1400 720");
+
+  // Compute tight content bounds from live SVG (excluding background grid rect & UI handles)
+  const contentLive = svg.querySelector(".ws-export-content") as SVGGElement | null;
+  let bx = 0;
+  let by = 0;
+  let bw = 1200;
+  let bh = 680;
+  if (contentLive) {
+    try {
+      const box = contentLive.getBBox();
+      if (box.width > 8 && box.height > 8) {
+        bx = box.x;
+        by = box.y;
+        bw = box.width;
+        bh = box.height;
+      }
+    } catch {
+      // Fallback to default dimensions if detached
+    }
   }
+
+  const pad = 36;
+  const vx = Math.floor(bx - pad);
+  const vy = Math.floor(by - pad);
+  const vw = Math.max(480, Math.ceil(bw + pad * 2));
+  const vh = Math.max(300, Math.ceil(bh + pad * 2));
+
+  // Strip canvas viewport grid, screen pan/zoom transforms, selection rings, resize handles & quick-add controls
+  clone.querySelectorAll(".ws-bg-rect, #ws-grid-pat, .ws-no-export, .ws-port-dot").forEach((el) => el.remove());
+  const worldClone = clone.querySelector(".ws-export-world");
+  if (worldClone) {
+    worldClone.removeAttribute("transform");
+  }
+
+  // Enforce clean crisp white paper styling even if user exported while in Night Theme
+  clone.querySelectorAll("[fill]").forEach((el) => {
+    const cls = el.getAttribute("class") || "";
+    if (cls.includes("ws-fishbone-tail") || cls.includes("ws-fishbone-head")) return;
+    const f = (el.getAttribute("fill") || "").trim().toLowerCase();
+    if (f === "#0b1120" || f === "#131c31" || f === "#182338" || f === "#1e293b") {
+      el.setAttribute("fill", "#FFFFFF");
+    } else if (f === "#e2e8f0" || f === "#f8fafc" || f === "#cbd5e1") {
+      if (el.tagName.toLowerCase() === "text") {
+        el.setAttribute("fill", "#0F172A");
+      }
+    }
+  });
+
+  // Ensure crisp plain white paper background rect sits cleanly behind everything
+  const bgWhite = document.createElementNS("http://www.w3.org/2000/svg", "rect");
+  bgWhite.setAttribute("x", String(vx));
+  bgWhite.setAttribute("y", String(vy));
+  bgWhite.setAttribute("width", String(vw));
+  bgWhite.setAttribute("height", String(vh));
+  bgWhite.setAttribute("fill", "#FFFFFF");
+
+  const defs = clone.querySelector("defs");
+  if (defs && defs.nextSibling) {
+    clone.insertBefore(bgWhite, defs.nextSibling);
+  } else {
+    clone.insertBefore(bgWhite, clone.firstChild);
+  }
+
   const styleEl = document.createElementNS("http://www.w3.org/2000/svg", "style");
-  styleEl.textContent = `:root { --mt-text: #0F172A; --mt-muted: #475569; --mt-surface: #FFFFFF; --mt-surface-alt: #F8FAFC; --mt-border-strong: #CBD5E1; --mt-accent: #4F46E5; --mt-font: "Segoe UI", system-ui, sans-serif; --mt-mono: monospace; }`;
+  styleEl.textContent = `:root { --mt-text: #0F172A; --mt-text-strong: #0F172A; --mt-muted: #475569; --mt-surface: #FFFFFF; --mt-surface-alt: #F8FAFC; --mt-bg: #FFFFFF; --mt-border-strong: #CBD5E1; --mt-accent: #4F46E5; --mt-font: "Segoe UI", system-ui, sans-serif; --mt-mono: monospace; } svg { background: #FFFFFF !important; }`;
   clone.insertBefore(styleEl, clone.firstChild);
-  const markup = new XMLSerializer().serializeToString(clone);
+
+  clone.setAttribute("viewBox", `${vx} ${vy} ${vw} ${vh}`);
+  clone.setAttribute("width", String(vw));
+  clone.setAttribute("height", String(vh));
+
+  return {
+    markup: new XMLSerializer().serializeToString(clone),
+    width: vw,
+    height: vh,
+  };
+}
+
+export async function renderSvgToPngBase64(svg: SVGSVGElement): Promise<string> {
+  const { markup, width: vw, height: vh } = buildCleanPrintSvgMarkup(svg);
   const svgBlob = new Blob([markup], { type: "image/svg+xml;charset=utf-8" });
   const url = URL.createObjectURL(svgBlob);
   try {
@@ -24,10 +93,11 @@ export async function renderSvgToPngBase64(svg: SVGSVGElement): Promise<string> 
       im.onerror = () => reject(new Error("SVG rasterization failed"));
       im.src = url;
     });
+    const maxW = 1800;
+    const scale = Math.min(2.2, Math.max(1.4, maxW / Math.max(480, vw)));
     const canvas = document.createElement("canvas");
-    const scale = 2;
-    canvas.width = Math.max(640, Math.round(width * scale));
-    canvas.height = Math.max(360, Math.round(height * scale));
+    canvas.width = Math.max(800, Math.round(vw * scale));
+    canvas.height = Math.max(480, Math.round(vh * scale));
     const ctx = canvas.getContext("2d");
     if (!ctx) return "";
     ctx.fillStyle = "#FFFFFF";

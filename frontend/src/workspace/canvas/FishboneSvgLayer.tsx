@@ -44,6 +44,7 @@ export const FishboneSvgLayer: React.FC<FishboneSvgLayerProps> = ({
 
       {/* Stylized Left Fish Tail Fin */}
       <path
+        className="ws-fishbone-tail"
         d={`M ${tailX + 10},${spineY} Q ${tailX - 24},${spineY - 46} ${tailX - 58},${spineY - 58} Q ${tailX - 38},${spineY - 12} ${tailX - 28},${spineY} Q ${tailX - 38},${spineY + 12} ${tailX - 58},${spineY + 58} Q ${tailX - 24},${spineY + 46} ${tailX + 10},${spineY} Z`}
         fill={tailFill}
         fillOpacity={isDark ? 0.9 : 0.88}
@@ -73,6 +74,7 @@ export const FishboneSvgLayer: React.FC<FishboneSvgLayerProps> = ({
         strokeOpacity={0.78}
       />
       <path
+        className="ws-fishbone-head"
         d={`M ${headX + 2},${spineY - headHeight / 2 - 28} Q ${headX + headWidth * 0.65},${spineY - headHeight / 2 - 44} ${headNoseX},${spineY} Q ${headX + headWidth * 0.65},${spineY + headHeight / 2 + 44} ${headX + 2},${spineY + headHeight / 2 + 28} Q ${headX - 6},${spineY} ${headX + 2},${spineY - headHeight / 2 - 28} Z`}
         fill={headFill}
         fillOpacity={isDark ? 0.85 : 0.88}

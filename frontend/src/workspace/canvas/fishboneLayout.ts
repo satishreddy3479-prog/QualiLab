@@ -96,10 +96,12 @@ export function computeFishboneLayout(doc: DiagramDoc): {
       const sub = collectSubtreeMetrics(l1.id, childrenByParent);
       const l2Count = (childrenByParent.get(l1.id) || []).length;
       const l3Plus = Math.max(0, sub.count - l2Count);
-      // Reserve extra vertical room when L1 owns nested L2/L3 sub-causes
-      const rowH = sub.count > 0 ? 58 + Math.min(sub.maxDepth, 4) * 26 + Math.min(l2Count, 6) * 22 : 46;
+      const l1W = Number(l1.extra?.customWidth) || Math.max(122, Math.min(176, l1.text.length * 7.2 + 24));
+      const l1H = Number(l1.extra?.customHeight) || 28;
+      // Reserve extra vertical room when L1 owns nested L2/L3 sub-causes or custom height
+      const rowH = (sub.count > 0 ? 58 + Math.min(sub.maxDepth, 4) * 26 + Math.min(l2Count, 6) * 22 : 46) + Math.max(0, l1H - 28);
       totalH += rowH;
-      const rowW = 195 + l2Count * 84 + l3Plus * 42;
+      const rowW = 195 + Math.max(0, l1W - 140) + l2Count * 84 + l3Plus * 42;
       maxW = Math.max(maxW, rowW);
     }
     catReqHeight.set(cat.id, Math.max(210, totalH));
@@ -134,8 +136,8 @@ export function computeFishboneLayout(doc: DiagramDoc): {
   const headX = headBoxX;
 
   const updatedById = new Map<string, CanvasShape>();
-  const headW = Math.max(175, head.width || 190);
-  const headH = Math.max(72, head.height || 76);
+  const headW = Math.max(80, Number(head.extra?.customWidth) || head.width || 190);
+  const headH = Math.max(44, Number(head.extra?.customHeight) || head.height || 76);
   updatedById.set(head.id, {
     ...head,
     x: headBoxX + 18,
@@ -154,8 +156,8 @@ export function computeFishboneLayout(doc: DiagramDoc): {
     const tipX = footX - dxRib;
     const tipY = isTop ? spineY - ribH : spineY + ribH;
 
-    const catW = Math.max(134, Math.min(180, cat.text.length * 8.5 + 32));
-    const catH = 38;
+    const catW = Math.max(72, Number(cat.extra?.customWidth) || Math.max(134, Math.min(180, cat.text.length * 8.5 + 32)));
+    const catH = Math.max(28, Number(cat.extra?.customHeight) || 38);
     updatedById.set(cat.id, {
       ...cat,
       x: Math.round(tipX - catW / 2),
@@ -204,8 +206,8 @@ export function computeFishboneLayout(doc: DiagramDoc): {
       const l2List = childrenByParent.get(l1.id) || [];
       const sub = collectSubtreeMetrics(l1.id, childrenByParent);
       const l3Plus = Math.max(0, sub.count - l2List.length);
-      const l1W = Math.max(122, Math.min(176, l1.text.length * 7.2 + 24));
-      const l1H = 28;
+      const l1W = Math.max(64, Number(l1.extra?.customWidth) || Math.max(122, Math.min(176, l1.text.length * 7.2 + 24)));
+      const l1H = Math.max(24, Number(l1.extra?.customHeight) || 28);
       // Extra horizontal runway along the L1 twig when nested sub-causes exist
       const extraRunway = l2List.length > 0 ? 48 + l2List.length * 76 + l3Plus * 34 : 44;
       const boxX = Math.round(ribHitX - extraRunway - l1W);
@@ -249,8 +251,8 @@ export function computeFishboneLayout(doc: DiagramDoc): {
             level === 2 ? (cIdx % 2 === 0 ? -1 : 1) : outwardDir ?? (isTop ? -1 : 1);
           const offsetY = level === 2 ? 30 : 28;
           const childY = Math.round(parentY + dirUp * offsetY);
-          const childW = Math.max(108, Math.min(156, child.text.length * 6.8 + 20));
-          const childH = 24;
+          const childW = Math.max(60, Number(child.extra?.customWidth) || Math.max(108, Math.min(156, child.text.length * 6.8 + 20)));
+          const childH = Math.max(22, Number(child.extra?.customHeight) || 24);
           const desiredCenterX = hitX + (level === 2 ? -6 : -14);
           const ribLimitX = ribXAtY(childY) - 12;
           let childX = Math.round(desiredCenterX - childW / 2);

@@ -1,4 +1,4 @@
-import React, { useMemo, useRef, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { BookmarkPlus, Calculator, Eye, Link2, Plus, Settings2, Trash2, Unlink } from "lucide-react";
 import { OutputItem } from "../../types/minitab";
 import {
@@ -28,6 +28,7 @@ interface FormRendererProps {
   onLaunchStatStudio?: (toolId: string) => void;
   onOpenDiagram?: (diagId: string) => void;
   onPromoteToActionPlan?: (title: string) => void;
+  actionSignal?: { id: number; type: string } | null;
 }
 
 function getToneForCell(
@@ -63,11 +64,19 @@ export const FormRenderer: React.FC<FormRendererProps> = ({
   onLaunchStatStudio,
   onOpenDiagram,
   onPromoteToActionPlan,
+  actionSignal,
 }) => {
   const effectiveSchema = form.customSchema || schema;
   const [designMode, setDesignMode] = useState(Boolean(form.designMode));
   const [evaluating, setEvaluating] = useState(false);
   const [disconnectedIds, setDisconnectedIds] = useState<string[]>([]);
+
+  useEffect(() => {
+    if (!actionSignal) return;
+    if (actionSignal.type === "toggle_design") {
+      setDesignMode((d) => !d);
+    }
+  }, [actionSignal?.id, actionSignal?.type]);
 
   // Design Mode new field draft
   const [newFieldLabel, setNewFieldLabel] = useState("");

@@ -1,6 +1,6 @@
 import path from "node:path";
 import fs from "node:fs";
-import { test, expect, attachRuntimeErrorTracker, enterWorkspace, openBackstage, type Page } from "./pw";
+import { test, expect, attachRuntimeErrorTracker, enterWorkspace, enterDmaicWorkspace, openBackstage, type Page } from "./pw";
 
 const SHOTS_DIR = path.resolve(__dirname, "screenshots");
 
@@ -21,8 +21,9 @@ test.describe("Phase 4 — Forms, Matrices, Monte Carlo & Cross-Tool Linking", (
     const tracker = attachRuntimeErrorTracker(page);
     await enterWorkspace(page);
 
-    // 1. A3 Form — nested storyboard boxes + repeating action table
+    // 1. A3 Form — nested storyboard boxes + repeating action table + adaptive Form menu
     await launchToolByName(page, "A3 Form");
+    await expect(page.locator(".menu-bar .menu-trigger", { hasText: /^Form$/ })).toBeVisible();
     await expect(page.locator(".ws-a3-board")).toBeVisible();
     await page.locator(".ws-a3-card textarea").first().fill("Scrap spikes on Shift 2 lathe stations");
     await page.locator(".ws-form-card button", { hasText: "Add Row" }).first().click();
@@ -46,6 +47,7 @@ test.describe("Phase 4 — Forms, Matrices, Monte Carlo & Cross-Tool Linking", (
     await page.locator(".ws-form-card button", { hasText: "Add Row" }).first().click();
     const dfmeaRow = page.locator(".ws-edit-table tbody tr").last();
     const dfNums = dfmeaRow.locator("input[type='number']");
+    await expect(dfNums.first()).toBeVisible();
     const dCnt = await dfNums.count();
     expect(dCnt).toBeGreaterThanOrEqual(3);
     await dfNums.nth(dCnt - 3).fill("9");
@@ -59,6 +61,7 @@ test.describe("Phase 4 — Forms, Matrices, Monte Carlo & Cross-Tool Linking", (
     await page.locator(".ws-form-card button", { hasText: "Add Row" }).first().click();
     const lastRow = page.locator(".ws-edit-table tbody tr").last();
     const numInputs = lastRow.locator("input[type='number']");
+    await expect(numInputs.first()).toBeVisible();
     const nCnt = await numInputs.count();
     expect(nCnt).toBeGreaterThanOrEqual(3);
     await numInputs.nth(nCnt - 3).fill("9");
@@ -146,7 +149,7 @@ test.describe("Phase 4 — Forms, Matrices, Monte Carlo & Cross-Tool Linking", (
 
   test("Cross-Tool Data Sharing: Data Definitions propagation + Send X/Y -> C&E + live rename sync", async ({ page }) => {
     const tracker = attachRuntimeErrorTracker(page);
-    await enterWorkspace(page);
+    await enterDmaicWorkspace(page);
 
     // 1. Update global Project Title in Data Definitions and confirm Project Charter inherits it
     await page.locator(".ws-top-actions button", { hasText: "Data Definitions" }).click();
@@ -158,9 +161,10 @@ test.describe("Phase 4 — Forms, Matrices, Monte Carlo & Cross-Tool Linking", (
     await launchToolByName(page, "Project Charter");
     await expect(page.locator(".ws-form-page input[value='Synced Brake Rotor Study']")).toBeVisible();
 
-    // 2. Switch back to Current Process Flow, verify Receive & Inspect has X/Y inputs, Send X/Y -> C&E
+    // 2. Switch back to Current Process Flow, trigger Send Process X/Y -> C&E from adaptive Diagram menu
     await page.locator(".ws-tree-item", { hasText: "Current Process Flow" }).click();
-    await page.locator(".ws-tb-btn", { hasText: "Send X/Y -> C&E" }).click();
+    await page.locator(".menu-bar .menu-trigger", { hasText: /^Diagram$/ }).click();
+    await page.locator(".menu-dropdown .menu-entry", { hasText: "Send Process X/Y" }).click();
     await page.waitForLoadState("networkidle");
 
     await expect(page.locator(".ws-form-title-input")).toHaveValue(/C&E Matrix/);

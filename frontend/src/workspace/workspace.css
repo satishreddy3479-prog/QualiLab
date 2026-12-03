@@ -23,11 +23,12 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 10px;
-  padding: 6px 12px;
+  gap: 8px;
+  padding: 4px 10px;
   background: var(--mt-surface);
   border-bottom: 1px solid var(--mt-border);
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
+  min-height: 36px;
 }
 
 .ws-top-left,
@@ -301,11 +302,13 @@
 .ws-canvas-toolbar {
   display: flex;
   align-items: center;
-  flex-wrap: wrap;
-  gap: 6px;
-  padding: 6px 10px;
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  gap: 5px;
+  padding: 4px 8px;
   background: var(--ws-toolbar-bg);
   border-bottom: 1px solid var(--mt-border);
+  min-height: 35px;
 }
 .ws-tb-group {
   display: flex;
@@ -685,8 +688,9 @@
 }
 
 .ws-inspector {
-  width: 268px;
-  flex-shrink: 0;
+  width: 100%;
+  flex: 1;
+  min-width: 0;
   background: var(--mt-surface);
   border-left: 1px solid var(--mt-border);
   overflow-y: auto;
@@ -1654,4 +1658,229 @@
 .ws-mode-switch button.active {
   background: var(--mt-accent);
   color: #ffffff;
+}
+
+/* --- Resizable Splitters, Inputs, Cards & Forms Throughout Workspace --- */
+.ws-splitter-v {
+  width: 5px;
+  flex-shrink: 0;
+  cursor: col-resize;
+  background: transparent;
+  transition: background 0.14s ease;
+  z-index: 6;
+}
+.ws-splitter-v:hover,
+.ws-splitter-v:active {
+  background: var(--mt-accent);
+  opacity: 0.45;
+}
+.ws-root textarea {
+  resize: both;
+  min-height: 54px;
+  max-width: 100%;
+}
+.ws-edit-table th {
+  resize: horizontal;
+  overflow: auto;
+}
+.ws-inspector input[type="text"],
+.ws-inspector textarea {
+  resize: vertical;
+}
+
+/* --- Blank Initial Workspace Screen --- */
+.ws-blank-canvas {
+  flex: 1;
+  min-height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--ws-canvas-bg);
+  padding: 32px;
+}
+.ws-blank-card {
+  max-width: 680px;
+  width: 100%;
+  background: var(--mt-surface);
+  border: 1px solid var(--mt-border);
+  border-radius: 16px;
+  padding: 28px 30px;
+  box-shadow: var(--mt-shadow-card);
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+}
+.ws-blank-badge {
+  font-size: 10.5px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  color: var(--mt-accent);
+  background: var(--mt-accent-soft);
+  padding: 3px 10px;
+  border-radius: 999px;
+}
+.ws-blank-card h2 {
+  margin: 0;
+  font-size: 21px;
+  font-weight: 700;
+  color: var(--mt-text-strong);
+}
+.ws-blank-card p {
+  margin: 0;
+  font-size: 13px;
+  color: var(--mt-muted);
+  max-width: 520px;
+  line-height: 1.5;
+}
+.ws-blank-quick-row {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+  margin-top: 6px;
+}
+.ws-blank-roadmaps {
+  margin-top: 10px;
+  padding-top: 12px;
+  border-top: 1px dashed var(--mt-border);
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: center;
+  gap: 6px;
+  font-size: 11.5px;
+  color: var(--mt-muted);
+}
+.ws-blank-roadmaps button {
+  padding: 3px 9px;
+  border-radius: 999px;
+  border: 1px solid var(--mt-border-strong);
+  background: var(--mt-surface-alt);
+  color: var(--mt-text);
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.ws-blank-roadmaps button:hover:not(:disabled) {
+  border-color: var(--mt-accent);
+  color: var(--mt-accent);
+}
+
+/* --- MS Office Insert -> Shapes Flyout Grid --- */
+.ws-insert-shapes-panel {
+  padding: 6px 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-height: 70vh;
+  overflow-y: auto;
+}
+.ws-insert-grp-title {
+  font-size: 10.5px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--mt-muted);
+  margin-bottom: 4px;
+}
+.ws-insert-shape-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 4px;
+}
+.ws-insert-shape-btn {
+  padding: 5px 7px;
+  font-size: 11px;
+  font-weight: 500;
+  text-align: left;
+  border-radius: 6px;
+  border: 1px solid var(--mt-border);
+  background: var(--mt-surface-alt);
+  color: var(--mt-text);
+  cursor: pointer;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.ws-insert-shape-btn:hover {
+  border-color: var(--mt-accent);
+  background: var(--mt-accent-soft);
+  color: var(--mt-accent);
+}
+
+/* --- Smart Canvas Find Bar & Right-Click Context Menu --- */
+.ws-find-bar {
+  position: absolute;
+  top: 10px;
+  right: 14px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  background: var(--mt-surface);
+  border: 1px solid var(--mt-border-strong);
+  border-radius: 9px;
+  padding: 5px 8px;
+  box-shadow: var(--mt-shadow-card);
+  z-index: 40;
+}
+.ws-find-bar input {
+  border: none;
+  background: transparent;
+  color: var(--mt-text);
+  font-size: 12px;
+  width: 170px;
+  outline: none;
+}
+.ws-find-count {
+  font-size: 10.5px;
+  color: var(--mt-muted);
+}
+.ws-find-bar button {
+  border: none;
+  background: transparent;
+  color: var(--mt-muted);
+  cursor: pointer;
+  font-size: 12px;
+}
+.ws-ctx-menu {
+  position: absolute;
+  min-width: 215px;
+  background: var(--mt-surface);
+  border: 1px solid var(--mt-border-strong);
+  border-radius: 9px;
+  box-shadow: var(--mt-shadow-card);
+  padding: 4px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  z-index: 60;
+}
+.ws-ctx-menu button {
+  border: none;
+  background: transparent;
+  color: var(--mt-text);
+  text-align: left;
+  font-size: 12px;
+  padding: 6px 9px;
+  border-radius: 6px;
+  cursor: pointer;
+}
+.ws-ctx-menu button:hover:not(:disabled) {
+  background: var(--mt-accent-soft);
+  color: var(--mt-accent);
+}
+.ws-ctx-menu button.danger:hover:not(:disabled) {
+  background: rgba(220, 38, 38, 0.12);
+  color: #dc2626;
+}
+.ws-ctx-menu button:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+.ws-ctx-div {
+  height: 1px;
+  background: var(--mt-border);
+  margin: 2px 4px;
 }

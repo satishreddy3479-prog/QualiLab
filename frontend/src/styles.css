@@ -1353,15 +1353,18 @@ textarea {
 
 .mt-dialog {
   width: 710px;
-  max-width: 94vw;
-  max-height: 92vh;
+  min-width: 340px;
+  min-height: 220px;
+  max-width: 96vw;
+  max-height: 94vh;
   background: var(--mt-dialog-bg);
   border: 1px solid var(--mt-border-strong);
   border-radius: var(--radius-lg);
   box-shadow: 0 24px 56px rgba(2, 6, 23, 0.36);
   display: flex;
   flex-direction: column;
-  overflow: hidden;
+  resize: both;
+  overflow: auto;
   animation: modalSlideIn 0.16s cubic-bezier(0.16, 1, 0.3, 1);
 }
 

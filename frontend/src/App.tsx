@@ -53,11 +53,12 @@ const CalcToolDialog = lazy(() =>
 );
 const WorkspaceApp = lazy(() => import("./workspace/WorkspaceApp"));
 import { AppWorkspaceMode, WorkspaceCatalogResponse, WorkspaceProjectState } from "./workspace/types";
-import { createEmptyWorkspaceProject } from "./workspace/templates/diagramStarters";
+import { createBlankWorkspaceProject, createEmptyWorkspaceProject } from "./workspace/templates/diagramStarters";
 import { fetchWorkspaceCatalog } from "./workspace/workspaceApi";
 import type { WorkspaceMenuCommand } from "./workspace/WorkspaceApp";
 import {
-  WORKSPACE_MENU_KEYS,
+  ActiveWorkspaceToolContext,
+  getWorkspaceMenuKeys,
   WorkspaceMenuDropdown,
   WorkspaceMenuKey,
 } from "./workspace/WorkspaceMenuItems";
@@ -316,7 +317,36 @@ export const App: React.FC = () => {
   const [activeOutputId, setActiveOutputId] = useState<string | null>(null);
   const [appMode, setAppMode] = useState<AppWorkspaceMode>("stat");
   const [workspaceProject, setWorkspaceProject] = useState<WorkspaceProjectState>(() =>
-    createEmptyWorkspaceProject("dmaic", false)
+    createBlankWorkspaceProject()
+  );
+  const activeWorkspaceItem = useMemo(
+    () =>
+      workspaceProject.items.find((i) => i.id === workspaceProject.activeItemId) ||
+      workspaceProject.items[0] ||
+      null,
+    [workspaceProject.activeItemId, workspaceProject.items]
+  );
+  const activeWorkspaceTool: ActiveWorkspaceToolContext = useMemo(() => {
+    if (!activeWorkspaceItem) return { kind: "blank" };
+    if (activeWorkspaceItem.kind === "diagram") {
+      return {
+        kind: "diagram",
+        diagramKind: activeWorkspaceItem.diagramKind,
+        title: activeWorkspaceItem.title,
+      };
+    }
+    if (activeWorkspaceItem.kind === "form") {
+      return {
+        kind: "form",
+        templateId: activeWorkspaceItem.templateId,
+        title: activeWorkspaceItem.title,
+      };
+    }
+    return { kind: "monte_carlo", title: activeWorkspaceItem.title };
+  }, [activeWorkspaceItem]);
+  const activeWorkspaceMenuKeys = useMemo(
+    () => getWorkspaceMenuKeys(activeWorkspaceTool),
+    [activeWorkspaceTool]
   );
   const [openMenu, setOpenMenu] = useState<MenuKey>(null);
   const [openWsMenu, setOpenWsMenu] = useState<WorkspaceMenuKey | null>(null);
@@ -1459,7 +1489,7 @@ export const App: React.FC = () => {
       {/* Row 1: Studio Menu Bar & Global Chrome */}
       <div className="menu-bar no-print" onClick={(e) => e.stopPropagation()}>
         {appMode === "workspace"
-          ? WORKSPACE_MENU_KEYS.map((wsMenu) => (
+          ? activeWorkspaceMenuKeys.map((wsMenu) => (
               <div className="menu-item-wrap" key={`ws-${wsMenu}`}>
                 <button
                   className={`menu-trigger ${openWsMenu === wsMenu ? "active" : ""}`}
@@ -1485,6 +1515,7 @@ export const App: React.FC = () => {
                     anchorRect={menuAnchorRect}
                     theme={theme}
                     studyLock={studyLock}
+                    activeTool={activeWorkspaceTool}
                     onClose={() => {
                       setOpenWsMenu(null);
                       setMenuAnchorRect(null);
@@ -1539,7 +1570,7 @@ export const App: React.FC = () => {
                     setOutputs([]);
                     setPinnedIds([]);
                     setStudyLock({ locked: false, analystName: "", partNumber: "", lockedAtUtc: "" });
-                    setWorkspaceProject(createEmptyWorkspaceProject("dmaic", false));
+                    setWorkspaceProject(createBlankWorkspaceProject());
                     setIsDirty(false);
                     setOpenMenu(null);
                     setStatusMsg("Created new blank project.");

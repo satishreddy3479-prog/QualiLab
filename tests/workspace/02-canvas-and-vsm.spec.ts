@@ -1,6 +1,6 @@
 import path from "node:path";
 import fs from "node:fs";
-import { test, expect, attachRuntimeErrorTracker, enterWorkspace, openBackstage } from "./pw";
+import { test, expect, attachRuntimeErrorTracker, enterWorkspace, enterDmaicWorkspace, ensureShapesDrawerOpen, openBackstage } from "./pw";
 
 const SHOTS_DIR = path.resolve(__dirname, "screenshots");
 
@@ -9,11 +9,16 @@ test.describe("Phase 3 — Interactive Canvas, Stencils, VSM Math & RCA Diagrams
     fs.mkdirSync(SHOTS_DIR, { recursive: true });
   });
 
-  test("All 40 Flow/VSM/RCA stencils, drag-drop, auto-open Shape Editor, resize, Undo/Redo & delete", async ({ page }) => {
+  test("All 40 Flow/VSM/RCA stencils, drag-drop, auto-open Shape Editor, 8-way resize, Quick-Add, Undo/Redo & delete", async ({ page }) => {
     const tracker = attachRuntimeErrorTracker(page);
-    await enterWorkspace(page);
+    await enterDmaicWorkspace(page);
 
-    // Switch to All tab on Process Flow and verify all 40 stencils exist
+    // Contextual menu bar switches cleanly for Process Flowchart (Diagram & Arrange appear)
+    await expect(page.locator(".menu-bar .menu-trigger", { hasText: /^Diagram$/ })).toBeVisible();
+    await expect(page.locator(".menu-bar .menu-trigger", { hasText: /^Arrange$/ })).toBeVisible();
+
+    // Open collapsible Shapes drawer -> switch to All tab and verify all 40 stencils exist
+    await ensureShapesDrawerOpen(page);
     await page.locator(".ws-palette-tabs button", { hasText: "All" }).click();
     await expect(page.locator(".ws-palette-list .ws-palette-chip")).toHaveCount(40);
 
@@ -71,7 +76,40 @@ test.describe("Phase 3 — Interactive Canvas, Stencils, VSM Math & RCA Diagrams
     await subInput.fill("Auto Edited Note");
     await insp.locator(".ws-swatch-row button").nth(2).click();
     await insp.locator("label.ws-fld", { hasText: "Width" }).locator("input").fill("195");
+    await insp.locator("label.ws-fld", { hasText: "X Pos" }).locator("input").fill("620");
+    await insp.locator("label.ws-fld", { hasText: "Y Pos" }).locator("input").fill("45");
     await expect(page.locator(".ws-shape-group", { hasText: "Edited CNC Step" })).toBeVisible();
+
+    // Verify all 8 resize handles render on selected shape and independent East / South edge dragging works cleanly
+    const handles = page.locator(".ws-shape-group [data-resize-handle]");
+    await expect(handles).toHaveCount(8);
+    const eBox = await page.locator("[data-resize-handle='e']").boundingBox();
+    expect(eBox).toBeTruthy();
+    const wInput = insp.locator("label.ws-fld", { hasText: "Width" }).locator("input");
+    const hInput = insp.locator("label.ws-fld", { hasText: "Height" }).locator("input");
+    const hBefore = await hInput.inputValue();
+    await page.mouse.move(eBox!.x + eBox!.width / 2, eBox!.y + eBox!.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(eBox!.x + eBox!.width / 2 + 45, eBox!.y + eBox!.height / 2, { steps: 4 });
+    await page.mouse.up();
+    const wAfterE = Number(await wInput.inputValue());
+    expect(wAfterE).toBeGreaterThan(195);
+    expect(await hInput.inputValue()).toBe(hBefore);
+
+    const sBox = await page.locator("[data-resize-handle='s']").boundingBox();
+    expect(sBox).toBeTruthy();
+    await page.mouse.move(sBox!.x + sBox!.width / 2, sBox!.y + sBox!.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(sBox!.x + sBox!.width / 2, sBox!.y + sBox!.height / 2 + 35, { steps: 4 });
+    await page.mouse.up();
+    expect(Number(await hInput.inputValue())).toBeGreaterThan(Number(hBefore));
+    expect(Number(await wInput.inputValue())).toBe(wAfterE);
+
+    // Intelligent Quick-Add (+) directional arrow spawns connected downstream step
+    const preQuick = await page.locator(".ws-shape-group").count();
+    await page.locator("[data-quick-spawn='E']").click();
+    await expect(page.locator(".ws-shape-group")).toHaveCount(preQuick + 1);
+    await page.locator(".ws-shape-group", { hasText: "Edited CNC Step" }).dispatchEvent("mousedown", { bubbles: true });
 
     // Switch to Data / X-Y tab -> edit Yield & add inline X & Y
     await insp.locator(".ws-insp-tabs button", { hasText: "Data / X-Y" }).click();
@@ -102,7 +140,7 @@ test.describe("Phase 3 — Interactive Canvas, Stencils, VSM Math & RCA Diagrams
 
   test("Connectors (all routings & line styles), Align/Distribute, Pan/Zoom/Scrollbars/Minimap", async ({ page }) => {
     const tracker = attachRuntimeErrorTracker(page);
-    await enterWorkspace(page);
+    await enterDmaicWorkspace(page);
 
     // Connect two shapes via Connect mode with Curved + Dashed / Pull
     await page.locator(".ws-tb-select[title='Connector Routing Style']").selectOption("curve");
@@ -179,7 +217,7 @@ test.describe("Phase 3 — Interactive Canvas, Stencils, VSM Math & RCA Diagrams
     await expect(metricsBar).toContainText("4 step(s) > Takt");
 
     // Clone Future State
-    await page.locator(".ws-canvas-toolbar button", { hasText: "Create Future State" }).click();
+    await page.locator(".ws-canvas-toolbar button", { hasText: "Future State" }).click();
     await expect(page.locator(".ws-tree-item.active")).toContainText("Future State");
 
     tracker.assertClean();
@@ -187,7 +225,7 @@ test.describe("Phase 3 — Interactive Canvas, Stencils, VSM Math & RCA Diagrams
 
   test("RCA & Brainstorming diagrams (Fishbone 6M/4S/8P/Simple, Why-Why, CTQ, Idea, Mind, Affinity)", async ({ page }) => {
     const tracker = attachRuntimeErrorTracker(page);
-    await enterWorkspace(page);
+    await enterDmaicWorkspace(page);
 
     const rcaDiagrams = [
       "Fishbone (Cause and Effect - 6M)",
@@ -211,6 +249,7 @@ test.describe("Phase 3 — Interactive Canvas, Stencils, VSM Math & RCA Diagrams
       expect(beforeShapes).toBeGreaterThanOrEqual(3);
 
       // Add a Category branch & Sub-Cause node on each RCA diagram
+      await ensureShapesDrawerOpen(page);
       await page.locator(".ws-palette-tabs button", { hasText: "RCA" }).click();
       await page.locator(".ws-palette-chip", { hasText: "Affinity / Cat" }).click();
       await page.locator(".ws-palette-chip", { hasText: "Sub-Cause" }).click();
@@ -272,15 +311,27 @@ test.describe("Phase 3 — Interactive Canvas, Stencils, VSM Math & RCA Diagrams
     await l1Row.locator("button", { hasText: "+ Sub" }).click();
     await expect(page.locator(".ws-shape-group")).toHaveCount(startShapes + 5);
 
-    // Verify zero connector lines leak on Fishbone (connectors array stays empty; all bones are in skeleton)
+    // Verify adaptive Fishbone menu & zero connector lines leak on Fishbone
+    await expect(page.locator(".menu-bar .menu-trigger", { hasText: /^Fishbone$/ })).toBeVisible();
     await expect(page.locator(".ws-fishbone-skeleton line")).not.toHaveCount(0);
 
-    // Close drawer, fit screen, and capture clean visual verification screenshot
+    // Select Effect box on Fishbone -> close drawer / fit screen so East handle is 100% clear -> verify 8-way resize!
     await page.locator(".ws-drawer-hdr button").click();
-    const fitBtn = page.locator(".ws-tb-btn[title*='Fit']").first();
-    if (await fitBtn.count()) {
-      await fitBtn.click();
-    }
+    await page.locator(".ws-shape-group", { hasText: "Effect:" }).dispatchEvent("mousedown", { bubbles: true });
+    await page.locator(".ws-tb-btn[title*='Fit']").first().click();
+    await expect(page.locator(".ws-shape-group [data-resize-handle]")).toHaveCount(8);
+    const fbWidthInp = page.locator(".ws-inspector label.ws-fld", { hasText: "Width" }).locator("input");
+    const fbWBefore = Number(await fbWidthInp.inputValue());
+    const fbEast = await page.locator("[data-resize-handle='e']").boundingBox();
+    expect(fbEast).toBeTruthy();
+    await page.mouse.move(fbEast!.x + fbEast!.width / 2, fbEast!.y + fbEast!.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(fbEast!.x + fbEast!.width / 2 + 30, fbEast!.y + fbEast!.height / 2, { steps: 4 });
+    await page.mouse.up();
+    expect(Number(await fbWidthInp.inputValue())).toBeGreaterThan(fbWBefore);
+
+    // Fit screen and capture clean visual verification screenshot
+    await page.locator(".ws-tb-btn[title*='Fit']").first().click();
     await page.screenshot({ path: path.join(SHOTS_DIR, "phase3-fishbone-nested.png") });
 
     tracker.assertClean();

@@ -496,11 +496,27 @@ export function createMonteCarloStarter(phaseId?: string, title = "Monte Carlo S
   };
 }
 
+export function createBlankWorkspaceProject(): WorkspaceProjectState {
+  return {
+    projectName: "Untitled Workspace",
+    roadmapId: "blank",
+    toolsOnly: true,
+    phases: [],
+    items: [],
+    activeItemId: null,
+    dataDefinitions: createDefaultDataDefinitions(),
+    customTemplates: [],
+  };
+}
+
 export function createEmptyWorkspaceProject(
   roadmapId = "dmaic",
   toolsOnly = false,
   roadmapMeta?: RoadmapMeta
 ): WorkspaceProjectState {
+  if (roadmapId === "blank") {
+    return createBlankWorkspaceProject();
+  }
   const phaseMap: Record<string, WorkspacePhase[]> = {
     dmaic: [
       { id: "define", name: "Define", status: "In Progress", recommendedTools: ["project_charter", "sipoc", "diagram:process_map", "voc_ctq_matrix", "stakeholder_analysis"] },
