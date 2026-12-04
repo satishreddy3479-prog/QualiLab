@@ -2006,6 +2006,7 @@ export const WorkspaceCanvas: React.FC<WorkspaceCanvasProps> = ({
                   >
                     <path d={d} fill="none" stroke="transparent" strokeWidth={14} />
                     <path
+                      className="ws-conn-path"
                       d={d}
                       fill="none"
                       stroke={strokeCol}

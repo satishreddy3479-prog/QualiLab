@@ -348,11 +348,97 @@ test.describe("Phase 3 — Interactive Canvas, Stencils, VSM Math & RCA Diagrams
     await expect(page.locator(".ws-ruler-top")).toBeVisible();
     await page.locator(".ws-show-wrap button", { hasText: "Show" }).click();
 
-    // Test 6-way Brainstorm Type Switcher -> CT Tree & back to Fishbone
-    await page.locator(".ws-inspector .ws-brain-type-grid button", { hasText: "CT Tree" }).click();
+    // Verify ALL 6 Brainstorm Views: directional topology + strict pairwise non-overlap + Display Levels & Density
+    const getShapeBoxes = async () =>
+      page.locator("svg.ws-svg-board .ws-shape-group").evaluateAll((els) =>
+        els.map((el) => ({
+          id: el.getAttribute("data-shape-id") || "",
+          type: el.getAttribute("data-shape-type") || "",
+          x: Number(el.getAttribute("data-rect-x") || 0),
+          y: Number(el.getAttribute("data-rect-y") || 0),
+          w: Number(el.getAttribute("data-rect-w") || 0),
+          h: Number(el.getAttribute("data-rect-h") || 0),
+        }))
+      );
+
+    const assertZeroPairwiseOverlap = (
+      boxes: { id: string; type: string; x: number; y: number; w: number; h: number }[],
+      viewLabel: string
+    ) => {
+      for (let i = 0; i < boxes.length; i++) {
+        const a = boxes[i];
+        expect(a.x, `${viewLabel}: negative X on ${a.id}`).toBeGreaterThanOrEqual(0);
+        expect(a.y, `${viewLabel}: negative Y on ${a.id}`).toBeGreaterThanOrEqual(0);
+        for (let j = i + 1; j < boxes.length; j++) {
+          const b = boxes[j];
+          const overlapX = Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x);
+          const overlapY = Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y);
+          expect(
+            overlapX > 1 && overlapY > 1,
+            `${viewLabel}: overlap between ${a.id} and ${b.id}`
+          ).toBeFalsy();
+        }
+      }
+    };
+
+    // 1. Right Tree: root at left, descendants to right, zero overlap
+    await page.locator(".ws-inspector .ws-brain-type-grid button", { hasText: "Right Tree" }).click();
     await expect(page.locator(".ws-fishbone-skeleton")).toHaveCount(0);
+    const rightBoxes = await getShapeBoxes();
+    assertZeroPairwiseOverlap(rightBoxes, "Right Tree");
+    const rightRoot = rightBoxes.find((b) => b.type === "brain_root")!;
+    expect(rightBoxes.every((b) => b.id === rightRoot.id || b.x > rightRoot.x)).toBeTruthy();
+
+    // 2. Left Tree: root on right, descendants to left, shifted >= 48
+    await page.locator(".ws-inspector .ws-brain-type-grid button", { hasText: "Left Tree" }).click();
+    const leftBoxes = await getShapeBoxes();
+    assertZeroPairwiseOverlap(leftBoxes, "Left Tree");
+    const leftRoot = leftBoxes.find((b) => b.type === "brain_root")!;
+    expect(leftBoxes.every((b) => b.id === leftRoot.id || b.x < leftRoot.x)).toBeTruthy();
+
+    // 3. Idea Map: root centered horizontally with branches on both left & right sides
+    await page.locator(".ws-inspector .ws-brain-type-grid button", { hasText: "Idea Map" }).click();
+    const ideaBoxes = await getShapeBoxes();
+    assertZeroPairwiseOverlap(ideaBoxes, "Idea Map");
+    const ideaRoot = ideaBoxes.find((b) => b.type === "brain_root")!;
+    expect(ideaBoxes.some((b) => b.x < ideaRoot.x)).toBeTruthy();
+    expect(ideaBoxes.some((b) => b.x > ideaRoot.x)).toBeTruthy();
+
+    // 4. Mind Map: split left/right around center + curved Bezier connectors
+    await page.locator(".ws-inspector .ws-brain-type-grid button", { hasText: "Mind Map" }).click();
+    const mindBoxes = await getShapeBoxes();
+    assertZeroPairwiseOverlap(mindBoxes, "Mind Map");
+    const mindPaths = await page.locator("svg.ws-svg-board path.ws-conn-path").evaluateAll((els) =>
+      els.map((el) => el.getAttribute("d") || "")
+    );
+    expect(mindPaths.some((d) => d.includes(" C "))).toBeTruthy();
+
+    // 5. CT Tree: top-down vertical hierarchy (root at top, children strictly lower)
+    await page.locator(".ws-inspector .ws-brain-type-grid button", { hasText: "CT Tree" }).click();
+    const ctBoxes = await getShapeBoxes();
+    assertZeroPairwiseOverlap(ctBoxes, "CT Tree");
+    const ctRoot = ctBoxes.find((b) => b.type === "brain_root")!;
+    expect(ctBoxes.every((b) => b.id === ctRoot.id || b.y > ctRoot.y)).toBeTruthy();
+
+    // 6. Display Levels filtering & Density scaling + return to Fishbone
+    const countAllLevels = await page.locator("svg.ws-svg-board .ws-shape-group").count();
+    await page.locator(".ws-inspector label.ws-fld", { hasText: "Display Levels" }).locator("select").selectOption("1");
+    const countLvl1 = await page.locator("svg.ws-svg-board .ws-shape-group").count();
+    expect(countLvl1).toBeLessThan(countAllLevels);
+    await page.locator(".ws-inspector label.ws-fld", { hasText: "Display Levels" }).locator("select").selectOption("0");
+    await expect(page.locator("svg.ws-svg-board .ws-shape-group")).toHaveCount(countAllLevels);
+
+    await page.locator(".ws-inspector label.ws-fld", { hasText: "Density" }).locator("select").selectOption("compact");
+    const compactMaxX = Math.max(...(await getShapeBoxes()).map((b) => b.x + b.w));
+    await page.locator(".ws-inspector label.ws-fld", { hasText: "Density" }).locator("select").selectOption("comfortable");
+    const comfortMaxX = Math.max(...(await getShapeBoxes()).map((b) => b.x + b.w));
+    expect(comfortMaxX).toBeGreaterThan(compactMaxX);
+    await page.locator(".ws-inspector label.ws-fld", { hasText: "Density" }).locator("select").selectOption("default");
+
     await page.locator(".ws-inspector .ws-brain-type-grid button", { hasText: "Fishbone" }).click();
     await expect(page.locator(".ws-fishbone-skeleton")).toHaveCount(1);
+    const fbBoxes = await getShapeBoxes();
+    assertZeroPairwiseOverlap(fbBoxes, "Fishbone");
 
     tracker.assertClean();
   });
@@ -381,11 +467,27 @@ test.describe("Phase 3 — Interactive Canvas, Stencils, VSM Math & RCA Diagrams
 
     // VSM Time Unit conversion check on Value Stream Map - 7 Process
     await launchToolByName(page, "Value Stream Map - 7 Process");
+    const metricsBar7 = page.locator(".ws-canvas-metrics-bar");
+    // Initial 7 steps: CT sum = 308.0s, VA sum = 252.0s, Takt = 60.0s, Balanced
+    await expect(metricsBar7).toContainText("Total Cycle Time: 308.0s");
+    await expect(metricsBar7).toContainText("Total VA Time: 252.0s");
+    await expect(metricsBar7).toContainText("Balanced");
+
     await page.locator(".ws-shape-group", { hasText: "1. Material Cut" }).dispatchEvent("mousedown", { bubbles: true });
     await page.locator(".ws-inspector .ws-insp-tabs button", { hasText: "Data / X-Y" }).click();
+    // Convert Step 1 CT (35s -> 2 min = 120s) & VA (30s -> 1 min = 60s)
     await page.locator(".ws-inspector label.ws-fld", { hasText: /^Cycle Time/ }).locator("input").fill("2");
     await page.locator(".ws-inspector select[aria-label='Cycle Time Unit']").selectOption("min");
-    await expect(page.locator(".ws-inspector label.ws-fld", { hasText: /^Cycle Time/ }).locator("input")).toHaveValue("2");
+    await page.locator(".ws-inspector label.ws-fld", { hasText: /^VA Time/ }).locator("input").fill("1");
+    await page.locator(".ws-inspector select[aria-label='VA Time Unit']").selectOption("min");
+    await expect(metricsBar7).toContainText("Total Cycle Time: 393.0s");
+    await expect(metricsBar7).toContainText("Total VA Time: 282.0s");
+    await expect(metricsBar7).toContainText("1 step(s) > Takt");
+
+    // Switching back to sec recalculates cleanly (2s -> Total CT 275.0s, Balanced)
+    await page.locator(".ws-inspector select[aria-label='Cycle Time Unit']").selectOption("sec");
+    await expect(metricsBar7).toContainText("Total Cycle Time: 275.0s");
+    await expect(metricsBar7).toContainText("Balanced");
 
     tracker.assertClean();
   });

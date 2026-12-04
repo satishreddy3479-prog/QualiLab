@@ -2,7 +2,7 @@
   "app_name": "Six Sigma Desktop",
   "app_version": "0.1.0",
   "build_id": "SIG-B584B1E5-20261204",
-  "build_timestamp": "2026-12-04T02:54:10.813976+00:00",
+  "build_timestamp": "2026-12-04T03:15:49.865405+00:00",
   "engine_sha256": "b584b1e50940d3dc91263fe914eebbd697ed484cdc32a382b56844d1b111f4ef",
   "short_hash": "b584b1e5",
   "engine_file_count": 59,
@@ -75,11 +75,11 @@
     ]
   },
   "tolerance": 0.001,
-  "passed_checks": 288,
-  "total_checks": 288,
-  "unique_checks_passed": 288,
-  "unique_checks_total": 288,
-  "total_test_executions": 320,
+  "passed_checks": 289,
+  "total_checks": 289,
+  "unique_checks_passed": 289,
+  "unique_checks_total": 289,
+  "total_test_executions": 321,
   "reference_cases": {
     "passed": 73,
     "total": 73,
@@ -378,9 +378,9 @@
     ]
   },
   "pytest_suite": {
-    "passed": 213,
-    "total_executions": 213,
-    "unique_tests": 181,
+    "passed": 214,
+    "total_executions": 214,
+    "unique_tests": 182,
     "overlap_nist_strd": 31,
     "overlap_reference_wrapper": 1,
     "failed": 0,
@@ -404,7 +404,7 @@
   "standards": [
     "NIST StRD: 31/31 datasets passed (Linear regression, One-way ANOVA, Univariate; LRE thresholds by difficulty)",
     "73/73 hand-calculated reference cases (tolerance 0.001)",
-    "181 unique pytest tests (213 total pytest executions)",
+    "182 unique pytest tests (214 total pytest executions)",
     "Control-chart constants checked against ASTM E2587 tables",
     "Methods follow AIAG MSA 4th Ed. and Montgomery (Introduction to SQC)"
   ],

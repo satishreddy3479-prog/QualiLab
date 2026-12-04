@@ -649,6 +649,12 @@ export const ShapeSvg: React.FC<ShapeSvgProps> = ({
     <g
       transform={`translate(${shape.x}, ${shape.y})${rot ? ` rotate(${rot}, ${w / 2}, ${h / 2})` : ""}`}
       className="ws-shape-group"
+      data-shape-id={shape.id}
+      data-shape-type={shape.shapeType}
+      data-rect-x={shape.x}
+      data-rect-y={shape.y}
+      data-rect-w={w}
+      data-rect-h={h}
       filter="url(#ws-node-shadow)"
       onMouseDown={onMouseDown}
       onDoubleClick={onDoubleClick}

@@ -347,3 +347,63 @@ def test_triz_all_39x39_pairs_valid():
             else:
                 assert len(res["principles"]) > 0
                 assert all(1 <= p["id"] <= 40 for p in res["principles"])
+
+
+def test_phase4_form_formulas_and_boundary_accuracy():
+    # 1. Financial Data (Monthly Data Entry): net_savings = hard_savings + soft_savings - costs
+    fin_out = evaluate_form_document(
+        "financial_data_monthly",
+        {
+            "currency": "USD ($)",
+            "rows": [
+                {"month": "Jan", "hard_savings": 12500.0, "soft_savings": 3500.0, "costs": 4000.0},
+                {"month": "Feb", "hard_savings": 1000.0, "soft_savings": 0.0, "costs": 2500.0},
+                {"month": "Mar", "hard_savings": 0.0, "soft_savings": 0.0, "costs": 0.0},
+            ],
+        },
+    )
+    fin_rows = fin_out["values"]["rows"]
+    assert fin_rows[0]["net_savings"] == pytest.approx(12000.0)
+    assert fin_rows[1]["net_savings"] == pytest.approx(-1500.0)
+    assert fin_rows[2]["net_savings"] == pytest.approx(0.0)
+
+    # 2. Competency Matrix: gap = meeting_req - people_req (surplus, balanced, shortage)
+    comp_out = evaluate_form_document(
+        "competency_matrix",
+        {
+            "objective": "CNC Cell Cross-Training",
+            "rows": [
+                {"competency": "SPC Charting", "people_req": 4, "meeting_req": 6, "person_1": "● Advanced Competency"},
+                {"competency": "Setup SMED", "people_req": 3, "meeting_req": 3, "person_1": "◉ Trained and Competent"},
+                {"competency": "Gage R&R", "people_req": 4, "meeting_req": 1, "person_1": "○ Training Needed"},
+            ],
+        },
+    )
+    comp_rows = comp_out["values"]["rows"]
+    assert comp_rows[0]["gap"] == pytest.approx(2.0)
+    assert comp_rows[1]["gap"] == pytest.approx(0.0)
+    assert comp_rows[2]["gap"] == pytest.approx(-3.0)
+
+    # 3. API endpoint evaluation & Phase 4 non-formula boundary persistence (zero/empty/multi-row)
+    client = TestClient(app)
+    r_fin = client.post(
+        "/api/workspace/forms/evaluate",
+        json={
+            "template_id": "financial_data_monthly",
+            "values": {"rows": [{"month": "Q1", "hard_savings": 4500.5, "soft_savings": 1200.25, "costs": 700.75}]},
+        },
+    )
+    assert r_fin.status_code == 200
+    assert r_fin.json()["values"]["rows"][0]["net_savings"] == pytest.approx(5000.0)
+
+    for tid, payload in [
+        ("five_whys", {"problem_statement": "Burr height > 0.2mm", "rows": [{"branch": "Tooling", "why1": "Worn insert", "is_root_cause": "Yes"}]}),
+        ("harvey_balls_matrix", {"color_scheme": "Red – Green", "rows": [{"item": "Option A", "weight": 5, "score_1": "● (100%)", "score_2": "◑ (50%)", "overall_pct": 80}]}),
+        ("interactive_checklist", {"activity": "PPAP Gate", "rows": [{"item": "Sign PSW", "status": "Checked"}, {"item": "MSA", "status": "Not Checked"}]}),
+        ("design_scorecard_perf", {"rows": [{"criterion": "Torque", "qty": 1000, "mean": 24.0, "stdev": 0.4, "lsl": 22.0, "usl": 26.0, "dpu": 0.0}]}),
+        ("true_north_metrics", {"rows": [{"pillar": "Quality", "metric": "PPM", "current": 850, "target": 150, "units": "ppm"}]}),
+        ("line_balancing_vsm", {"takt_time": 60, "rows": [{"operation": "Op 1", "cycle_time": 45, "what_if_ct": 40, "daily_prod": 450}]}),
+    ]:
+        ev = evaluate_form_document(tid, payload)
+        assert ev["template_id"] == tid
+        assert isinstance(ev["values"], dict)
