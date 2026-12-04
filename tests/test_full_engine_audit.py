@@ -470,6 +470,22 @@ def test_every_post_endpoint_covered_and_finite():
             "xs": [{"name": "X1", "values": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]}],
             "seed": 42,
         },
+        "/api/multivariate/cluster-observations": {
+            "columns": [{"name": "X1", "values": [1, 1.1, 10, 10.1, 20, 20.1]}],
+            "linkage_method": "complete",
+            "n_clusters": 3,
+        },
+        "/api/multivariate/mca": {
+            "columns": [
+                {"name": "A", "values": ["x", "x", "y", "y", "x", "y"]},
+                {"name": "B", "values": ["1", "2", "1", "2", "1", "2"]},
+            ],
+            "n_components": 2,
+        },
+        "/api/timeseries/differences": {"values": [10, 13, 18, 25], "lag": 1},
+        "/api/timeseries/lag": {"values": [10, 20, 30, 40], "lag": 1},
+        "/api/timeseries/box-cox": {"values": [1.0, 2.0, 4.0, 8.0, 16.0]},
+        "/api/tables/descriptive": {"rows": ["A", "A", "B", "B"], "cols": ["X", "Y", "X", "Y"], "assoc_vals": [10, 20, 30, 40]},
     }
 
     csv_file = ("test.csv", b"A,B\n1,2\n3,4\n", "text/csv")

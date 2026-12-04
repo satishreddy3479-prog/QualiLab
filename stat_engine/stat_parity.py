@@ -311,6 +311,8 @@ def compute_cross_tabulation(row_vals: Sequence[Any], col_vals: Sequence[Any]) -
     if table.shape == (2, 2):
         _, fp = stats.fisher_exact(table)
         fisher_p = round(float(fp), 6)
+    min_dim = min(table.shape[0] - 1, table.shape[1] - 1)
+    cramers_v = math.sqrt(float(chi2) / (len(pairs) * min_dim)) if min_dim > 0 else 0.0
     return {
         "row_levels": rows_lbl,
         "col_levels": cols_lbl,
@@ -321,6 +323,7 @@ def compute_cross_tabulation(row_vals: Sequence[Any], col_vals: Sequence[Any]) -
         "df": int(dof),
         "p_value": round(float(p_val), 6),
         "fisher_exact_p": fisher_p,
+        "cramers_v": round(cramers_v, 4),
     }
 
 
@@ -359,4 +362,234 @@ def compute_best_arima(values: Sequence[Any], forecast_horizon: int = 6) -> dict
         "bic": round(float(best_fit.bic), 3),
         "n": n,
         "forecasts": mean_fc,
+    }
+
+
+def compute_cluster_observations(
+    columns: Sequence[dict[str, Any]],
+    linkage_method: str = "complete",
+    distance_metric: str = "euclidean",
+    n_clusters: int = 3,
+    standardize: bool = False,
+) -> dict[str, Any]:
+    from scipy.cluster.hierarchy import fcluster, linkage
+
+    if len(columns) < 1:
+        raise ValidationError("Cluster Observations requires at least 1 numeric column.")
+    names = [str(c.get("name") or f"C{i + 1}") for i, c in enumerate(columns)]
+    raw_lists = [c.get("values") or [] for c in columns]
+    n_rows = min(len(v) for v in raw_lists)
+    rows: list[list[float]] = []
+    for r in range(n_rows):
+        parsed: list[float] = []
+        ok = True
+        for arr in raw_lists:
+            s = "" if arr[r] is None else str(arr[r]).strip()
+            if not s or s in ("*", "NA"):
+                ok = False
+                break
+            v = float(s)
+            if not math.isfinite(v):
+                ok = False
+                break
+            parsed.append(v)
+        if ok:
+            rows.append(parsed)
+    if len(rows) < 3:
+        raise ValidationError("Cluster Observations requires at least 3 complete rows.")
+    mat = np.asarray(rows, dtype=np.float64)
+    if standardize:
+        stds = np.std(mat, axis=0, ddof=1)
+        stds = np.where(stds == 0, 1.0, stds)
+        mat = (mat - np.mean(mat, axis=0)) / stds
+    allowed_methods = {"average", "centroid", "complete", "median", "single", "ward"}
+    lm = linkage_method.lower().strip()
+    if lm not in allowed_methods:
+        raise ValidationError(f"Unsupported linkage method '{linkage_method}'.")
+    metric = "euclidean" if lm in {"ward", "centroid", "median"} else ("cityblock" if distance_metric.lower() == "manhattan" else "euclidean")
+    Z = linkage(mat, method=lm, metric=metric)
+    k = max(1, min(len(rows), int(n_clusters)))
+    labels = fcluster(Z, t=k, criterion="maxclust")
+    clusters_out: list[dict[str, Any]] = []
+    for c_id in sorted(set(int(x) for x in labels)):
+        mask = labels == c_id
+        centroid = np.mean(mat[mask], axis=0)
+        clusters_out.append({
+            "cluster": c_id,
+            "n_obs": int(np.sum(mask)),
+            "centroid": {names[j]: round(float(centroid[j]), 4) for j in range(len(names))},
+        })
+    return {
+        "n": len(rows),
+        "n_clusters": k,
+        "linkage": lm,
+        "metric": metric,
+        "standardized": standardize,
+        "clusters": clusters_out,
+        "memberships": [int(x) for x in labels],
+    }
+
+
+def compute_multiple_correspondence(
+    columns: Sequence[dict[str, Any]],
+    n_components: int = 2,
+) -> dict[str, Any]:
+    if len(columns) < 2:
+        raise ValidationError("Multiple Correspondence Analysis requires at least 2 categorical columns.")
+    names = [str(c.get("name") or f"V{i + 1}") for i, c in enumerate(columns)]
+    raw_lists = [c.get("values") or [] for c in columns]
+    n_rows = min(len(v) for v in raw_lists)
+    clean_rows: list[list[str]] = []
+    for r in range(n_rows):
+        row = ["" if arr[r] is None else str(arr[r]).strip() for arr in raw_lists]
+        if all(val != "" and val != "*" for val in row):
+            clean_rows.append(row)
+    if len(clean_rows) < 3:
+        raise ValidationError("MCA requires at least 3 complete categorical rows.")
+    cat_labels: list[str] = []
+    col_blocks: list[np.ndarray] = []
+    n = len(clean_rows)
+    q = len(columns)
+    for j in range(q):
+        levels = sorted({clean_rows[r][j] for r in range(n)})
+        if len(levels) < 2:
+            raise ValidationError(f"Column '{names[j]}' must have at least 2 distinct categories.")
+        idx_map = {lv: i for i, lv in enumerate(levels)}
+        Z_j = np.zeros((n, len(levels)), dtype=np.float64)
+        for r in range(n):
+            Z_j[r, idx_map[clean_rows[r][j]]] = 1.0
+        col_blocks.append(Z_j)
+        for lv in levels:
+            cat_labels.append(f"{names[j]}:{lv}")
+    Z = np.hstack(col_blocks)
+    N_total = float(np.sum(Z))
+    P = Z / N_total
+    r_mass = np.sum(P, axis=1, keepdims=True)
+    c_mass = np.sum(P, axis=0, keepdims=True)
+    S = (P - r_mass @ c_mass) / np.sqrt(np.maximum(r_mass @ c_mass, 1e-12))
+    _, s_vals, vt = np.linalg.svd(S, full_matrices=False)
+    eigvals = s_vals ** 2
+    total_inertia = float(np.sum(eigvals)) if np.sum(eigvals) > 0 else 1.0
+    k = max(1, min(int(n_components), len(eigvals)))
+    col_coords = (vt[:k, :].T * s_vals[:k]) / np.sqrt(np.maximum(c_mass.T, 1e-12))
+    return {
+        "n": n,
+        "n_variables": q,
+        "total_inertia": round(total_inertia, 4),
+        "axes": [
+            {
+                "axis": i + 1,
+                "eigenvalue": round(float(eigvals[i]), 5),
+                "inertia_pct": round(float(eigvals[i]) / total_inertia * 100.0, 2),
+            }
+            for i in range(k)
+        ],
+        "categories": [
+            {
+                "category": cat_labels[idx],
+                "mass": round(float(c_mass[0, idx]), 4),
+                "coords": [round(float(col_coords[idx, d]), 4) for d in range(k)],
+            }
+            for idx in range(len(cat_labels))
+        ],
+    }
+
+
+def compute_ts_differences(values: Sequence[Any], lag: int = 1) -> dict[str, Any]:
+    series = _to_float_list(values, "Series")
+    k = max(1, int(lag))
+    if len(series) <= k:
+        raise ValidationError(f"Series length ({len(series)}) must exceed lag ({k}).")
+    diffs = [round(series[i] - series[i - k], 6) for i in range(k, len(series))]
+    return {
+        "lag": k,
+        "n_original": len(series),
+        "n_diff": len(diffs),
+        "mean": round(float(np.mean(diffs)), 5),
+        "stdev": round(float(np.std(diffs, ddof=1)), 5) if len(diffs) > 1 else 0.0,
+        "values": diffs,
+    }
+
+
+def compute_ts_lag(values: Sequence[Any], lag: int = 1) -> dict[str, Any]:
+    series = _to_float_list(values, "Series")
+    k = max(1, int(lag))
+    if len(series) <= k:
+        raise ValidationError(f"Series length ({len(series)}) must exceed lag ({k}).")
+    lagged = [None] * k + [round(v, 6) for v in series[:-k]]
+    return {
+        "lag": k,
+        "n": len(series),
+        "values": lagged,
+    }
+
+
+def compute_ts_boxcox(values: Sequence[Any], lam: float | None = None) -> dict[str, Any]:
+    series = _to_float_list(values, "Series")
+    if len(series) < 3:
+        raise ValidationError("Box-Cox Transformation requires at least 3 numeric observations.")
+    if any(v <= 0 for v in series):
+        raise ValidationError("Box-Cox Transformation requires strictly positive values (> 0).")
+    arr = np.asarray(series, dtype=np.float64)
+    if lam is None:
+        transformed, best_lam = stats.boxcox(arr)
+        used_lam = float(best_lam)
+    else:
+        used_lam = float(lam)
+        transformed = stats.boxcox(arr, lmbda=used_lam)
+    return {
+        "n": len(series),
+        "lambda_used": round(used_lam, 4),
+        "mean_transformed": round(float(np.mean(transformed)), 5),
+        "stdev_transformed": round(float(np.std(transformed, ddof=1)), 5),
+        "values": [round(float(v), 5) for v in transformed],
+    }
+
+
+def compute_table_descriptive(
+    rows: Sequence[Any],
+    cols: Sequence[Any],
+    assoc_vals: Sequence[Any] | None = None,
+    assoc_name: str = "Value",
+) -> dict[str, Any]:
+    n_pairs = min(len(rows), len(cols))
+    records: list[tuple[str, str, float | None]] = []
+    for i in range(n_pairs):
+        r = "" if rows[i] is None else str(rows[i]).strip()
+        c = "" if cols[i] is None else str(cols[i]).strip()
+        if not r or not c or r == "*" or c == "*":
+            continue
+        av: float | None = None
+        if assoc_vals is not None and i < len(assoc_vals):
+            s = "" if assoc_vals[i] is None else str(assoc_vals[i]).strip()
+            if s and s != "*":
+                v = float(s)
+                if math.isfinite(v):
+                    av = v
+        records.append((r, c, av))
+    if len(records) < 2:
+        raise ValidationError("Table of Descriptive Statistics requires at least 2 valid observations.")
+    r_levels = sorted({x[0] for x in records})
+    c_levels = sorted({x[1] for x in records})
+    cells: list[dict[str, Any]] = []
+    total_n = len(records)
+    for rl in r_levels:
+        for cl in c_levels:
+            sub = [x[2] for x in records if x[0] == rl and x[1] == cl]
+            nums = [v for v in sub if v is not None]
+            cells.append({
+                "row": rl,
+                "col": cl,
+                "count": len(sub),
+                "total_pct": round(len(sub) / total_n * 100.0, 2),
+                "mean": round(float(np.mean(nums)), 4) if nums else None,
+                "stdev": round(float(np.std(nums, ddof=1)), 4) if len(nums) > 1 else None,
+                "median": round(float(np.median(nums)), 4) if nums else None,
+            })
+    return {
+        "n": total_n,
+        "assoc_name": assoc_name if assoc_vals is not None else None,
+        "row_levels": r_levels,
+        "col_levels": c_levels,
+        "cells": cells,
     }

@@ -1821,6 +1821,37 @@ class PredictiveRequest(BaseModel):
     seed: int = 42
     n_estimators: int = 100
     max_depth: int = 4
+    criterion: str | None = None
+
+
+class ClusterObsRequest(BaseModel):
+    columns: list[dict[str, Any]]
+    linkage_method: str = "complete"
+    distance_metric: str = "euclidean"
+    n_clusters: int = 3
+    standardize: bool = False
+
+
+class McaRequest(BaseModel):
+    columns: list[dict[str, Any]]
+    n_components: int = 2
+
+
+class LagRequest(BaseModel):
+    values: list[Any]
+    lag: int = 1
+
+
+class BoxCoxRequest(BaseModel):
+    values: list[Any]
+    lam: float | None = None
+
+
+class TableDescRequest(BaseModel):
+    rows: list[Any]
+    cols: list[Any]
+    assoc_vals: list[Any] | None = None
+    assoc_name: str = "Value"
 
 
 @app.post("/api/stats/covariance")
@@ -1904,7 +1935,43 @@ def api_crow_amsaa(req: CrowAmsaaRequest) -> dict[str, Any]:
 @app.post("/api/predictive/run")
 def api_predictive_run(req: PredictiveRequest) -> dict[str, Any]:
     from stat_engine.predictive_parity import run_predictive_model
-    return run_predictive_model(req.model_kind, req.y, req.xs, req.task, req.seed, req.n_estimators, req.max_depth)
+    return run_predictive_model(req.model_kind, req.y, req.xs, req.task, req.seed, req.n_estimators, req.max_depth, req.criterion)
+
+
+@app.post("/api/multivariate/cluster-observations")
+def api_cluster_obs(req: ClusterObsRequest) -> dict[str, Any]:
+    from stat_engine.stat_parity import compute_cluster_observations
+    return compute_cluster_observations(req.columns, req.linkage_method, req.distance_metric, req.n_clusters, req.standardize)
+
+
+@app.post("/api/multivariate/mca")
+def api_mca(req: McaRequest) -> dict[str, Any]:
+    from stat_engine.stat_parity import compute_multiple_correspondence
+    return compute_multiple_correspondence(req.columns, req.n_components)
+
+
+@app.post("/api/timeseries/differences")
+def api_ts_differences(req: LagRequest) -> dict[str, Any]:
+    from stat_engine.stat_parity import compute_ts_differences
+    return compute_ts_differences(req.values, req.lag)
+
+
+@app.post("/api/timeseries/lag")
+def api_ts_lag(req: LagRequest) -> dict[str, Any]:
+    from stat_engine.stat_parity import compute_ts_lag
+    return compute_ts_lag(req.values, req.lag)
+
+
+@app.post("/api/timeseries/box-cox")
+def api_ts_boxcox(req: BoxCoxRequest) -> dict[str, Any]:
+    from stat_engine.stat_parity import compute_ts_boxcox
+    return compute_ts_boxcox(req.values, req.lam)
+
+
+@app.post("/api/tables/descriptive")
+def api_table_descriptive(req: TableDescRequest) -> dict[str, Any]:
+    from stat_engine.stat_parity import compute_table_descriptive
+    return compute_table_descriptive(req.rows, req.cols, req.assoc_vals, req.assoc_name)
 
 
 _MAX_UPLOAD_BYTES = 25 * 1024 * 1024  # 25 MB cap prevents memory exhaustion on Render 512 MB tier

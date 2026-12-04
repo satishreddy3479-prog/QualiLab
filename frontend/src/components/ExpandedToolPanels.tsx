@@ -88,6 +88,12 @@ export const EXPANDED_TOOL_TITLES: Partial<Record<AnalysisToolId, string>> = {
   "ml-random-forest": "Random Forest (Bagged Ensemble)",
   "ml-gradient-boosting": "Gradient Boosting Machine",
   "ml-automl": "AutoML Cross-Validated Model Tournament",
+  "mv-cluster-obs": "Cluster Observations (Hierarchical)",
+  "mv-mca": "Multiple Correspondence Analysis (MCA)",
+  "ts-differences": "Time Series Differences",
+  "ts-lag": "Time Series Lag",
+  "ts-box-cox": "Box-Cox Transformation",
+  "tables-descriptive": "Table of Descriptive Statistics",
 };
 
 export function isExpandedTool(toolId: AnalysisToolId): boolean {
@@ -112,6 +118,8 @@ export const EXPANDED_NO_PRIMARY_COL: ReadonlySet<AnalysisToolId> = new Set([
   "covariance",
   "item-analysis",
   "variables-sampling",
+  "mv-cluster-obs",
+  "mv-mca",
 ]);
 
 export interface ExpandedPanelContext {
@@ -1445,8 +1453,70 @@ export async function runExpandedTool(
         seed: Number(extra.seed ?? "42") || 42,
         n_estimators: Math.max(10, Number(extra.nEstimators ?? "100") || 100),
         max_depth: Math.max(1, Number(extra.maxDepth ?? "4") || 4),
+        criterion: extra.cartCriterion || null,
       });
       onResult(`${EXPANDED_TOOL_TITLES[toolId]}: ${colLabel(primaryCol)}`, toolId, data);
+      return;
+    }
+    case "mv-cluster-obs": {
+      if (multiCols.length < 1) throw new Error("Select at least 1 numeric column.");
+      const data = await postStat<Record<string, unknown>>("/api/multivariate/cluster-observations", {
+        columns: multiCols.map((id) => ({ name: colLabel(id), values: getSlice(id) })),
+        linkage_method: extra.linkageMethod ?? "complete",
+        distance_metric: extra.distMetric ?? "euclidean",
+        n_clusters: Math.max(1, Number(extra.nClusters ?? "3") || 3),
+        standardize: extra.standardize === "true",
+      });
+      onResult(`Cluster Observations (${multiCols.length} vars)`, toolId, data);
+      return;
+    }
+    case "mv-mca": {
+      if (multiCols.length < 2) throw new Error("Select at least 2 categorical columns.");
+      const data = await postStat<Record<string, unknown>>("/api/multivariate/mca", {
+        columns: multiCols.map((id) => ({ name: colLabel(id), values: getSlice(id) })),
+        n_components: Math.max(1, Number(extra.nFactors ?? "2") || 2),
+      });
+      onResult(`Multiple Correspondence Analysis (${multiCols.length} vars)`, toolId, data);
+      return;
+    }
+    case "ts-differences": {
+      const lag = Math.max(1, Number(extra.tsLag ?? "1") || 1);
+      const data = await postStat<Record<string, unknown>>("/api/timeseries/differences", {
+        values: getSlice(primaryCol),
+        lag,
+      });
+      onResult(`Differences (Lag=${lag}): ${colLabel(primaryCol)}`, toolId, data);
+      return;
+    }
+    case "ts-lag": {
+      const lag = Math.max(1, Number(extra.tsLag ?? "1") || 1);
+      const data = await postStat<Record<string, unknown>>("/api/timeseries/lag", {
+        values: getSlice(primaryCol),
+        lag,
+      });
+      onResult(`Lag (k=${lag}): ${colLabel(primaryCol)}`, toolId, data);
+      return;
+    }
+    case "ts-box-cox": {
+      const rawLam = extra.boxCoxLam?.trim();
+      const lam = rawLam ? Number(rawLam) : null;
+      const data = await postStat<Record<string, unknown>>("/api/timeseries/box-cox", {
+        values: getSlice(primaryCol),
+        lam: lam !== null && Number.isFinite(lam) ? lam : null,
+      });
+      onResult(`Box-Cox Transformation: ${colLabel(primaryCol)}`, toolId, data);
+      return;
+    }
+    case "tables-descriptive": {
+      if (!secondaryCol) throw new Error("Select the Columns variable.");
+      const rows = getSlice(primaryCol);
+      const data = await postStat<Record<string, unknown>>("/api/tables/descriptive", {
+        rows,
+        cols: getSlice(secondaryCol, rows.length),
+        assoc_vals: thirdCol ? getSlice(thirdCol, rows.length) : null,
+        assoc_name: thirdCol ? colLabel(thirdCol) : "Value",
+      });
+      onResult(`Table of Descriptive Statistics: ${colLabel(primaryCol)} vs ${colLabel(secondaryCol)}`, toolId, data);
       return;
     }
   }
@@ -1633,9 +1703,12 @@ export const ExpandedToolFields: React.FC<{ ctx: ExpandedPanelContext }> = ({ ct
         toolId === "cross-tab" ||
         toolId === "spc-diagnostic" ||
         toolId === "capability-bw" ||
-        toolId === "emp-crossed") &&
+        toolId === "emp-crossed" ||
+        toolId === "tables-descriptive") &&
         colSlot(
-          toolId === "anom"
+          toolId === "tables-descriptive"
+            ? "Columns variable:"
+            : toolId === "anom"
             ? "Factor:"
             : toolId === "pairwise-differences" || toolId === "pairwise-slopes"
               ? "Second Variable (Y):"
@@ -1695,9 +1768,11 @@ export const ExpandedToolFields: React.FC<{ ctx: ExpandedPanelContext }> = ({ ct
         </>
       )}
 
-      {(toolId === "two-way-anova" || (toolId === "friedman" && extra.friedmanMode === "stacked") || toolId === "attribute-agreement" || toolId === "gage-rr-nested" || toolId === "equiv-crossover-2x2" || toolId === "mv-correspondence" || toolId === "rel-probit" || toolId === "rel-alt" || toolId === "emp-crossed") &&
+      {(toolId === "two-way-anova" || (toolId === "friedman" && extra.friedmanMode === "stacked") || toolId === "attribute-agreement" || toolId === "gage-rr-nested" || toolId === "equiv-crossover-2x2" || toolId === "mv-correspondence" || toolId === "rel-probit" || toolId === "rel-alt" || toolId === "emp-crossed" || toolId === "tables-descriptive") &&
         colSlot(
-          toolId === "two-way-anova"
+          toolId === "tables-descriptive"
+            ? "Associated variable (optional):"
+            : toolId === "two-way-anova"
             ? "Factor B:"
             : toolId === "friedman"
               ? "Block:"
@@ -1745,7 +1820,9 @@ export const ExpandedToolFields: React.FC<{ ctx: ExpandedPanelContext }> = ({ ct
         toolId === "ml-cart" ||
         toolId === "ml-random-forest" ||
         toolId === "ml-gradient-boosting" ||
-        toolId === "ml-automl") &&
+        toolId === "ml-automl" ||
+        toolId === "mv-cluster-obs" ||
+        toolId === "mv-mca") &&
         colSlot(
           toolId === "attribute-agreement"
             ? "Known Standard column (optional):"
@@ -2462,6 +2539,71 @@ export const ExpandedToolFields: React.FC<{ ctx: ExpandedPanelContext }> = ({ ct
           {numInput("Random Seed:", "seed", "42")}
           {toolId !== "ml-cart" && numInput("Number of Trees:", "nEstimators", "100")}
           {numInput("Max Tree Depth:", "maxDepth", "4")}
+          {toolId === "ml-cart" && (
+            <div className="field-row">
+              <label>Node Splitting Method:</label>
+              <select className="mt-select" value={extra.cartCriterion ?? ""} onChange={(e) => setExtraVal("cartCriterion", e.target.value)}>
+                <option value="">Default (Gini / Squared Error)</option>
+                {(extra.mlTask ?? "regression") === "classification" ? (
+                  <>
+                    <option value="gini">Gini</option>
+                    <option value="entropy">Entropy</option>
+                  </>
+                ) : (
+                  <>
+                    <option value="squared_error">Least Squared Error</option>
+                    <option value="absolute_error">Least Absolute Deviation</option>
+                  </>
+                )}
+              </select>
+            </div>
+          )}
+        </div>
+      )}
+
+      {toolId === "mv-cluster-obs" && (
+        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
+          <div className="field-row">
+            <label>Linkage Method:</label>
+            <select className="mt-select" value={extra.linkageMethod ?? "complete"} onChange={(e) => setExtraVal("linkageMethod", e.target.value)}>
+              <option value="complete">Complete</option>
+              <option value="ward">Ward</option>
+              <option value="average">Average</option>
+              <option value="single">Single</option>
+              <option value="centroid">Centroid</option>
+              <option value="median">Median</option>
+            </select>
+          </div>
+          <div className="field-row">
+            <label>Distance Measure:</label>
+            <select className="mt-select" value={extra.distMetric ?? "euclidean"} onChange={(e) => setExtraVal("distMetric", e.target.value)}>
+              <option value="euclidean">Euclidean</option>
+              <option value="manhattan">Manhattan</option>
+            </select>
+          </div>
+          {numInput("Number of Clusters:", "nClusters", "3")}
+          <label style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 12 }}>
+            <input type="checkbox" checked={extra.standardize === "true"} onChange={(e) => setExtraVal("standardize", e.target.checked ? "true" : "false")} />
+            Standardize variables
+          </label>
+        </div>
+      )}
+
+      {toolId === "mv-mca" && (
+        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
+          {numInput("Number of Components:", "nFactors", "2")}
+        </div>
+      )}
+
+      {(toolId === "ts-differences" || toolId === "ts-lag") && (
+        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
+          {numInput("Lag:", "tsLag", "1")}
+        </div>
+      )}
+
+      {toolId === "ts-box-cox" && (
+        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
+          {numInput("λ (blank = Optimal λ):", "boxCoxLam", "", "Auto (Optimal λ)")}
         </div>
       )}
     </>

@@ -2528,13 +2528,14 @@ export const ExpandedOutputView: React.FC<{ item: OutputItem }> = ({ item }) => 
           </table>
           <table className="mt-table" style={{ marginTop: 8 }}>
             <thead>
-              <tr><th className="num">Pearson Chi-Square</th><th className="num">DF</th><th className="num">P-Value</th>{p.fisher_exact_p != null && <th className="num">Fisher's Exact P</th>}</tr>
+              <tr><th className="num">Pearson Chi-Square</th><th className="num">DF</th><th className="num">P-Value</th>{p.cramers_v != null && <th className="num">Cramer's V</th>}{p.fisher_exact_p != null && <th className="num">Fisher's Exact P</th>}</tr>
             </thead>
             <tbody>
               <tr>
                 <td className="num">{fmt(p.pearson_chi2, 4)}</td>
                 <td className="num">{p.df}</td>
                 <PCell p={p.p_value} />
+                {p.cramers_v != null && <td className="num">{fmt(p.cramers_v, 4)}</td>}
                 {p.fisher_exact_p != null && <PCell p={p.fisher_exact_p} />}
               </tr>
             </tbody>
@@ -2738,6 +2739,117 @@ export const ExpandedOutputView: React.FC<{ item: OutputItem }> = ({ item }) => 
               </tbody>
             </table>
           )}
+        </>
+      );
+    }
+
+    case "mv-cluster-obs": {
+      const clusters = (p.clusters ?? []) as Array<{ cluster: number; n_obs: number; centroid: Record<string, number> }>;
+      const varNames = clusters.length > 0 ? Object.keys(clusters[0].centroid) : [];
+      return (
+        <>
+          <div className="mt-section-title">Cluster Observations ({p.linkage}, {p.metric}, N = {p.n})</div>
+          <table className="mt-table">
+            <thead>
+              <tr><th className="num">Cluster</th><th className="num">N Obs</th>{varNames.map((vn) => <th key={vn} className="num">{vn} Centroid</th>)}</tr>
+            </thead>
+            <tbody>
+              {clusters.map((c) => (
+                <tr key={c.cluster}>
+                  <td className="num" style={{ fontWeight: 600 }}>{c.cluster}</td>
+                  <td className="num">{c.n_obs}</td>
+                  {varNames.map((vn) => <td key={vn} className="num">{fmt(c.centroid[vn], 4)}</td>)}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </>
+      );
+    }
+
+    case "mv-mca": {
+      const axes = (p.axes ?? []) as Array<{ axis: number; eigenvalue: number; inertia_pct: number }>;
+      const cats = (p.categories ?? []) as Array<{ category: string; mass: number; coords: number[] }>;
+      return (
+        <>
+          <div className="mt-section-title">Multiple Correspondence Analysis (N = {p.n}, Total Inertia = {fmt(p.total_inertia, 4)})</div>
+          <table className="mt-table">
+            <thead><tr><th className="num">Axis</th><th className="num">Eigenvalue</th><th className="num">Inertia (%)</th></tr></thead>
+            <tbody>
+              {axes.map((a) => (
+                <tr key={a.axis}><td className="num">{a.axis}</td><td className="num">{fmt(a.eigenvalue, 5)}</td><td className="num">{fmt(a.inertia_pct, 2)}%</td></tr>
+              ))}
+            </tbody>
+          </table>
+          <table className="mt-table" style={{ marginTop: 8 }}>
+            <thead><tr><th>Category</th><th className="num">Mass</th>{axes.map((a) => <th key={a.axis} className="num">Dim {a.axis}</th>)}</tr></thead>
+            <tbody>
+              {cats.map((c) => (
+                <tr key={c.category}>
+                  <td>{c.category}</td>
+                  <td className="num">{fmt(c.mass, 4)}</td>
+                  {c.coords.map((v, i) => <td key={i} className="num">{fmt(v, 4)}</td>)}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </>
+      );
+    }
+
+    case "ts-differences":
+      return (
+        <>
+          <div className="mt-section-title">Time Series Differences (Lag = {p.lag})</div>
+          <table className="mt-table">
+            <thead><tr><th className="num">Original N</th><th className="num">Diff N</th><th className="num">Mean</th><th className="num">StDev</th></tr></thead>
+            <tbody><tr><td className="num">{p.n_original}</td><td className="num">{p.n_diff}</td><td className="num">{fmt(p.mean, 4)}</td><td className="num">{fmt(p.stdev, 4)}</td></tr></tbody>
+          </table>
+        </>
+      );
+
+    case "ts-lag":
+      return (
+        <>
+          <div className="mt-section-title">Time Series Lag (k = {p.lag}, N = {p.n})</div>
+          <div style={{ fontSize: 12, color: "#475569" }}>
+            First values: {((p.values ?? []) as Array<number | null>).slice(0, 12).map((v) => (v == null ? "*" : fmt(v, 4))).join(", ")}
+          </div>
+        </>
+      );
+
+    case "ts-box-cox":
+      return (
+        <>
+          <div className="mt-section-title">Box-Cox Transformation (N = {p.n})</div>
+          <table className="mt-table">
+            <thead><tr><th className="num">λ Used</th><th className="num">Transformed Mean</th><th className="num">Transformed StDev</th></tr></thead>
+            <tbody><tr><td className="num" style={{ fontWeight: 700 }}>{fmt(p.lambda_used, 4)}</td><td className="num">{fmt(p.mean_transformed, 4)}</td><td className="num">{fmt(p.stdev_transformed, 4)}</td></tr></tbody>
+          </table>
+        </>
+      );
+
+    case "tables-descriptive": {
+      const cells = (p.cells ?? []) as Array<{ row: string; col: string; count: number; total_pct: number; mean: number | null; stdev: number | null; median: number | null }>;
+      return (
+        <>
+          <div className="mt-section-title">Table of Descriptive Statistics (N = {p.n})</div>
+          <table className="mt-table">
+            <thead>
+              <tr>
+                <th>Row</th><th>Col</th><th className="num">Count</th><th className="num">% Total</th>
+                {p.assoc_name && <><th className="num">Mean ({p.assoc_name})</th><th className="num">StDev</th><th className="num">Median</th></>}
+              </tr>
+            </thead>
+            <tbody>
+              {cells.map((c, idx) => (
+                <tr key={idx}>
+                  <td>{c.row}</td><td>{c.col}</td><td className="num">{c.count}</td><td className="num">{fmt(c.total_pct, 2)}%</td>
+                  {p.assoc_name && <><td className="num">{c.mean != null ? fmt(c.mean, 4) : "—"}</td><td className="num">{c.stdev != null ? fmt(c.stdev, 4) : "—"}</td><td className="num">{c.median != null ? fmt(c.median, 4) : "—"}</td></>}
+                </tr>
+              ))}
+            </tbody>
+          </table>
         </>
       );
     }

@@ -88,12 +88,18 @@ def run_predictive_model(
     seed: int = 42,
     n_estimators: int = 100,
     max_depth: int = 4,
+    criterion: str | None = None,
 ) -> dict[str, Any]:
     X, Y, x_names = _prepare_supervised(y_vals, xs, task)
     mk = model_kind.lower().strip()
 
     if mk == "cart":
-        est = DecisionTreeClassifier(max_depth=max_depth, random_state=seed) if task == "classification" else DecisionTreeRegressor(max_depth=max_depth, random_state=seed)
+        if task == "classification":
+            crit = criterion if criterion in {"gini", "entropy", "log_loss"} else "gini"
+            est = DecisionTreeClassifier(criterion=crit, max_depth=max_depth, random_state=seed)
+        else:
+            crit = criterion if criterion in {"squared_error", "friedman_mse", "absolute_error", "poisson"} else "squared_error"
+            est = DecisionTreeRegressor(criterion=crit, max_depth=max_depth, random_state=seed)
     elif mk == "random_forest":
         est = RandomForestClassifier(n_estimators=n_estimators, oob_score=True, random_state=seed) if task == "classification" else RandomForestRegressor(n_estimators=n_estimators, oob_score=True, random_state=seed)
     elif mk == "gradient_boosting":

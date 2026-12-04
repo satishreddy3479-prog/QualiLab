@@ -1,10 +1,10 @@
 {
   "app_name": "Six Sigma Desktop",
   "app_version": "0.1.0",
-  "build_id": "SIG-6E0F5BBF-20261204",
-  "build_timestamp": "2026-12-04T13:35:28.022908+00:00",
-  "engine_sha256": "6e0f5bbfa8a845314d02f072bea1ad36187b6a3b677af3c4b1769bf9fc0c2dcc",
-  "short_hash": "6e0f5bbf",
+  "build_id": "SIG-78DD6BA0-20261204",
+  "build_timestamp": "2026-12-04T15:53:29.225983+00:00",
+  "engine_sha256": "78dd6ba0b8e7c2e38b486b9bb1bbc246aa98f9eb7c2be452eeb2a4e1ec18504a",
+  "short_hash": "78dd6ba0",
   "engine_file_count": 62,
   "hash_scope": {
     "directories": [
@@ -78,11 +78,11 @@
     ]
   },
   "tolerance": 0.001,
-  "passed_checks": 293,
-  "total_checks": 293,
-  "unique_checks_passed": 293,
-  "unique_checks_total": 293,
-  "total_test_executions": 325,
+  "passed_checks": 294,
+  "total_checks": 294,
+  "unique_checks_passed": 294,
+  "unique_checks_total": 294,
+  "total_test_executions": 326,
   "reference_cases": {
     "passed": 73,
     "total": 73,
@@ -381,9 +381,9 @@
     ]
   },
   "pytest_suite": {
-    "passed": 218,
-    "total_executions": 218,
-    "unique_tests": 186,
+    "passed": 219,
+    "total_executions": 219,
+    "unique_tests": 187,
     "overlap_nist_strd": 31,
     "overlap_reference_wrapper": 1,
     "failed": 0,
@@ -407,7 +407,7 @@
   "standards": [
     "NIST StRD: 31/31 datasets passed (Linear regression, One-way ANOVA, Univariate; LRE thresholds by difficulty)",
     "73/73 hand-calculated reference cases (tolerance 0.001)",
-    "186 unique pytest tests (218 total pytest executions)",
+    "187 unique pytest tests (219 total pytest executions)",
     "Control-chart constants checked against ASTM E2587 tables",
     "Methods follow AIAG MSA 4th Ed. and Montgomery (Introduction to SQC)"
   ],

@@ -22,10 +22,16 @@ from stat_engine.stat_parity import (
     compute_anom_normal,
     compute_best_arima,
     compute_best_subsets,
+    compute_cluster_observations,
     compute_covariance_matrix,
     compute_cross_tabulation,
     compute_item_analysis,
+    compute_multiple_correspondence,
     compute_pairwise_nonparam,
+    compute_table_descriptive,
+    compute_ts_boxcox,
+    compute_ts_differences,
+    compute_ts_lag,
 )
 
 
@@ -163,3 +169,40 @@ def test_predictive_parity_deterministic():
 
     with pytest.raises(ValidationError):
         run_predictive_model("unknown", y_reg, xs)
+
+
+def test_remaining_15pct_parity_tools():
+    cl = compute_cluster_observations(
+        [
+            {"name": "X1", "values": [1, 1.1, 10, 10.1, 20, 20.1]},
+            {"name": "X2", "values": [1, 1.2, 10, 10.2, 20, 20.2]},
+        ],
+        linkage_method="ward",
+        n_clusters=3,
+    )
+    assert cl["n"] == 6
+    assert len(cl["clusters"]) == 3
+
+    mca = compute_multiple_correspondence([
+        {"name": "A", "values": ["x", "x", "y", "y", "x", "y"]},
+        {"name": "B", "values": ["1", "2", "1", "2", "1", "2"]},
+    ])
+    assert mca["n"] == 6
+    assert len(mca["axes"]) == 2
+
+    diffs = compute_ts_differences([10, 13, 18, 25], lag=1)
+    assert diffs["values"] == [3.0, 5.0, 7.0]
+
+    lagged = compute_ts_lag([10, 20, 30, 40], lag=2)
+    assert lagged["values"] == [None, None, 10.0, 20.0]
+
+    bc = compute_ts_boxcox([1.0, 2.0, 4.0, 8.0, 16.0, 32.0])
+    assert bc["n"] == 6
+
+    td = compute_table_descriptive(["A", "A", "B", "B"], ["X", "Y", "X", "Y"], [10, 20, 30, 40], "Score")
+    assert td["n"] == 4
+    assert len(td["cells"]) == 4
+
+    xs = [{"name": "X1", "values": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]}]
+    cart_ent = run_predictive_model("cart", ["L", "L", "L", "L", "L", "H", "H", "H", "H", "H"], xs, task="classification", criterion="entropy")
+    assert cart_ent["cv_score"] >= 0.8

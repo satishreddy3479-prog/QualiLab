@@ -1177,6 +1177,12 @@ export const TOOL_SUBDIALOG_MAP: Record<AnalysisToolId, ToolSubDialogDef> = {
   "ml-random-forest": { buttons: [{ key: "options", label: "Options..." }, { key: "results", label: "Results..." }], defaultSubValues: {} },
   "ml-gradient-boosting": { buttons: [{ key: "options", label: "Options..." }, { key: "results", label: "Results..." }], defaultSubValues: {} },
   "ml-automl": { buttons: [{ key: "options", label: "Options..." }, { key: "results", label: "Results..." }], defaultSubValues: {} },
+  "mv-cluster-obs": { buttons: [{ key: "options", label: "Options..." }], defaultSubValues: {} },
+  "mv-mca": { buttons: [{ key: "options", label: "Options..." }], defaultSubValues: {} },
+  "ts-differences": { buttons: [{ key: "options", label: "Options..." }], defaultSubValues: {} },
+  "ts-lag": { buttons: [{ key: "options", label: "Options..." }], defaultSubValues: {} },
+  "ts-box-cox": { buttons: [{ key: "options", label: "Options..." }], defaultSubValues: {} },
+  "tables-descriptive": { buttons: [{ key: "options", label: "Options..." }], defaultSubValues: {} },
 };
 
 export function getToolSubDialogDef(toolId: AnalysisToolId): ToolSubDialogDef {

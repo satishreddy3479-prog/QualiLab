@@ -140,6 +140,12 @@ export type AnalysisToolId =
   | "ml-random-forest"
   | "ml-gradient-boosting"
   | "ml-automl"
+  | "mv-cluster-obs"
+  | "mv-mca"
+  | "ts-differences"
+  | "ts-lag"
+  | "ts-box-cox"
+  | "tables-descriptive"
   | "calc-output";
 
 export type CalcRandomDistKey =
