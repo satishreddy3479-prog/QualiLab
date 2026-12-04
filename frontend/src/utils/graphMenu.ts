@@ -74,6 +74,10 @@ export interface GraphBuilderSpec {
   marginalType?: "histogram" | "boxplot";
   ivShowCi?: boolean;
   ivStat?: "mean" | "median";
+  connectScatterLine?: boolean;
+  projectScatterLines?: boolean;
+  refLinesY?: number[];
+  refLinesX?: number[];
   bins?: number;
   binMode?: "midpoint" | "cutpoint";
   histScale?: "frequency" | "percent" | "density";

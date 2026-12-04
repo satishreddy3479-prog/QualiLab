@@ -144,6 +144,15 @@ export const GraphBuilderDialog: React.FC<GraphBuilderDialogProps> = ({
   const [ivCenterBar, setIvCenterBar] = useState<boolean>(true);
   const [ivShowCi, setIvShowCi] = useState<boolean>(false);
   const [ivStat, setIvStat] = useState<"mean" | "median">("mean");
+  const [bxIqrBox, setBxIqrBox] = useState<boolean>(true);
+  const [bxOutliers, setBxOutliers] = useState<boolean>(true);
+  const [bxMeanSym, setBxMeanSym] = useState<boolean>(true);
+  const [bxRangeBox, setBxRangeBox] = useState<boolean>(false);
+  const [bxConnectMedians, setBxConnectMedians] = useState<boolean>(false);
+  const [transposeAxes, setTransposeAxes] = useState<boolean>(false);
+  const [connectScatterLine, setConnectScatterLine] = useState<boolean>(false);
+  const [projectScatterLines, setProjectScatterLines] = useState<boolean>(false);
+  const [refLinesYText, setRefLinesYText] = useState<string>("");
   const [paretoFreqColId, setParetoFreqColId] = useState<string>("");
   const [paretoByColId, setParetoByColId] = useState<string>("");
   const [paretoCombinePct, setParetoCombinePct] = useState<string>("95");
@@ -517,12 +526,17 @@ export const GraphBuilderDialog: React.FC<GraphBuilderDialogProps> = ({
     }));
 
     const ivView: IvViewOptions = {
-      showPoints: ivPoints,
-      showMeanSymbol: ivMeanSym,
+      showPoints: chartType === "boxplot" ? (ivPoints && !ivPoints ? false : ivPoints) : ivPoints,
+      showMeanSymbol: chartType === "boxplot" ? bxMeanSym : ivMeanSym,
       showMedianSymbol: ivMedianSym,
       connectMeans: ivConnectMeans,
+      connectMedians: bxConnectMedians,
       showCenterBar: ivCenterBar,
       showCi: ivShowCi,
+      showIqrBox: bxIqrBox,
+      showOutliers: bxOutliers,
+      showRangeBox: bxRangeBox,
+      transposeAxes,
     };
 
     const parsedCombine = Number(paretoCombinePct);
@@ -587,6 +601,12 @@ export const GraphBuilderDialog: React.FC<GraphBuilderDialogProps> = ({
       parallelNormalize,
       ivShowCi,
       ivStat,
+      connectScatterLine,
+      projectScatterLines,
+      refLinesY: refLinesYText
+        .split(/[\s,;]+/)
+        .map((s) => Number(s.trim()))
+        .filter((n) => Number.isFinite(n)),
       bins,
       binMode,
       histScale,
@@ -630,6 +650,15 @@ export const GraphBuilderDialog: React.FC<GraphBuilderDialogProps> = ({
     ivCenterBar,
     ivShowCi,
     ivStat,
+    bxIqrBox,
+    bxOutliers,
+    bxMeanSym,
+    bxRangeBox,
+    bxConnectMedians,
+    transposeAxes,
+    connectScatterLine,
+    projectScatterLines,
+    refLinesYText,
     bins,
     binMode,
     histScale,
@@ -1232,6 +1261,18 @@ export const GraphBuilderDialog: React.FC<GraphBuilderDialogProps> = ({
                     95% CI Band
                   </label>
                 )}
+                {chartType === "scatter" && (
+                  <div className="gb-data-view-grid">
+                    <label className="gb-check-label">
+                      <input type="checkbox" checked={connectScatterLine} onChange={(e) => setConnectScatterLine(e.target.checked)} />
+                      Connect Line
+                    </label>
+                    <label className="gb-check-label">
+                      <input type="checkbox" checked={projectScatterLines} onChange={(e) => setProjectScatterLines(e.target.checked)} />
+                      Project Lines
+                    </label>
+                  </div>
+                )}
               </>
             )}
 
@@ -1312,6 +1353,42 @@ export const GraphBuilderDialog: React.FC<GraphBuilderDialogProps> = ({
               <div className="form-group">
                 <label>Data View Display</label>
                 <div className="gb-data-view-grid">
+                  {chartType === "boxplot" && (
+                    <>
+                      <label className="gb-check-label">
+                        <input type="checkbox" checked={bxIqrBox} onChange={(e) => setBxIqrBox(e.target.checked)} />
+                        IQR Box
+                      </label>
+                      <label className="gb-check-label">
+                        <input type="checkbox" checked={bxOutliers} onChange={(e) => setBxOutliers(e.target.checked)} />
+                        Outlier Symbols
+                      </label>
+                      <label className="gb-check-label">
+                        <input type="checkbox" checked={bxRangeBox} onChange={(e) => setBxRangeBox(e.target.checked)} />
+                        Range Box
+                      </label>
+                      <label className="gb-check-label">
+                        <input type="checkbox" checked={bxMeanSym} onChange={(e) => setBxMeanSym(e.target.checked)} />
+                        Mean Symbol
+                      </label>
+                      <label className="gb-check-label">
+                        <input type="checkbox" checked={ivMedianSym} onChange={(e) => setIvMedianSym(e.target.checked)} />
+                        Median Symbol
+                      </label>
+                      <label className="gb-check-label">
+                        <input type="checkbox" checked={bxConnectMedians} onChange={(e) => setBxConnectMedians(e.target.checked)} />
+                        Median Connect
+                      </label>
+                      <label className="gb-check-label">
+                        <input type="checkbox" checked={ivPoints} onChange={(e) => setIvPoints(e.target.checked)} />
+                        Individual Symbols
+                      </label>
+                      <label className="gb-check-label">
+                        <input type="checkbox" checked={transposeAxes} onChange={(e) => setTransposeAxes(e.target.checked)} />
+                        Transpose X &amp; Y
+                      </label>
+                    </>
+                  )}
                   {chartType === "individual-value" && (
                     <label className="gb-check-label">
                       <input type="checkbox" checked={ivPoints} onChange={(e) => setIvPoints(e.target.checked)} />
@@ -1356,6 +1433,19 @@ export const GraphBuilderDialog: React.FC<GraphBuilderDialogProps> = ({
                     </select>
                   </div>
                 )}
+              </div>
+            )}
+
+            {(chartType === "boxplot" || chartType === "scatter" || chartType === "individual-value") && (
+              <div className="form-group">
+                <label>Scale Reference Lines (Y values, comma-separated)</label>
+                <input
+                  type="text"
+                  className="form-control"
+                  value={refLinesYText}
+                  onChange={(e) => setRefLinesYText(e.target.value)}
+                  placeholder="e.g. 10, 25"
+                />
               </div>
             )}
 

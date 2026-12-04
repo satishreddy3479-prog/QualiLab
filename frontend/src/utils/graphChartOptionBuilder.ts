@@ -147,6 +147,30 @@ export function buildGraphChartOption(
             itemStyle: { color, opacity: 0.86 },
           });
         }
+        if (ct === "scatter" && spec.connectScatterLine && gx.length > 1) {
+          const sortedPairs = gx.map((x, k) => [x, gy[k]] as [number, number]).sort((a, b) => a[0] - b[0]);
+          series.push({
+            name: allowScatterGroups ? `${grp} Connect` : "Connect Line",
+            type: "line",
+            symbol: "none",
+            data: sortedPairs,
+            lineStyle: { color, width: 1.4, opacity: 0.75 },
+          });
+        }
+        if (ct === "scatter" && spec.projectScatterLines && gx.length > 0 && gx.length <= 250) {
+          const baseY = Math.min(...gy, 0);
+          series.push({
+            name: allowScatterGroups ? `${grp} Project` : "Project Lines",
+            type: "custom",
+            renderItem: (_params: any, api: any) => {
+              const pTop = api.coord([api.value(0), api.value(1)]);
+              const pBot = api.coord([api.value(0), baseY]);
+              return { type: "line", shape: { x1: pTop[0], y1: pTop[1], x2: pBot[0], y2: pBot[1] }, style: { stroke: color, lineWidth: 1, opacity: 0.45 } };
+            },
+            data: gx.map((x, k) => [x, gy[k]]),
+            silent: true,
+          });
+        }
         if ((sVar === "scatter-reg-groups" || (!allowScatterGroups && wantFit)) && ct === "scatter") {
           if (fitKind === "ols") {
             if (polyDeg === 1) {
@@ -1241,9 +1265,22 @@ export function buildGraphChartOption(
     const grouped = buildGroupedBuckets(spec);
     const categories = grouped.buckets;
     if (categories.length === 0) return { title: { text: "Select Y column", left: "center", top: "middle" } };
+    const bxOpt = spec.ivView ?? {};
+    const showIqrBox = bxOpt.showIqrBox ?? true;
+    const showOutliers = bxOpt.showOutliers ?? true;
+    const showMeanSym = bxOpt.showMeanSymbol ?? true;
+    const showMedianSym = bxOpt.showMedianSymbol ?? false;
+    const showRangeBox = bxOpt.showRangeBox ?? false;
+    const showPoints = bxOpt.showPoints ?? false;
+    const transpose = bxOpt.transposeAxes ?? false;
+
     const boxData: any[] = [];
     const outlierPts: [number, number][] = [];
     const meanPts: [number, number][] = [];
+    const medianPts: [number, number][] = [];
+    const indivPts: [number, number][] = [];
+    const rangeSegs: [number, number, number][] = [];
+
     categories.forEach((cat, idx) => {
       const sorted = cat.vals.slice().sort((a, b) => a - b);
       const q1 = weibullPercentile(sorted, 0.25);
@@ -1264,9 +1301,15 @@ export function buildGraphChartOption(
         ],
         itemStyle: categories.length > 1 ? { color: cColor, opacity: 0.35, borderColor: cColor, borderWidth: 1.6 } : undefined,
       });
-      meanPts.push([idx, sorted.reduce((a, b) => a + b, 0) / sorted.length]);
-      sorted.forEach((v) => {
-        if (v < loFence || v > hiFence) outlierPts.push([idx, v]);
+      meanPts.push(transpose ? [sorted.reduce((a, b) => a + b, 0) / sorted.length, idx] : [idx, sorted.reduce((a, b) => a + b, 0) / sorted.length]);
+      medianPts.push(transpose ? [med, idx] : [idx, med]);
+      rangeSegs.push([idx, sorted[0], sorted[sorted.length - 1]]);
+      sorted.forEach((v, vi) => {
+        if (v < loFence || v > hiFence) outlierPts.push(transpose ? [v, idx] : [idx, v]);
+        if (showPoints) {
+          const jitter = ((vi % 7) - 3) * 0.045;
+          indivPts.push(transpose ? [v, idx + jitter] : [idx + jitter, v]);
+        }
       });
     });
     const axisLabels = categories.map((c) => c.axisLabel);
@@ -1277,6 +1320,23 @@ export function buildGraphChartOption(
     const bottomSpace = Math.max(axisCfg.bottomMargin, 18 + maxLines * 14);
     const boxAllVals = categories.flatMap((c) => c.vals);
     const yClean = computeCleanAxisSpec(boxAllVals, 0.05);
+    const catAxisDef = {
+      type: "category" as const,
+      data: axisLabels,
+      axisLabel: { color: pal.muted, fontSize: 10, rotate: transpose || maxLines > 1 ? 0 : axisCfg.rotate, interval: maxLines > 1 ? 0 : axisCfg.interval, hideOverlap: maxLines === 1, lineHeight: 13 },
+    };
+    const valAxisDef = {
+      type: "value" as const,
+      scale: true,
+      min: yClean.min,
+      max: yClean.max,
+      name: spec.yLabel || categories[0]?.yName || "",
+      nameLocation: "middle" as const,
+      nameGap: transpose ? 28 : 44,
+      splitLine: { lineStyle: { color: pal.grid } },
+      axisLabel: { color: pal.muted, fontSize: 11, showMinLabel: yClean.showMinLabel, showMaxLabel: yClean.showMaxLabel },
+    };
+    const refMarks = (spec.refLinesY || []).filter(Number.isFinite).map((yv) => (transpose ? { xAxis: yv } : { yAxis: yv }));
     return {
       title: { text: title, left: "center", top: 6, textStyle: { fontSize: 12.5, fontWeight: 600, color: pal.text } },
       legend: { top: 28, left: "center", type: "scroll", textStyle: { color: pal.muted, fontSize: 10 } },
@@ -1302,36 +1362,42 @@ export function buildGraphChartOption(
               ]
             );
           }
-          const catIdx = Array.isArray(par.value) ? Math.round(Number(par.value[0])) : i;
-          const yVal = Array.isArray(par.value) ? par.value[1] : par.value;
+          const catIdx = Array.isArray(par.value) ? Math.round(Number(transpose ? par.value[1] : par.value[0])) : i;
+          const yVal = Array.isArray(par.value) ? (transpose ? par.value[0] : par.value[1]) : par.value;
           return formatTooltipCard(fullLabels[catIdx] || fullLabels[i] || "", [
             { label: par.seriesName || "Value", value: formatTooltipVal(yVal, 4), color: par.color, bold: true },
           ]);
         },
       },
-      xAxis: {
-        type: "category",
-        data: axisLabels,
-        axisLabel: { color: pal.muted, fontSize: 10, rotate: maxLines > 1 ? 0 : axisCfg.rotate, interval: maxLines > 1 ? 0 : axisCfg.interval, hideOverlap: maxLines === 1, lineHeight: 13 },
-      },
-      yAxis: {
-        type: "value",
-        scale: true,
-        min: yClean.min,
-        max: yClean.max,
-        name: spec.yLabel || categories[0]?.yName || "",
-        nameLocation: "middle",
-        nameGap: 44,
-        splitLine: { lineStyle: { color: pal.grid } },
-        axisLabel: { color: pal.muted, fontSize: 11, showMinLabel: yClean.showMinLabel, showMaxLabel: yClean.showMaxLabel },
-      },
+      xAxis: transpose ? valAxisDef : catAxisDef,
+      yAxis: transpose ? catAxisDef : valAxisDef,
       series: [
-        { name: "Boxplot", type: "boxplot", data: boxData, itemStyle: { color: pal.bar, borderColor: pal.barBorder, borderWidth: 1.5 } },
-        { name: "Mean", type: "scatter", symbol: "diamond", symbolSize: 8, data: meanPts, itemStyle: { color: pal.success, borderColor: "#ffffff", borderWidth: 1 } },
-        ...(spec.ivView?.connectMeans && meanPts.length > 1
+        ...(showIqrBox
+          ? [{ name: "Boxplot", type: "boxplot" as const, layout: (transpose ? "vertical" : "horizontal") as "vertical" | "horizontal", data: boxData, itemStyle: { color: pal.bar, borderColor: pal.barBorder, borderWidth: 1.5 }, ...(refMarks.length > 0 ? { markLine: { symbol: "none", silent: true, lineStyle: { color: pal.danger, type: "dashed" as const }, data: refMarks } } : {}) }]
+          : []),
+        ...(showRangeBox
+          ? [{
+              name: "Range Box",
+              type: "custom" as const,
+              renderItem: (_params: any, api: any) => {
+                const idx = api.value(0);
+                const lo = api.value(1);
+                const hi = api.value(2);
+                const p1 = api.coord(transpose ? [lo, idx] : [idx, lo]);
+                const p2 = api.coord(transpose ? [hi, idx] : [idx, hi]);
+                return { type: "line" as const, shape: { x1: p1[0], y1: p1[1], x2: p2[0], y2: p2[1] }, style: { stroke: pal.muted, lineWidth: 1.5, lineDash: [3, 3] } };
+              },
+              data: rangeSegs,
+            }]
+          : []),
+        ...(showPoints ? [{ name: "Individual", type: "scatter" as const, symbolSize: 4.5, data: indivPts, itemStyle: { color: pal.accent, opacity: 0.65 } }] : []),
+        ...(showMedianSym ? [{ name: "Median", type: "scatter" as const, symbol: "circle", symbolSize: 7, data: medianPts, itemStyle: { color: "#D97706", borderColor: "#fff", borderWidth: 1 } }] : []),
+        ...(bxOpt.connectMedians && medianPts.length > 1 ? [{ name: "Median Connect", type: "line" as const, symbol: "none", data: medianPts, lineStyle: { color: "#D97706", width: 1.6, type: "dashed" as const } }] : []),
+        ...(showMeanSym ? [{ name: "Mean", type: "scatter" as const, symbol: "diamond", symbolSize: 8, data: meanPts, itemStyle: { color: pal.success, borderColor: "#ffffff", borderWidth: 1 } }] : []),
+        ...(bxOpt.connectMeans && meanPts.length > 1
           ? [{ name: "Mean Connect", type: "line" as const, symbol: "none", data: meanPts, lineStyle: { color: pal.success, width: 1.8 } }]
           : []),
-        ...(outlierPts.length > 0 ? [{ name: "Outliers", type: "scatter" as const, symbolSize: 6, data: outlierPts, itemStyle: { color: pal.danger } }] : []),
+        ...(showOutliers && outlierPts.length > 0 ? [{ name: "Outliers", type: "scatter" as const, symbolSize: 6, data: outlierPts, itemStyle: { color: pal.danger } }] : []),
       ],
     };
   }

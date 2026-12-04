@@ -61,6 +61,8 @@ const TAB_LABELS: Record<SubDialogKey, string> = {
   tests: "Tests",
   stages: "Stages",
   storage: "Storage",
+  results: "Results",
+  data_options: "Data Options",
   chart_options: "Options",
 };
 
@@ -1736,6 +1738,69 @@ export const SubDialogModal: React.FC<Props> = ({
     );
   };
 
+  const renderResultsTab = () => (
+    <div className="subdialog-body-stack">
+      <div className="field-row">
+        <label>Display of Results:</label>
+        <select
+          className="mt-select"
+          value={draft.resultsDetail ?? "basic"}
+          onChange={(e) => setField("resultsDetail", e.target.value)}
+        >
+          <option value="simple">Simple tables</option>
+          <option value="basic">Basic tables (Minitab default)</option>
+          <option value="expanded">Expanded tables</option>
+        </select>
+      </div>
+      <div className="subdialog-check-grid" style={{ marginTop: 8 }}>
+        {[
+          ["showEquation", "Regression / Model equation"],
+          ["showCoefficients", "Coefficients table"],
+          ["showModelSummary", "Model summary (S, R-sq, Adj, Pred)"],
+          ["showAnovaTable", "Analysis of Variance table"],
+          ["showDiagnostics", "Fits and diagnostics for unusual obs"],
+        ].map(([k, lbl]) => (
+          <label key={k} className="subdialog-check">
+            <input
+              type="checkbox"
+              checked={draft[k] !== false}
+              onChange={(e) => setField(k, e.target.checked)}
+            />
+            <span>{lbl}</span>
+          </label>
+        ))}
+      </div>
+    </div>
+  );
+
+  const renderDataOptionsTab = () => (
+    <div className="subdialog-body-stack">
+      <div className="field-row">
+        <label>Include or Exclude Rows:</label>
+        <select
+          className="mt-select"
+          value={draft.dataRowMode ?? "all"}
+          onChange={(e) => setField("dataRowMode", e.target.value)}
+        >
+          <option value="all">All rows</option>
+          <option value="include">Specify which rows to include</option>
+          <option value="exclude">Specify which rows to exclude</option>
+        </select>
+      </div>
+      {(draft.dataRowMode === "include" || draft.dataRowMode === "exclude") && (
+        <div className="field-row" style={{ marginTop: 8 }}>
+          <label>Row Numbers (e.g. 1:20, 25):</label>
+          <input
+            className="mt-input"
+            value={draft.dataRowRange ?? ""}
+            onChange={(e) => setField("dataRowRange", e.target.value)}
+            placeholder="e.g. 1:25 or 3, 7, 12"
+          />
+        </div>
+      )}
+    </div>
+  );
+
   const renderTabContent = (tab: SubDialogKey) => {
     switch (tab) {
       case "statistics":
@@ -1756,6 +1821,10 @@ export const SubDialogModal: React.FC<Props> = ({
         return renderStagesTab();
       case "storage":
         return renderStorageTab();
+      case "results":
+        return renderResultsTab();
+      case "data_options":
+        return renderDataOptionsTab();
       case "graphs":
         return renderGraphsTab();
       case "options":

@@ -74,8 +74,14 @@ export interface IvViewOptions {
   showMeanSymbol?: boolean;
   showMedianSymbol?: boolean;
   connectMeans?: boolean;
+  connectMedians?: boolean;
   showCenterBar?: boolean;
   showCi?: boolean;
+  showIqrBox?: boolean;
+  showOutliers?: boolean;
+  showMedianCiBox?: boolean;
+  showRangeBox?: boolean;
+  transposeAxes?: boolean;
 }
 
 export interface GraphSummaryInputSpec {

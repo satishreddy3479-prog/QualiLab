@@ -12,6 +12,8 @@ export type SubDialogKey =
   | "tests"
   | "stages"
   | "storage"
+  | "results"
+  | "data_options"
   | "chart_options";
 
 export interface SubDialogButtonDef {
@@ -239,6 +241,7 @@ export const TOOL_SUBDIALOG_MAP: Record<AnalysisToolId, ToolSubDialogDef> = {
       { key: "stepwise", label: "Stepwise..." },
       { key: "options", label: "Options..." },
       { key: "graphs", label: "Graphs..." },
+      { key: "results", label: "Results..." },
       { key: "storage", label: "Storage..." },
     ],
     storageOptions: REG_RESIDUAL_STORAGE,
@@ -479,7 +482,10 @@ export const TOOL_SUBDIALOG_MAP: Record<AnalysisToolId, ToolSubDialogDef> = {
 
   /* ==================== CONTROL CHARTS ==================== */
   "imr-chart": {
-    buttons: [{ key: "chart_options", label: "I-MR Options...", tabs: ["options", "estimate", "transform", "tests", "stages", "storage"] }],
+    buttons: [
+      { key: "chart_options", label: "I-MR Options...", tabs: ["options", "estimate", "transform", "tests", "stages", "storage"] },
+      { key: "data_options", label: "Data Options..." },
+    ],
     storageOptions: SPC_VAR_STORAGE,
     defaultSubValues: {
       historicalMean: "",
@@ -498,7 +504,10 @@ export const TOOL_SUBDIALOG_MAP: Record<AnalysisToolId, ToolSubDialogDef> = {
     },
   },
   "xbar-r-chart": {
-    buttons: [{ key: "chart_options", label: "Xbar-R Options...", tabs: ["options", "estimate", "transform", "tests", "stages", "storage"] }],
+    buttons: [
+      { key: "chart_options", label: "Xbar-R Options...", tabs: ["options", "estimate", "transform", "tests", "stages", "storage"] },
+      { key: "data_options", label: "Data Options..." },
+    ],
     storageOptions: SPC_VAR_STORAGE,
     defaultSubValues: {
       historicalMean: "",
@@ -1196,6 +1205,8 @@ const KEYS_BY_SUBDIALOG: Record<SubDialogKey, string[]> = {
   tests: ["enabledTests", "nelsonK"],
   stages: ["stageCol"],
   storage: ["storage"],
+  results: ["resultsDetail", "showEquation", "showCoefficients", "showModelSummary", "showAnovaTable", "showDiagnostics"],
+  data_options: ["dataRowMode", "dataRowRange"],
   graphs: [
     "graphHistogram",
     "graphHistNormal",
