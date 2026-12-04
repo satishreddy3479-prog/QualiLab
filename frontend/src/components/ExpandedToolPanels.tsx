@@ -69,6 +69,25 @@ export const EXPANDED_TOOL_TITLES: Partial<Record<AnalysisToolId, string>> = {
   "rel-alt": "Accelerated Life Testing (ALT)",
   "rel-warranty": "Warranty Analysis (Pre/Post-Process Prediction)",
   "doe-analyze-mixture": "Analyze Mixture Design (Scheffé Canonical)",
+  covariance: "Covariance Matrix",
+  "best-subsets": "Best Subsets Regression",
+  anom: "Analysis of Means (ANOM)",
+  "item-analysis": "Item Analysis (Cronbach's Alpha)",
+  "cross-tab": "Cross Tabulation & Chi-Square / Fisher",
+  "best-arima": "Best ARIMA (Automated AIC Selection)",
+  "pairwise-averages": "Pairwise Averages (Walsh)",
+  "pairwise-differences": "Pairwise Differences",
+  "pairwise-slopes": "Pairwise Slopes (Theil-Sen)",
+  "spc-diagnostic": "P / U Chart Diagnostic (Overdispersion)",
+  "johnson-transform": "Johnson Transformation",
+  "capability-bw": "Between / Within Capability Analysis",
+  "emp-crossed": "EMP Study (Wheeler Intraclass Correlation)",
+  "variables-sampling": "Variables Acceptance Sampling Plan",
+  "crow-amsaa": "Crow-AMSAA Reliability Growth (NHPP)",
+  "ml-cart": "CART Classification / Regression Tree",
+  "ml-random-forest": "Random Forest (Bagged Ensemble)",
+  "ml-gradient-boosting": "Gradient Boosting Machine",
+  "ml-automl": "AutoML Cross-Validated Model Tournament",
 };
 
 export function isExpandedTool(toolId: AnalysisToolId): boolean {
@@ -90,6 +109,9 @@ export const EXPANDED_NO_PRIMARY_COL: ReadonlySet<AnalysisToolId> = new Set([
   "hotelling-t2",
   "mv-factor",
   "mv-var-cluster",
+  "covariance",
+  "item-analysis",
+  "variables-sampling",
 ]);
 
 export interface ExpandedPanelContext {
@@ -1253,6 +1275,180 @@ export async function runExpandedTool(
       onResult(`Mixture Design Analysis (${mdl}): ${colLabel(primaryCol)}`, toolId, data);
       return;
     }
+    case "covariance": {
+      if (multiCols.length < 2) throw new Error("Select at least 2 numeric columns.");
+      const data = await postStat<Record<string, unknown>>("/api/stats/covariance", {
+        columns: multiCols.map((id) => ({ name: colLabel(id), values: getSlice(id) })),
+      });
+      onResult(`Covariance Matrix (${multiCols.length} variables)`, toolId, data);
+      return;
+    }
+    case "best-subsets": {
+      if (multiCols.length < 1) throw new Error("Select at least 1 candidate predictor column.");
+      const y = getSlice(primaryCol);
+      const data = await postStat<Record<string, unknown>>("/api/regression/best-subsets", {
+        y,
+        y_name: colLabel(primaryCol),
+        xs: multiCols.map((id) => ({ name: colLabel(id), values: getSlice(id, y.length) })),
+      });
+      onResult(`Best Subsets Regression: ${colLabel(primaryCol)}`, toolId, data);
+      return;
+    }
+    case "anom": {
+      if (!secondaryCol) throw new Error("Select the Factor column.");
+      const resp = getSlice(primaryCol);
+      const data = await postStat<Record<string, unknown>>("/api/anova/anom", {
+        response: resp,
+        factor: getSlice(secondaryCol, resp.length),
+        alpha: Number(opts.alpha ?? extra.alpha ?? "0.05") || 0.05,
+      });
+      onResult(`ANOM: ${colLabel(primaryCol)} by ${colLabel(secondaryCol)}`, toolId, data);
+      return;
+    }
+    case "item-analysis": {
+      if (multiCols.length < 2) throw new Error("Select at least 2 item columns.");
+      const data = await postStat<Record<string, unknown>>("/api/multivariate/item-analysis", {
+        columns: multiCols.map((id) => ({ name: colLabel(id), values: getSlice(id) })),
+      });
+      onResult(`Item Analysis (${multiCols.length} items)`, toolId, data);
+      return;
+    }
+    case "pairwise-averages":
+    case "pairwise-differences":
+    case "pairwise-slopes": {
+      const mode = toolId === "pairwise-averages" ? "averages" : toolId === "pairwise-differences" ? "differences" : "slopes";
+      if (mode !== "averages" && !secondaryCol) throw new Error("Select the second numeric column.");
+      const x = getSlice(primaryCol);
+      const data = await postStat<Record<string, unknown>>("/api/nonparam/pairwise", {
+        x,
+        y: secondaryCol ? getSlice(secondaryCol, x.length) : null,
+        mode,
+      });
+      onResult(`${EXPANDED_TOOL_TITLES[toolId]}: ${colLabel(primaryCol)}`, toolId, data);
+      return;
+    }
+    case "cross-tab": {
+      if (!secondaryCol) throw new Error("Select the Column variable.");
+      const rows = getSlice(primaryCol);
+      const data = await postStat<Record<string, unknown>>("/api/tables/cross-tab", {
+        rows,
+        cols: getSlice(secondaryCol, rows.length),
+      });
+      onResult(`Cross Tabulation: ${colLabel(primaryCol)} vs ${colLabel(secondaryCol)}`, toolId, data);
+      return;
+    }
+    case "best-arima": {
+      const data = await postStat<Record<string, unknown>>("/api/timeseries/best-arima", {
+        values: getSlice(primaryCol),
+        horizon: Math.max(1, Number(opts.horizon ?? extra.horizon ?? "6") || 6),
+      });
+      onResult(`Best ARIMA: ${colLabel(primaryCol)}`, toolId, data);
+      return;
+    }
+    case "spc-diagnostic": {
+      if (!secondaryCol) throw new Error("Select the Subgroup Sizes column.");
+      const defects = getSlice(primaryCol);
+      const data = await postStat<Record<string, unknown>>("/api/spc/diagnostic", {
+        defects,
+        sizes: getSlice(secondaryCol, defects.length),
+        mode: extra.diagMode ?? "p",
+      });
+      onResult(`${(extra.diagMode ?? "p").toUpperCase()} Chart Diagnostic: ${colLabel(primaryCol)}`, toolId, data);
+      return;
+    }
+    case "johnson-transform": {
+      const data = await postStat<Record<string, unknown>>("/api/quality/johnson", {
+        values: getSlice(primaryCol),
+      });
+      onResult(`Johnson Transformation: ${colLabel(primaryCol)}`, toolId, data);
+      return;
+    }
+    case "capability-bw": {
+      if (!secondaryCol) throw new Error("Select the Subgroup ID column.");
+      const vals = getSlice(primaryCol);
+      const sgCol = getSlice(secondaryCol, vals.length);
+      const grouped = new Map<string, number[]>();
+      vals.forEach((raw, idx) => {
+        const num = Number(raw);
+        const key = String(sgCol[idx] ?? "").trim();
+        if (Number.isFinite(num) && key) {
+          const arr = grouped.get(key) ?? [];
+          arr.push(num);
+          grouped.set(key, arr);
+        }
+      });
+      const subgroups = Array.from(grouped.values()).filter((g) => g.length > 0);
+      if (subgroups.length < 2) throw new Error("Need at least 2 subgroups with numeric values.");
+      const lsl = extra.lsl?.trim() ? Number(extra.lsl) : null;
+      const usl = extra.usl?.trim() ? Number(extra.usl) : null;
+      const data = await postStat<Record<string, unknown>>("/api/capability/between-within", {
+        subgroups,
+        lsl: lsl !== null && Number.isFinite(lsl) ? lsl : null,
+        usl: usl !== null && Number.isFinite(usl) ? usl : null,
+      });
+      onResult(`Between/Within Capability: ${colLabel(primaryCol)}`, toolId, data);
+      return;
+    }
+    case "emp-crossed": {
+      if (!secondaryCol || !thirdCol) throw new Error("Select Part, Operator, and Measurement columns.");
+      const parts = getSlice(primaryCol);
+      const data = await postStat<Record<string, unknown>>("/api/msa/emp", {
+        parts,
+        operators: getSlice(secondaryCol, parts.length),
+        measurements: getSlice(thirdCol, parts.length),
+      });
+      onResult(`EMP Study: ${colLabel(thirdCol)}`, toolId, data);
+      return;
+    }
+    case "variables-sampling": {
+      const aql = reqNum(extra.aqlPct ?? "0.01", "AQL (proportion, e.g. 0.01)");
+      const ltpd = reqNum(extra.rqlPct ?? "0.05", "LTPD/RQL (proportion, e.g. 0.05)");
+      const alpha = Number(extra.alpha ?? "0.05") || 0.05;
+      const beta = Number(extra.beta ?? "0.10") || 0.10;
+      const data = await postStat<Record<string, unknown>>("/api/quality/variables-sampling", {
+        aql,
+        ltpd,
+        alpha,
+        beta,
+      });
+      onResult(`Variables Acceptance Sampling (AQL=${aql}, LTPD=${ltpd})`, toolId, data);
+      return;
+    }
+    case "crow-amsaa": {
+      const endTime = extra.endTime?.trim() ? Number(extra.endTime) : null;
+      const data = await postStat<Record<string, unknown>>("/api/reliability/crow-amsaa", {
+        failure_times: getSlice(primaryCol),
+        end_time: endTime !== null && Number.isFinite(endTime) ? endTime : null,
+      });
+      onResult(`Crow-AMSAA Reliability Growth: ${colLabel(primaryCol)}`, toolId, data);
+      return;
+    }
+    case "ml-cart":
+    case "ml-random-forest":
+    case "ml-gradient-boosting":
+    case "ml-automl": {
+      if (multiCols.length < 1) throw new Error("Select at least 1 predictor column.");
+      const modelKind =
+        toolId === "ml-cart"
+          ? "cart"
+          : toolId === "ml-random-forest"
+            ? "random_forest"
+            : toolId === "ml-gradient-boosting"
+              ? "gradient_boosting"
+              : "automl";
+      const y = getSlice(primaryCol);
+      const data = await postStat<Record<string, unknown>>("/api/predictive/run", {
+        model_kind: modelKind,
+        task: extra.mlTask ?? "regression",
+        y,
+        xs: multiCols.map((id) => ({ name: colLabel(id), values: getSlice(id, y.length) })),
+        seed: Number(extra.seed ?? "42") || 42,
+        n_estimators: Math.max(10, Number(extra.nEstimators ?? "100") || 100),
+        max_depth: Math.max(1, Number(extra.maxDepth ?? "4") || 4),
+      });
+      onResult(`${EXPANDED_TOOL_TITLES[toolId]}: ${colLabel(primaryCol)}`, toolId, data);
+      return;
+    }
   }
 }
 
@@ -1430,9 +1626,28 @@ export const ExpandedToolFields: React.FC<{ ctx: ExpandedPanelContext }> = ({ ct
         toolId === "rel-probit" ||
         toolId === "rel-life-regression" ||
         toolId === "rel-alt" ||
-        toolId === "rel-warranty") &&
+        toolId === "rel-warranty" ||
+        toolId === "anom" ||
+        toolId === "pairwise-differences" ||
+        toolId === "pairwise-slopes" ||
+        toolId === "cross-tab" ||
+        toolId === "spc-diagnostic" ||
+        toolId === "capability-bw" ||
+        toolId === "emp-crossed") &&
         colSlot(
-          toolId === "fitted-line" || toolId === "orthogonal-regression"
+          toolId === "anom"
+            ? "Factor:"
+            : toolId === "pairwise-differences" || toolId === "pairwise-slopes"
+              ? "Second Variable (Y):"
+              : toolId === "cross-tab"
+                ? "Columns variable:"
+                : toolId === "spc-diagnostic"
+                  ? "Subgroup sizes column:"
+                  : toolId === "capability-bw"
+                    ? "Subgroup ID column:"
+                    : toolId === "emp-crossed"
+                      ? "Operators:"
+                      : toolId === "fitted-line" || toolId === "orthogonal-regression"
             ? "Predictor (X):"
             : toolId === "ts-ccf"
               ? "Second Series (Y):"
@@ -1480,7 +1695,7 @@ export const ExpandedToolFields: React.FC<{ ctx: ExpandedPanelContext }> = ({ ct
         </>
       )}
 
-      {(toolId === "two-way-anova" || (toolId === "friedman" && extra.friedmanMode === "stacked") || toolId === "attribute-agreement" || toolId === "gage-rr-nested" || toolId === "equiv-crossover-2x2" || toolId === "mv-correspondence" || toolId === "rel-probit" || toolId === "rel-alt") &&
+      {(toolId === "two-way-anova" || (toolId === "friedman" && extra.friedmanMode === "stacked") || toolId === "attribute-agreement" || toolId === "gage-rr-nested" || toolId === "equiv-crossover-2x2" || toolId === "mv-correspondence" || toolId === "rel-probit" || toolId === "rel-alt" || toolId === "emp-crossed") &&
         colSlot(
           toolId === "two-way-anova"
             ? "Factor B:"
@@ -1523,13 +1738,20 @@ export const ExpandedToolFields: React.FC<{ ctx: ExpandedPanelContext }> = ({ ct
         (toolId === "friedman" && extra.friedmanMode !== "stacked") ||
         toolId === "mv-pca" ||
         toolId === "mv-kmeans" ||
-        toolId === "attribute-agreement") &&
+        toolId === "attribute-agreement" ||
+        toolId === "covariance" ||
+        toolId === "item-analysis" ||
+        toolId === "best-subsets" ||
+        toolId === "ml-cart" ||
+        toolId === "ml-random-forest" ||
+        toolId === "ml-gradient-boosting" ||
+        toolId === "ml-automl") &&
         colSlot(
           toolId === "attribute-agreement"
             ? "Known Standard column (optional):"
             : toolId === "equiv-crossover-2x2"
               ? "Sequence column:"
-              : toolId === "binary-logistic" || toolId === "poisson-regression" || toolId === "ordinal-logistic" || toolId === "nominal-logistic" || toolId === "pls-regression" || toolId === "mv-discriminant" || toolId === "rel-cox" || toolId === "rel-life-regression"
+              : toolId === "binary-logistic" || toolId === "poisson-regression" || toolId === "ordinal-logistic" || toolId === "nominal-logistic" || toolId === "pls-regression" || toolId === "mv-discriminant" || toolId === "rel-cox" || toolId === "rel-life-regression" || toolId === "best-subsets" || toolId === "ml-cart" || toolId === "ml-random-forest" || toolId === "ml-gradient-boosting" || toolId === "ml-automl"
                 ? "Predictors:"
                 : toolId === "glm"
                   ? "Factors (categorical):"
@@ -2181,6 +2403,65 @@ export const ExpandedToolFields: React.FC<{ ctx: ExpandedPanelContext }> = ({ ct
             </select>
           </div>
           {numInput("Confidence level (%):", "confidence", "95")}
+        </div>
+      )}
+
+      {toolId === "anom" && (
+        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
+          {numInput("Significance Level (α):", "alpha", "0.05")}
+        </div>
+      )}
+
+      {toolId === "best-arima" && (
+        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
+          {numInput("Forecast Horizon:", "horizon", "6")}
+        </div>
+      )}
+
+      {toolId === "spc-diagnostic" && (
+        <div className="field-row">
+          <label>Chart Diagnostic Type:</label>
+          <select className="mt-select" value={extra.diagMode ?? "p"} onChange={(e) => setExtraVal("diagMode", e.target.value)}>
+            <option value="p">P Chart Diagnostic (Binomial Overdispersion)</option>
+            <option value="u">U Chart Diagnostic (Poisson Overdispersion)</option>
+          </select>
+        </div>
+      )}
+
+      {toolId === "capability-bw" && (
+        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
+          {numInput("Lower Spec (LSL):", "lsl")}
+          {numInput("Upper Spec (USL):", "usl")}
+        </div>
+      )}
+
+      {toolId === "variables-sampling" && (
+        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
+          {numInput("AQL (proportion):", "aqlPct", "0.01")}
+          {numInput("LTPD / RQL (proportion):", "rqlPct", "0.05")}
+          {numInput("Producer's Risk (α):", "alpha", "0.05")}
+          {numInput("Consumer's Risk (β):", "beta", "0.10")}
+        </div>
+      )}
+
+      {toolId === "crow-amsaa" && (
+        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
+          {numInput("End Time T (optional):", "endTime")}
+        </div>
+      )}
+
+      {(toolId === "ml-cart" || toolId === "ml-random-forest" || toolId === "ml-gradient-boosting" || toolId === "ml-automl") && (
+        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
+          <div className="field-row">
+            <label>Task Type:</label>
+            <select className="mt-select" value={extra.mlTask ?? "regression"} onChange={(e) => setExtraVal("mlTask", e.target.value)}>
+              <option value="regression">Regression (Numeric Target)</option>
+              <option value="classification">Classification (Categorical Target)</option>
+            </select>
+          </div>
+          {numInput("Random Seed:", "seed", "42")}
+          {toolId !== "ml-cart" && numInput("Number of Trees:", "nEstimators", "100")}
+          {numInput("Max Tree Depth:", "maxDepth", "4")}
         </div>
       )}
     </>

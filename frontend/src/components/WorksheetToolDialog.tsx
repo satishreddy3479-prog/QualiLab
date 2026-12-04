@@ -26,6 +26,12 @@ const TITLES: Record<string, string> = {
   "data-subset": "Data — Subset / Filter Worksheet",
   "data-split": "Data — Split Worksheet by Group",
   "data-recode": "Data — Recode Values",
+  "data-transpose": "Data — Transpose Columns",
+  "data-rank": "Data — Rank Values",
+  "data-concat": "Data — Concatenate Columns",
+  "data-merge": "Data — Merge Worksheets",
+  "data-stack-ws": "Data — Stack Worksheets",
+  "data-datetime-extract": "Data — Extract Date/Time Component",
   "calc-patterned": "Calc — Make Patterned Data",
   "calc-random": "Calc — Random Data",
   "calc-expression": "Calc — Calculator",
@@ -328,6 +334,47 @@ export const WorksheetToolDialog: React.FC<Props> = ({
           writeSingleCol(targetColId, `${srcCol.name || srcCol.id}_Recoded`, res.values, res.type === "text" ? "text" : "numeric");
           onStatus(`Recoded ${srcCol.id} into ${targetColId}.`);
         }
+      } else if (toolId === "data-transpose") {
+        const cols = worksheet.columns.filter((c) => selectedCols.includes(c.id));
+        if (cols.length === 0) throw new Error("Select at least one column to transpose.");
+        const res = await postStat<{ columns: string[][]; names: string[] }>("/api/data/transpose", {
+          columns: cols.map((c) => trimTrailing(c.values)),
+          names: cols.map((c) => c.name || c.id),
+        });
+        const newCols = res.columns.map((vals, i) => ({
+          name: res.names[i] || `T${i + 1}`,
+          type: (i === 0 ? "text" : "numeric") as "text" | "numeric",
+          values: vals,
+        }));
+        onAddPopulatedWorksheet(`${worksheet.name} (Transposed)`, newCols);
+        onStatus(`Transposed ${cols.length} column(s) into a new worksheet.`);
+      } else if (toolId === "data-rank") {
+        const srcCol = worksheet.columns.find((c) => c.id === primaryCol);
+        if (!srcCol) throw new Error("Select a numeric column to rank.");
+        const res = await postStat<{ values: string[] }>("/api/data/rank", {
+          values: trimTrailing(srcCol.values),
+          descending: false,
+        });
+        writeSingleCol(targetColId, `Rank_${srcCol.name || srcCol.id}`, res.values, "numeric");
+        onStatus(`Stored ranks of ${srcCol.id} in ${targetColId}.`);
+      } else if (toolId === "data-concat") {
+        const cols = worksheet.columns.filter((c) => selectedCols.includes(c.id));
+        if (cols.length < 2) throw new Error("Select 2 or more columns to concatenate.");
+        const res = await postStat<{ values: string[] }>("/api/data/concatenate", {
+          columns: cols.map((c) => trimTrailing(c.values)),
+          separator: recodeDefaultTo || "-",
+        });
+        writeSingleCol(targetColId, "Concatenated", res.values, "text");
+        onStatus(`Concatenated ${cols.length} columns into ${targetColId}.`);
+      } else if (toolId === "data-datetime-extract") {
+        const srcCol = worksheet.columns.find((c) => c.id === primaryCol);
+        if (!srcCol) throw new Error("Select a Date/Time column.");
+        const res = await postStat<{ values: string[] }>("/api/data/datetime-extract", {
+          values: trimTrailing(srcCol.values),
+          component: recodeDefaultTo || "year",
+        });
+        writeSingleCol(targetColId, `${srcCol.name || srcCol.id}_${recodeDefaultTo || "year"}`, res.values, (recodeDefaultTo || "year") === "weekday" ? "text" : "numeric");
+        onStatus(`Extracted ${recodeDefaultTo || "year"} from ${srcCol.id} into ${targetColId}.`);
       } else if (toolId === "calc-patterned") {
         const res = await postStat<{ values: number[] }>("/api/calc/patterned", {
           start: Number(startVal),
@@ -555,7 +602,7 @@ export const WorksheetToolDialog: React.FC<Props> = ({
         </div>
 
         <div className="mt-dialog-body" style={{ gridTemplateColumns: toolId.startsWith("doe-create") || toolId === "calc-patterned" || toolId === "calc-random" ? "1fr" : "215px 1fr" }}>
-          {(toolId === "data-stack" || toolId === "data-unstack" || toolId === "data-sort" || toolId === "data-subset" || toolId === "data-split" || toolId === "data-recode" || toolId === "calc-expression") && (
+          {(toolId === "data-stack" || toolId === "data-unstack" || toolId === "data-sort" || toolId === "data-subset" || toolId === "data-split" || toolId === "data-recode" || toolId === "data-transpose" || toolId === "data-rank" || toolId === "data-concat" || toolId === "data-datetime-extract" || toolId === "calc-expression") && (
             <div className="col-listbox">
               {populatedCols.map((c) => (
                 <button
@@ -689,6 +736,48 @@ export const WorksheetToolDialog: React.FC<Props> = ({
               </div>
             )}
 
+            {(toolId === "data-transpose" || toolId === "data-concat") && (
+              <>
+                <div className="field-row">
+                  <label>Selected Columns ({selectedCols.length}):</label>
+                  <input className="mt-input" readOnly value={selectedCols.join(", ") || "Click columns on the left"} />
+                </div>
+                {toolId === "data-concat" && (
+                  <div className="field-row">
+                    <label>Separator (default &quot;-&quot;):</label>
+                    <input className="mt-input" value={recodeDefaultTo} onChange={(e) => setRecodeDefaultTo(e.target.value)} placeholder="- or space" />
+                  </div>
+                )}
+              </>
+            )}
+
+            {toolId === "data-rank" && (
+              <div className="field-row">
+                <label>Column to Rank:</label>
+                <input className="mt-input" readOnly value={primaryCol} />
+              </div>
+            )}
+
+            {toolId === "data-datetime-extract" && (
+              <>
+                <div className="field-row">
+                  <label>Date/Time Column:</label>
+                  <input className="mt-input" readOnly value={primaryCol} />
+                </div>
+                <div className="field-row">
+                  <label>Component to Extract:</label>
+                  <select className="mt-select" value={recodeDefaultTo || "year"} onChange={(e) => setRecodeDefaultTo(e.target.value)}>
+                    <option value="year">Year</option>
+                    <option value="month">Month</option>
+                    <option value="day">Day</option>
+                    <option value="weekday">Weekday</option>
+                    <option value="hour">Hour</option>
+                    <option value="minute">Minute</option>
+                  </select>
+                </div>
+              </>
+            )}
+
             {toolId === "data-recode" && (
               <>
                 <div className="field-row">
@@ -815,7 +904,7 @@ export const WorksheetToolDialog: React.FC<Props> = ({
               </>
             )}
 
-            {(toolId === "data-recode" || toolId === "calc-patterned" || toolId === "calc-random" || toolId === "calc-expression") && (
+            {(toolId === "data-recode" || toolId === "data-rank" || toolId === "data-concat" || toolId === "data-datetime-extract" || toolId === "calc-patterned" || toolId === "calc-random" || toolId === "calc-expression") && (
               <div className="field-row">
                 <label>Store result in column:</label>
                 <select className="mt-select" value={targetColId} onChange={(e) => setTargetColId(e.target.value)}>

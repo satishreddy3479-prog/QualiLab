@@ -5,6 +5,11 @@ export interface WorksheetColumn {
   name: string;
   type: ColumnType;
   values: string[];
+  formula?: string;
+  description?: string;
+  hidden?: boolean;
+  valueOrder?: string[];
+  displayFormat?: "auto" | "integer" | "decimal" | "exponential" | "currency" | "percentage" | "date" | "time" | "elapsed" | "text";
 }
 
 export interface Worksheet {
@@ -116,6 +121,25 @@ export type AnalysisToolId =
   | "rel-alt"
   | "rel-warranty"
   | "doe-analyze-mixture"
+  | "covariance"
+  | "best-subsets"
+  | "anom"
+  | "item-analysis"
+  | "cross-tab"
+  | "best-arima"
+  | "pairwise-averages"
+  | "pairwise-differences"
+  | "pairwise-slopes"
+  | "spc-diagnostic"
+  | "johnson-transform"
+  | "capability-bw"
+  | "emp-crossed"
+  | "variables-sampling"
+  | "crow-amsaa"
+  | "ml-cart"
+  | "ml-random-forest"
+  | "ml-gradient-boosting"
+  | "ml-automl"
   | "calc-output";
 
 export type CalcRandomDistKey =
@@ -189,6 +213,12 @@ export type WorksheetToolId =
   | "data-subset"
   | "data-split"
   | "data-recode"
+  | "data-transpose"
+  | "data-rank"
+  | "data-concat"
+  | "data-merge"
+  | "data-stack-ws"
+  | "data-datetime-extract"
   | "doe-create-factorial"
   | "doe-create-rsm"
   | "doe-create-taguchi"

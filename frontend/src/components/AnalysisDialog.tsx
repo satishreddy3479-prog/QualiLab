@@ -227,12 +227,40 @@ export const AnalysisDialog: React.FC<DialogProps> = ({
     return c.name.trim() || formatColumnBadge(c);
   };
 
+  const parseRowSpec = (spec: string, maxLen: number): Set<number> => {
+    const indices = new Set<number>();
+    for (const part of spec.split(/[,\s]+/)) {
+      const p = part.trim();
+      if (!p) continue;
+      const rangeMatch = p.match(/^(\d+)\s*[-:]\s*(\d+)$/);
+      if (rangeMatch) {
+        const start = Math.max(1, Number(rangeMatch[1]));
+        const end = Math.min(maxLen, Number(rangeMatch[2]));
+        for (let r = start; r <= end; r++) indices.add(r - 1);
+      } else if (/^\d+$/.test(p)) {
+        const r = Number(p);
+        if (r >= 1 && r <= maxLen) indices.add(r - 1);
+      }
+    }
+    return indices;
+  };
+
   const getSlice = (id: string, targetLen?: number): string[] => {
     const c = colById(id);
     if (!c) return [];
-    const trimmed = trimTrailingEmpty(c.values);
+    let rawValues = c.values;
+    const rowMode = effectiveSubState.dataRowMode;
+    const rowRange = String(effectiveSubState.dataRowRange ?? "").trim();
+    if ((rowMode === "include" || rowMode === "range" || rowMode === "exclude" || rowMode === "exclude-range") && rowRange) {
+      const selected = parseRowSpec(rowRange, rawValues.length);
+      if (selected.size > 0) {
+        const isExclude = rowMode === "exclude" || rowMode === "exclude-range";
+        rawValues = rawValues.filter((_, idx) => (isExclude ? !selected.has(idx) : selected.has(idx)));
+      }
+    }
+    const trimmed = trimTrailingEmpty(rawValues);
     if (targetLen == null) return trimmed;
-    const out = c.values.slice(0, targetLen);
+    const out = rawValues.slice(0, targetLen);
     while (out.length < targetLen) out.push("");
     return out;
   };

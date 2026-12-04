@@ -152,12 +152,22 @@ function generateFillSequence(seed: string[], targetLen: number): string[] {
   return Array.from({ length: targetLen }, (_, idx) => seed[idx % seed.length]);
 }
 
-function formatCellDisplay(raw: string, colType: ColumnType, decimals?: number): string {
-  if (decimals === undefined || colType !== "numeric") return raw;
+function formatCellDisplay(
+  raw: string,
+  colType: ColumnType,
+  decimals?: number,
+  displayFormat?: string
+): string {
+  if (colType !== "numeric") return raw;
   const s = raw.trim();
   if (s === "" || s === "*") return raw;
   const num = Number(s);
   if (!Number.isFinite(num)) return raw;
+  if (displayFormat === "currency") return "$" + num.toFixed(decimals ?? 2);
+  if (displayFormat === "percentage") return (num * 100).toFixed(decimals ?? 1) + "%";
+  if (displayFormat === "exponential") return num.toExponential(decimals ?? 3);
+  if (displayFormat === "integer") return Math.round(num).toString();
+  if (decimals === undefined) return raw;
   return num.toFixed(decimals);
 }
 
@@ -1210,6 +1220,35 @@ export const WorksheetGrid: React.FC<{
         </div>
       )}
 
+      {activeWs.columns.some((c) => c.hidden) && (
+        <div
+          style={{
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "space-between",
+            padding: "4px 10px",
+            background: "#f8fafc",
+            borderBottom: "1px solid #e2e8f0",
+            fontSize: 11.5,
+            color: "#475569",
+          }}
+        >
+          <span>{activeWs.columns.filter((c) => c.hidden).length} column(s) hidden</span>
+          <button
+            type="button"
+            className="tool-btn compact"
+            onClick={() =>
+              onUpdateWorksheet({
+                ...activeWs,
+                columns: activeWs.columns.map((c) => ({ ...c, hidden: false })),
+              })
+            }
+          >
+            Unhide All
+          </button>
+        </div>
+      )}
+
       <div className="grid-scroll" ref={gridScrollRef}>
         <table className="ws-table">
           <thead>
@@ -1233,6 +1272,7 @@ export const WorksheetGrid: React.FC<{
                 </button>
               </th>
               {activeWs.columns.map((col, cIdx) => {
+                if (col.hidden) return null;
                 const w = getColWidth(col.id);
                 const isFrozen = cIdx < frozenCols;
                 return (
@@ -1304,6 +1344,7 @@ export const WorksheetGrid: React.FC<{
                 Name
               </th>
               {activeWs.columns.map((col, cIdx) => {
+                if (col.hidden) return null;
                 const w = getColWidth(col.id);
                 const isFrozen = cIdx < frozenCols;
                 const isNameEditing = editingCell?.c === cIdx && editingCell?.r === -1;
@@ -1412,6 +1453,7 @@ export const WorksheetGrid: React.FC<{
                   {rIdx + 1}
                 </td>
                 {activeWs.columns.map((col, cIdx) => {
+                  if (col.hidden) return null;
                   const w = getColWidth(col.id);
                   const isFrozen = cIdx < frozenCols;
                   const isEditing = editingCell?.c === cIdx && editingCell?.r === rIdx;
@@ -1438,7 +1480,7 @@ export const WorksheetGrid: React.FC<{
 
                   const rawVal = col.values[rIdx] ?? "";
                   const dec = activeWs.colDecimals?.[col.id];
-                  const shown = formatCellDisplay(rawVal, col.type, dec);
+                  const shown = formatCellDisplay(rawVal, col.type, dec, col.displayFormat);
 
                   return (
                     <td
@@ -1892,6 +1934,48 @@ export const WorksheetGrid: React.FC<{
           >
             Format Decimals: 4 Places
           </button>
+          <button
+            className="ws-ctx-item"
+            onClick={() => {
+              const cur = activeWs.columns[ctxMenu.colIdx];
+              const nextDesc = window.prompt(`Column Description for ${cur.id} (${cur.name || "unnamed"}):`, cur.description ?? "");
+              if (nextDesc !== null) {
+                onUpdateWorksheet({
+                  ...activeWs,
+                  columns: activeWs.columns.map((c, idx) => (idx === ctxMenu.colIdx ? { ...c, description: nextDesc } : c)),
+                }, true);
+              }
+              setCtxMenu(null);
+            }}
+          >
+            Column Description...
+          </button>
+          <button
+            className="ws-ctx-item"
+            onClick={() => {
+              onUpdateWorksheet({
+                ...activeWs,
+                columns: activeWs.columns.map((c, idx) => (idx === ctxMenu.colIdx ? { ...c, hidden: !c.hidden } : c)),
+              }, true);
+              setCtxMenu(null);
+            }}
+          >
+            {activeWs.columns[ctxMenu.colIdx]?.hidden ? "Unhide Column" : "Hide Column"}
+          </button>
+          {activeWs.columns.some((c) => c.hidden) && (
+            <button
+              className="ws-ctx-item"
+              onClick={() => {
+                onUpdateWorksheet({
+                  ...activeWs,
+                  columns: activeWs.columns.map((c) => ({ ...c, hidden: false })),
+                }, true);
+                setCtxMenu(null);
+              }}
+            >
+              Unhide All Columns
+            </button>
+          )}
           <div className="menu-divider" />
           <button
             className="ws-ctx-item"

@@ -1679,6 +1679,234 @@ def api_recode(req: RecodeRequest) -> dict[str, Any]:
     return {"values": values, "type": col_type, **({"warnings": warnings} if warnings else {})}
 
 
+class TransposeRequest(BaseModel):
+    columns: list[list[Any]]
+    names: list[str] | None = None
+
+
+class RankRequest(BaseModel):
+    values: list[Any]
+    descending: bool = False
+
+
+class ConcatenateRequest(BaseModel):
+    columns: list[list[Any]]
+    separator: str = ""
+
+
+class MergeWorksheetsRequest(BaseModel):
+    left: dict[str, list[Any]]
+    right: dict[str, list[Any]]
+    mode: str = "side_by_side"
+    left_key: str | None = None
+    right_key: str | None = None
+
+
+class StackWorksheetsRequest(BaseModel):
+    worksheets: list[dict[str, list[Any]]]
+
+
+class DateExtractRequest(BaseModel):
+    values: list[Any]
+    component: str = "year"
+
+
+@app.post("/api/data/transpose")
+def api_transpose(req: TransposeRequest) -> dict[str, Any]:
+    from stat_engine.data_calc.operations import transpose_columns
+    return transpose_columns(req.columns, req.names)
+
+
+@app.post("/api/data/rank")
+def api_rank(req: RankRequest) -> dict[str, Any]:
+    from stat_engine.data_calc.operations import rank_column
+    return {"values": rank_column(req.values, req.descending)}
+
+
+@app.post("/api/data/concatenate")
+def api_concatenate(req: ConcatenateRequest) -> dict[str, Any]:
+    from stat_engine.data_calc.operations import concatenate_columns
+    return {"values": concatenate_columns(req.columns, req.separator)}
+
+
+@app.post("/api/data/merge")
+def api_merge_worksheets(req: MergeWorksheetsRequest) -> dict[str, Any]:
+    from stat_engine.data_calc.operations import merge_worksheets
+    return {"columns": merge_worksheets(req.left, req.right, req.mode, req.left_key, req.right_key)}
+
+
+@app.post("/api/data/stack-worksheets")
+def api_stack_worksheets(req: StackWorksheetsRequest) -> dict[str, Any]:
+    from stat_engine.data_calc.operations import stack_worksheets
+    return {"columns": stack_worksheets(req.worksheets)}
+
+
+@app.post("/api/data/datetime-extract")
+def api_datetime_extract(req: DateExtractRequest) -> dict[str, Any]:
+    from stat_engine.data_calc.operations import extract_datetime_component
+    return {"values": extract_datetime_component(req.values, req.component)}
+
+
+class NamedColumnsRequest(BaseModel):
+    columns: list[dict[str, Any]]
+
+
+class BestSubsetsRequest(BaseModel):
+    y: list[Any]
+    y_name: str = "Y"
+    xs: list[dict[str, Any]]
+
+
+class AnomRequest(BaseModel):
+    response: list[Any]
+    factor: list[Any]
+    alpha: float = 0.05
+
+
+class PairwiseRequest(BaseModel):
+    x: list[Any]
+    y: list[Any] | None = None
+    mode: str = "averages"
+
+
+class CrossTabRequest(BaseModel):
+    rows: list[Any]
+    cols: list[Any]
+
+
+class BestArimaRequest(BaseModel):
+    values: list[Any]
+    horizon: int = 6
+
+
+class SpcDiagnosticRequest(BaseModel):
+    defects: list[Any]
+    sizes: list[Any]
+    mode: str = "p"
+
+
+class JohnsonRequest(BaseModel):
+    values: list[Any]
+
+
+class BwCapabilityRequest(BaseModel):
+    subgroups: list[list[float]]
+    lsl: float | None = None
+    usl: float | None = None
+
+
+class EmpRequest(BaseModel):
+    parts: list[Any]
+    operators: list[Any]
+    measurements: list[Any]
+
+
+class VarSamplingRequest(BaseModel):
+    aql: float = 0.01
+    ltpd: float = 0.05
+    alpha: float = 0.05
+    beta: float = 0.10
+
+
+class CrowAmsaaRequest(BaseModel):
+    failure_times: list[Any]
+    end_time: float | None = None
+
+
+class PredictiveRequest(BaseModel):
+    model_kind: str = "random_forest"
+    task: str = "regression"
+    y: list[Any]
+    xs: list[dict[str, Any]]
+    seed: int = 42
+    n_estimators: int = 100
+    max_depth: int = 4
+
+
+@app.post("/api/stats/covariance")
+def api_covariance(req: NamedColumnsRequest) -> dict[str, Any]:
+    from stat_engine.stat_parity import compute_covariance_matrix
+    return compute_covariance_matrix(req.columns)
+
+
+@app.post("/api/regression/best-subsets")
+def api_best_subsets(req: BestSubsetsRequest) -> dict[str, Any]:
+    from stat_engine.stat_parity import compute_best_subsets
+    return compute_best_subsets(req.y, req.y_name, req.xs)
+
+
+@app.post("/api/anova/anom")
+def api_anom(req: AnomRequest) -> dict[str, Any]:
+    from stat_engine.stat_parity import compute_anom_normal
+    return compute_anom_normal(req.response, req.factor, req.alpha)
+
+
+@app.post("/api/multivariate/item-analysis")
+def api_item_analysis(req: NamedColumnsRequest) -> dict[str, Any]:
+    from stat_engine.stat_parity import compute_item_analysis
+    return compute_item_analysis(req.columns)
+
+
+@app.post("/api/nonparam/pairwise")
+def api_pairwise(req: PairwiseRequest) -> dict[str, Any]:
+    from stat_engine.stat_parity import compute_pairwise_nonparam
+    return compute_pairwise_nonparam(req.x, req.y, req.mode)
+
+
+@app.post("/api/tables/cross-tab")
+def api_cross_tab(req: CrossTabRequest) -> dict[str, Any]:
+    from stat_engine.stat_parity import compute_cross_tabulation
+    return compute_cross_tabulation(req.rows, req.cols)
+
+
+@app.post("/api/timeseries/best-arima")
+def api_best_arima(req: BestArimaRequest) -> dict[str, Any]:
+    from stat_engine.stat_parity import compute_best_arima
+    return compute_best_arima(req.values, req.horizon)
+
+
+@app.post("/api/spc/diagnostic")
+def api_spc_diagnostic(req: SpcDiagnosticRequest) -> dict[str, Any]:
+    from stat_engine.quality_parity import compute_p_u_diagnostic
+    return compute_p_u_diagnostic(req.defects, req.sizes, req.mode)
+
+
+@app.post("/api/quality/johnson")
+def api_johnson(req: JohnsonRequest) -> dict[str, Any]:
+    from stat_engine.quality_parity import compute_johnson_transform
+    return compute_johnson_transform(req.values)
+
+
+@app.post("/api/capability/between-within")
+def api_bw_capability(req: BwCapabilityRequest) -> dict[str, Any]:
+    from stat_engine.quality_parity import compute_between_within_capability
+    return compute_between_within_capability(req.subgroups, req.lsl, req.usl)
+
+
+@app.post("/api/msa/emp")
+def api_emp(req: EmpRequest) -> dict[str, Any]:
+    from stat_engine.quality_parity import compute_emp_crossed
+    return compute_emp_crossed(req.parts, req.operators, req.measurements)
+
+
+@app.post("/api/quality/variables-sampling")
+def api_var_sampling(req: VarSamplingRequest) -> dict[str, Any]:
+    from stat_engine.quality_parity import compute_variables_sampling_plan
+    return compute_variables_sampling_plan(req.aql, req.ltpd, req.alpha, req.beta)
+
+
+@app.post("/api/reliability/crow-amsaa")
+def api_crow_amsaa(req: CrowAmsaaRequest) -> dict[str, Any]:
+    from stat_engine.quality_parity import compute_crow_amsaa
+    return compute_crow_amsaa(req.failure_times, req.end_time)
+
+
+@app.post("/api/predictive/run")
+def api_predictive_run(req: PredictiveRequest) -> dict[str, Any]:
+    from stat_engine.predictive_parity import run_predictive_model
+    return run_predictive_model(req.model_kind, req.y, req.xs, req.task, req.seed, req.n_estimators, req.max_depth)
+
+
 _MAX_UPLOAD_BYTES = 25 * 1024 * 1024  # 25 MB cap prevents memory exhaustion on Render 512 MB tier
 
 

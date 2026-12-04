@@ -2332,6 +2332,416 @@ export const ExpandedOutputView: React.FC<{ item: OutputItem }> = ({ item }) => 
       return <pre style={{ fontSize: 11 }}>{JSON.stringify(p, null, 2)}</pre>;
     }
 
+    case "covariance": {
+      const names = (p.names ?? []) as string[];
+      const matrix = (p.matrix ?? []) as number[][];
+      return (
+        <>
+          <div className="mt-section-title">Covariance Matrix (N = {p.n})</div>
+          <table className="mt-table">
+            <thead>
+              <tr><th></th>{names.map((nm) => <th key={nm} className="num">{nm}</th>)}</tr>
+            </thead>
+            <tbody>
+              {names.map((nm, i) => (
+                <tr key={nm}>
+                  <td style={{ fontWeight: 600 }}>{nm}</td>
+                  {matrix[i]?.map((v, j) => (
+                    <td key={j} className="num">{j <= i ? fmt(v, 5) : ""}</td>
+                  ))}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </>
+      );
+    }
+
+    case "best-subsets": {
+      const models = (p.models ?? []) as Array<{
+        vars_count: number;
+        predictors: string[];
+        r_sq_pct: number;
+        adj_r_sq_pct: number;
+        mallows_cp: number;
+        s: number;
+        bic: number;
+      }>;
+      return (
+        <>
+          <div className="mt-section-title">Best Subsets Regression: {p.response} (N = {p.n})</div>
+          <table className="mt-table">
+            <thead>
+              <tr>
+                <th className="num">Vars</th>
+                <th className="num">R-Sq (%)</th>
+                <th className="num">R-Sq(adj) (%)</th>
+                <th className="num">Mallows Cp</th>
+                <th className="num">S</th>
+                {ui.resultsDetail !== "simple" && <th className="num">BIC</th>}
+                <th>Predictors</th>
+              </tr>
+            </thead>
+            <tbody>
+              {models.map((m, idx) => (
+                <tr key={idx}>
+                  <td className="num">{m.vars_count}</td>
+                  <td className="num">{fmt(m.r_sq_pct, 2)}</td>
+                  <td className="num">{fmt(m.adj_r_sq_pct, 2)}</td>
+                  <td className="num">{fmt(m.mallows_cp, 2)}</td>
+                  <td className="num">{fmt(m.s, 4)}</td>
+                  {ui.resultsDetail !== "simple" && <td className="num">{fmt(m.bic, 2)}</td>}
+                  <td>{m.predictors.join(", ")}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </>
+      );
+    }
+
+    case "anom": {
+      const levels = (p.levels ?? []) as Array<{
+        level: string;
+        n: number;
+        mean: number;
+        ldl: number;
+        udl: number;
+        outside_limits: boolean;
+      }>;
+      return (
+        <>
+          <div className="mt-section-title">One-Way Normal ANOM (Grand Mean = {fmt(p.grand_mean, 4)}, α = {p.alpha})</div>
+          <table className="mt-table">
+            <thead>
+              <tr><th>Level</th><th className="num">N</th><th className="num">Mean</th><th className="num">LDL</th><th className="num">UDL</th><th>Status</th></tr>
+            </thead>
+            <tbody>
+              {levels.map((lv) => (
+                <tr key={lv.level}>
+                  <td>{lv.level}</td>
+                  <td className="num">{lv.n}</td>
+                  <td className="num">{fmt(lv.mean, 4)}</td>
+                  <td className="num">{fmt(lv.ldl, 4)}</td>
+                  <td className="num">{fmt(lv.udl, 4)}</td>
+                  <td style={{ color: lv.outside_limits ? "#dc2626" : "#15803d", fontWeight: 600 }}>
+                    {lv.outside_limits ? "Outside Limits" : "Within Limits"}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </>
+      );
+    }
+
+    case "item-analysis": {
+      const items = (p.items ?? []) as Array<{
+        item: string;
+        mean: number;
+        stdev: number;
+        adj_total_corr: number;
+        alpha_if_deleted: number;
+      }>;
+      return (
+        <>
+          <div className="mt-section-title">Item Analysis (Cronbach's Alpha = {fmt(p.cronbach_alpha, 4)}, N = {p.n})</div>
+          <table className="mt-table">
+            <thead>
+              <tr><th>Item</th><th className="num">Mean</th><th className="num">StDev</th><th className="num">Adj. Total Corr</th><th className="num">Alpha if Deleted</th></tr>
+            </thead>
+            <tbody>
+              {items.map((it) => (
+                <tr key={it.item}>
+                  <td>{it.item}</td>
+                  <td className="num">{fmt(it.mean, 4)}</td>
+                  <td className="num">{fmt(it.stdev, 4)}</td>
+                  <td className="num">{fmt(it.adj_total_corr, 4)}</td>
+                  <td className="num">{fmt(it.alpha_if_deleted, 4)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </>
+      );
+    }
+
+    case "pairwise-averages":
+    case "pairwise-differences":
+    case "pairwise-slopes": {
+      const vals = (p.values ?? []) as number[];
+      return (
+        <>
+          <div className="mt-section-title">{p.mode}</div>
+          <table className="mt-table">
+            <thead>
+              <tr>
+                <th className="num">Pair Count</th>
+                {p.median != null && <th className="num">Median</th>}
+                {p.median_slope != null && <th className="num">Median Slope (Theil-Sen)</th>}
+                {p.median_intercept != null && <th className="num">Median Intercept</th>}
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td className="num">{p.count}</td>
+                {p.median != null && <td className="num">{fmt(p.median, 5)}</td>}
+                {p.median_slope != null && <td className="num">{fmt(p.median_slope, 5)}</td>}
+                {p.median_intercept != null && <td className="num">{fmt(p.median_intercept, 5)}</td>}
+              </tr>
+            </tbody>
+          </table>
+          {ui.resultsDetail !== "simple" && vals.length > 0 && (
+            <div style={{ marginTop: 8, fontSize: 11.5, color: "#475569" }}>
+              Sample Values (first {Math.min(12, vals.length)}): {vals.slice(0, 12).map((v) => fmt(v, 4)).join(", ")}
+            </div>
+          )}
+        </>
+      );
+    }
+
+    case "cross-tab": {
+      const rowLvls = (p.row_levels ?? []) as string[];
+      const colLvls = (p.col_levels ?? []) as string[];
+      const counts = (p.counts ?? []) as number[][];
+      const expected = (p.expected ?? []) as number[][];
+      return (
+        <>
+          <div className="mt-section-title">Cross Tabulation (N = {p.n})</div>
+          <table className="mt-table">
+            <thead>
+              <tr><th>Row \ Col</th>{colLvls.map((c) => <th key={c} className="num">{c}</th>)}</tr>
+            </thead>
+            <tbody>
+              {rowLvls.map((r, i) => (
+                <tr key={r}>
+                  <td style={{ fontWeight: 600 }}>{r}</td>
+                  {colLvls.map((_, j) => (
+                    <td key={j} className="num">
+                      {counts[i]?.[j] ?? 0}
+                      {ui.resultsDetail !== "simple" && expected[i]?.[j] != null ? ` (${fmt(expected[i][j], 2)})` : ""}
+                    </td>
+                  ))}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          <table className="mt-table" style={{ marginTop: 8 }}>
+            <thead>
+              <tr><th className="num">Pearson Chi-Square</th><th className="num">DF</th><th className="num">P-Value</th>{p.fisher_exact_p != null && <th className="num">Fisher's Exact P</th>}</tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td className="num">{fmt(p.pearson_chi2, 4)}</td>
+                <td className="num">{p.df}</td>
+                <PCell p={p.p_value} />
+                {p.fisher_exact_p != null && <PCell p={p.fisher_exact_p} />}
+              </tr>
+            </tbody>
+          </table>
+        </>
+      );
+    }
+
+    case "best-arima": {
+      const ord = (p.best_order ?? []) as number[];
+      const fc = (p.forecasts ?? []) as number[];
+      return (
+        <>
+          <div className="mt-section-title">Best ARIMA({ord.join(", ")}) (N = {p.n})</div>
+          <table className="mt-table">
+            <thead><tr><th className="num">AICc</th><th className="num">AIC</th><th className="num">BIC</th></tr></thead>
+            <tbody><tr><td className="num">{fmt(p.aicc, 3)}</td><td className="num">{fmt(p.aic, 3)}</td><td className="num">{fmt(p.bic, 3)}</td></tr></tbody>
+          </table>
+          {fc.length > 0 && (
+            <table className="mt-table" style={{ marginTop: 8 }}>
+              <thead><tr><th className="num">Period</th><th className="num">Forecast</th></tr></thead>
+              <tbody>
+                {fc.map((val, idx) => (
+                  <tr key={idx}><td className="num">{idx + 1}</td><td className="num">{fmt(val, 4)}</td></tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+        </>
+      );
+    }
+
+    case "spc-diagnostic":
+      return (
+        <>
+          <div className="mt-section-title">{p.mode} Chart Overdispersion Diagnostic</div>
+          <table className="mt-table">
+            <thead><tr><th className="num">Subgroups</th><th className="num">Obs / Exp Ratio (σ_Z)</th><th>Overdispersed?</th><th>Recommendation</th></tr></thead>
+            <tbody>
+              <tr>
+                <td className="num">{p.subgroups}</td>
+                <td className="num">{fmt(p.observed_to_expected_ratio, 4)}</td>
+                <td style={{ fontWeight: 600, color: p.overdispersed ? "#b45309" : "#15803d" }}>{p.overdispersed ? "Yes" : "No"}</td>
+                <td>{p.recommendation}</td>
+              </tr>
+            </tbody>
+          </table>
+        </>
+      );
+
+    case "johnson-transform": {
+      const params = (p.params ?? {}) as Record<string, number>;
+      return (
+        <>
+          <div className="mt-section-title">Johnson Transformation (Best Family: {p.family})</div>
+          <table className="mt-table">
+            <thead><tr><th>Family</th><th className="num">Anderson-Darling</th>{Object.keys(params).map((k) => <th key={k} className="num">{k}</th>)}</tr></thead>
+            <tbody>
+              <tr>
+                <td style={{ fontWeight: 600 }}>{p.family}</td>
+                <td className="num">{fmt(p.ad_statistic, 4)}</td>
+                {Object.values(params).map((v, i) => <td key={i} className="num">{fmt(v, 5)}</td>)}
+              </tr>
+            </tbody>
+          </table>
+        </>
+      );
+    }
+
+    case "capability-bw":
+      return (
+        <>
+          <div className="mt-section-title">Between / Within Capability Analysis (N = {p.n})</div>
+          <table className="mt-table">
+            <thead><tr><th className="num">Mean</th><th className="num">σ(Within)</th><th className="num">σ(Between)</th><th className="num">σ(B/W)</th><th className="num">σ(Overall)</th><th className="num">Cp</th><th className="num">Cpk</th><th className="num">Pp</th><th className="num">Ppk</th></tr></thead>
+            <tbody>
+              <tr>
+                <td className="num">{fmt(p.mean, 4)}</td>
+                <td className="num">{fmt(p.sigma_within, 4)}</td>
+                <td className="num">{fmt(p.sigma_between, 4)}</td>
+                <td className="num">{fmt(p.sigma_combined_bw, 4)}</td>
+                <td className="num">{fmt(p.sigma_overall, 4)}</td>
+                <td className="num">{p.cp != null ? fmt(p.cp, 3) : "—"}</td>
+                <td className="num">{p.cpk != null ? fmt(p.cpk, 3) : "—"}</td>
+                <td className="num">{p.pp != null ? fmt(p.pp, 3) : "—"}</td>
+                <td className="num">{p.ppk != null ? fmt(p.ppk, 3) : "—"}</td>
+              </tr>
+            </tbody>
+          </table>
+        </>
+      );
+
+    case "emp-crossed":
+      return (
+        <>
+          <div className="mt-section-title">Evaluating the Measurement Process (EMP)</div>
+          <table className="mt-table">
+            <thead><tr><th className="num">ICC</th><th className="num">Attenuation Factor</th><th>Monitor Class</th><th className="num">Probable Error</th><th className="num">Var(Gage)</th><th className="num">Var(Part)</th></tr></thead>
+            <tbody>
+              <tr>
+                <td className="num" style={{ fontWeight: 700 }}>{fmt(p.icc, 4)}</td>
+                <td className="num">{fmt(p.attenuation_factor, 4)}</td>
+                <td style={{ fontWeight: 600 }}>{p.monitor_class}</td>
+                <td className="num">{fmt(p.probable_error, 4)}</td>
+                <td className="num">{fmt(p.var_gage, 6)}</td>
+                <td className="num">{fmt(p.var_part, 6)}</td>
+              </tr>
+            </tbody>
+          </table>
+        </>
+      );
+
+    case "variables-sampling":
+      return (
+        <>
+          <div className="mt-section-title">Variables Acceptance Sampling Plan</div>
+          <table className="mt-table">
+            <thead><tr><th className="num">Sample Size (n)</th><th className="num">Critical Constant (k)</th><th className="num">AQL</th><th className="num">LTPD</th><th className="num">α</th><th className="num">β</th></tr></thead>
+            <tbody>
+              <tr>
+                <td className="num" style={{ fontWeight: 700 }}>{p.sample_size_n}</td>
+                <td className="num" style={{ fontWeight: 700 }}>{fmt(p.k_critical, 4)}</td>
+                <td className="num">{p.aql}</td>
+                <td className="num">{p.ltpd}</td>
+                <td className="num">{p.alpha}</td>
+                <td className="num">{p.beta}</td>
+              </tr>
+            </tbody>
+          </table>
+        </>
+      );
+
+    case "crow-amsaa":
+      return (
+        <>
+          <div className="mt-section-title">Crow-AMSAA Reliability Growth (NHPP)</div>
+          <table className="mt-table">
+            <thead><tr><th className="num">Failures</th><th className="num">End Time (T)</th><th className="num">Shape (β)</th><th className="num">Scale (λ)</th><th className="num">MTBF (Cum)</th><th className="num">MTBF (Inst)</th><th>Trend</th></tr></thead>
+            <tbody>
+              <tr>
+                <td className="num">{p.n_failures}</td>
+                <td className="num">{fmt(p.end_time, 3)}</td>
+                <td className="num">{fmt(p.beta_shape, 4)}</td>
+                <td className="num">{fmt(p.lambda_scale, 6)}</td>
+                <td className="num">{fmt(p.mtbf_cumulative, 4)}</td>
+                <td className="num">{fmt(p.mtbf_instantaneous, 4)}</td>
+                <td style={{ fontWeight: 600 }}>{p.trend}</td>
+              </tr>
+            </tbody>
+          </table>
+        </>
+      );
+
+    case "ml-cart":
+    case "ml-random-forest":
+    case "ml-gradient-boosting":
+    case "ml-automl": {
+      const leaderboard = (p.leaderboard ?? []) as Array<{ model: string; metric_name: string; cv_score: number; cv_r2?: number; cv_folds: number }>;
+      const featImp = (p.feature_importance ?? []) as Array<{ predictor: string; importance_pct: number }>;
+      return (
+        <>
+          <div className="mt-section-title">
+            {p.model_kind} ({p.task}) — N = {p.n}, Seed = {p.seed}
+          </div>
+          {leaderboard.length > 0 ? (
+            <table className="mt-table">
+              <thead><tr><th>Model</th><th>Metric</th><th className="num">CV Score</th><th className="num">CV R²</th><th className="num">Folds</th></tr></thead>
+              <tbody>
+                {leaderboard.map((row) => (
+                  <tr key={row.model}>
+                    <td style={{ fontWeight: row.model === p.best_model ? 700 : 400 }}>{row.model}{row.model === p.best_model ? " (Best)" : ""}</td>
+                    <td>{row.metric_name}</td>
+                    <td className="num">{fmt(row.cv_score, 5)}</td>
+                    <td className="num">{row.cv_r2 != null ? fmt(row.cv_r2, 4) : "—"}</td>
+                    <td className="num">{row.cv_folds}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          ) : (
+            <table className="mt-table">
+              <thead><tr><th>Metric</th><th className="num">CV Score</th>{p.cv_r2 != null && <th className="num">CV R²</th>}<th className="num">CV Folds</th>{p.oob_score != null && <th className="num">OOB Score</th>}</tr></thead>
+              <tbody>
+                <tr>
+                  <td>{p.metric_name}</td>
+                  <td className="num">{fmt(p.cv_score, 5)}</td>
+                  {p.cv_r2 != null && <td className="num">{fmt(p.cv_r2, 4)}</td>}
+                  <td className="num">{p.cv_folds}</td>
+                  {p.oob_score != null && <td className="num">{fmt(p.oob_score, 4)}</td>}
+                </tr>
+              </tbody>
+            </table>
+          )}
+          {ui.resultsDetail !== "simple" && featImp.length > 0 && (
+            <table className="mt-table" style={{ marginTop: 8 }}>
+              <thead><tr><th>Predictor</th><th className="num">Relative Importance (%)</th></tr></thead>
+              <tbody>
+                {featImp.map((fi) => (
+                  <tr key={fi.predictor}><td>{fi.predictor}</td><td className="num">{fmt(fi.importance_pct, 2)}%</td></tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+        </>
+      );
+    }
+
     default:
       return <pre style={{ fontSize: 11 }}>{JSON.stringify(p, null, 2)}</pre>;
   }

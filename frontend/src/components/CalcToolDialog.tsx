@@ -220,6 +220,7 @@ export const CalcToolDialog: React.FC<Props> = ({
 
   // Calculator
   const [expr, setExpr] = useState<string>("C1 * 2 + 10");
+  const [assignFormula, setAssignFormula] = useState<boolean>(false);
 
   // Column & Row Statistics
   const [statKind, setStatKind] = useState<string>("mean");
@@ -382,7 +383,7 @@ export const CalcToolDialog: React.FC<Props> = ({
 
   const writeColumnsStartingAt = (
     startId: string,
-    colSpecs: { name: string; type: ColumnType; values: string[] }[]
+    colSpecs: { name: string; type: ColumnType; values: string[]; formula?: string }[]
   ) => {
     if (readOnly) {
       throw new Error("Study is finalized/locked: cannot overwrite worksheet columns.");
@@ -405,6 +406,7 @@ export const CalcToolDialog: React.FC<Props> = ({
         name: spec.name,
         type: spec.type,
         values: spec.values,
+        ...(spec.formula !== undefined ? { formula: spec.formula } : {}),
       };
     });
     const normalized = cols.map((c) => {
@@ -509,7 +511,7 @@ export const CalcToolDialog: React.FC<Props> = ({
           columns: colMap,
         });
         writeColumnsStartingAt(targetColId, [
-          { name: expr.slice(0, 16), type: res.type === "text" ? "text" : "numeric", values: res.values },
+          { name: expr.slice(0, 16), type: res.type === "text" ? "text" : "numeric", values: res.values, formula: assignFormula ? expr : undefined },
         ]);
         onStatus(`Stored expression result in ${targetColId}.`);
       } else if (toolId === "calc-col-stats") {
@@ -1105,6 +1107,10 @@ export const CalcToolDialog: React.FC<Props> = ({
                   <label>Expression:</label>
                   <input className="mt-input" value={expr} onChange={(e) => setExpr(e.target.value)} />
                 </div>
+                <label style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 12 }}>
+                  <input type="checkbox" checked={assignFormula} onChange={(e) => setAssignFormula(e.target.checked)} />
+                  Assign as a formula (auto-recalculates when source columns change)
+                </label>
                 <div>
                   <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, marginBottom: 4 }}>
                     <div className="panel-title" style={{ marginBottom: 0 }}>Functions Catalog (click to insert)</div>

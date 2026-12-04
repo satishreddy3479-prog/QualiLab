@@ -688,3 +688,174 @@ def evaluate_column_expression(
     """Safely evaluate a Minitab-style column math, lag, date, or text expression using Python AST."""
     vals, _col_type = evaluate_column_expression_with_type(expression, columns)
     return vals
+
+
+def transpose_columns(
+    columns: Sequence[Sequence[Any]],
+    col_names: Sequence[str] | None = None,
+) -> dict[str, Any]:
+    """Transpose rows and columns cleanly into new column arrays."""
+    if not columns:
+        raise ValidationError("Provide at least one column to transpose.")
+    max_len = max((len(c) for c in columns), default=0)
+    if max_len == 0:
+        raise ValidationError("Columns have zero rows to transpose.")
+    out_cols: list[list[str]] = []
+    for r in range(max_len):
+        row_vals = [str(col[r]) if r < len(col) and col[r] is not None else "" for col in columns]
+        out_cols.append(row_vals)
+    headers = [f"Row {r + 1}" for r in range(max_len)]
+    if col_names:
+        # Preserve original column names as a leading label column if provided
+        return {"columns": [[str(n) for n in col_names], *out_cols], "names": ["Variable", *headers]}
+    return {"columns": out_cols, "names": headers}
+
+
+def rank_column(
+    values: Sequence[Any],
+    descending: bool = False,
+) -> list[str]:
+    """Compute Minitab-style average-tie ranks for numeric values (preserving '*' for missing)."""
+    from scipy.stats import rankdata
+
+    valid_idx: list[int] = []
+    nums: list[float] = []
+    for i, raw in enumerate(values):
+        s = "" if raw is None else str(raw).strip()
+        if not s or s in ("*", "NA", "N/A", "#N/A"):
+            continue
+        try:
+            v = float(s)
+            if math.isfinite(v):
+                valid_idx.append(i)
+                nums.append(-v if descending else v)
+        except ValueError:
+            raise ValidationError(f"Non-numeric value '{s}' at row {i + 1} cannot be ranked.")
+    if not nums:
+        raise ValidationError("No valid numeric values found to rank.")
+    ranks = rankdata(nums, method="average")
+    out = ["*" for _ in range(len(values))]
+    for pos, r_val in zip(valid_idx, ranks):
+        out[pos] = str(int(r_val) if float(r_val).is_integer() else round(float(r_val), 4))
+    return out
+
+
+def concatenate_columns(
+    columns: Sequence[Sequence[Any]],
+    separator: str = "",
+) -> list[str]:
+    """Concatenate multiple columns row-by-row with an optional separator."""
+    if not columns:
+        raise ValidationError("Select at least one column to concatenate.")
+    max_len = max((len(c) for c in columns), default=0)
+    out: list[str] = []
+    for r in range(max_len):
+        parts = [
+            "" if r >= len(col) or col[r] is None or str(col[r]).strip() == "*" else str(col[r]).strip()
+            for col in columns
+        ]
+        joined = separator.join(parts)
+        out.append(joined)
+    return out
+
+
+def merge_worksheets(
+    left_cols: Mapping[str, Sequence[Any]],
+    right_cols: Mapping[str, Sequence[Any]],
+    mode: str = "side_by_side",
+    left_key: str | None = None,
+    right_key: str | None = None,
+) -> dict[str, list[str]]:
+    """Merge two worksheets either side-by-side or by matching key values."""
+    if not left_cols and not right_cols:
+        raise ValidationError("Provide at least one worksheet with columns to merge.")
+    if mode == "match":
+        if not left_key or left_key not in left_cols or not right_key or right_key not in right_cols:
+            raise ValidationError("Select valid matching key columns in both worksheets.")
+        l_keys = [str(v).strip() for v in left_cols[left_key]]
+        r_keys = [str(v).strip() for v in right_cols[right_key]]
+        r_lookup: dict[str, int] = {}
+        for idx, k in enumerate(r_keys):
+            if k and k not in r_lookup:
+                r_lookup[k] = idx
+        merged: dict[str, list[str]] = {
+            name: ["" if v is None else str(v) for v in vals] for name, vals in left_cols.items()
+        }
+        for r_name, r_vals in right_cols.items():
+            if r_name == right_key:
+                continue
+            out_name = r_name if r_name not in merged else f"{r_name}_2"
+            merged[out_name] = [
+                "" if (k not in r_lookup or r_lookup[k] >= len(r_vals) or r_vals[r_lookup[k]] is None)
+                else str(r_vals[r_lookup[k]])
+                for k in l_keys
+            ]
+        return merged
+
+    # Side-by-side merge
+    max_len = max(
+        max((len(v) for v in left_cols.values()), default=0),
+        max((len(v) for v in right_cols.values()), default=0),
+    )
+    merged = {
+        name: [("" if i >= len(vals) or vals[i] is None else str(vals[i])) for i in range(max_len)]
+        for name, vals in left_cols.items()
+    }
+    for r_name, r_vals in right_cols.items():
+        out_name = r_name if r_name not in merged else f"{r_name}_2"
+        merged[out_name] = [("" if i >= len(r_vals) or r_vals[i] is None else str(r_vals[i])) for i in range(max_len)]
+    return merged
+
+
+def stack_worksheets(
+    worksheets: Sequence[Mapping[str, Sequence[Any]]],
+) -> dict[str, list[str]]:
+    """Stack multiple worksheets vertically aligning by column name."""
+    if not worksheets:
+        raise ValidationError("Select at least one worksheet to stack.")
+    all_names: list[str] = []
+    for ws in worksheets:
+        for name in ws.keys():
+            if name not in all_names:
+                all_names.append(name)
+    out: dict[str, list[str]] = {name: [] for name in all_names}
+    for ws in worksheets:
+        n_rows = max((len(v) for v in ws.values()), default=0)
+        for name in all_names:
+            col = ws.get(name, [])
+            for i in range(n_rows):
+                out[name].append("" if i >= len(col) or col[i] is None else str(col[i]))
+    return out
+
+
+def extract_datetime_component(
+    values: Sequence[Any],
+    component: str = "year",
+) -> list[str]:
+    """Extract year/month/day/weekday/hour/minute from date/time strings."""
+    out: list[str] = []
+    comp = component.lower().strip()
+    for i, raw in enumerate(values):
+        s = "" if raw is None else str(raw).strip()
+        if not s or s == "*":
+            out.append("*")
+            continue
+        dt_val = _parse_datetime_cell(s, "Date/Time", i)
+        if dt_val is None:
+            out.append("*")
+            continue
+        if comp == "year":
+            out.append(str(dt_val.year))
+        elif comp == "month":
+            out.append(str(dt_val.month))
+        elif comp == "day":
+            out.append(str(dt_val.day))
+        elif comp == "weekday":
+            out.append(dt_val.strftime("%A"))
+        elif comp == "hour":
+            out.append(str(dt_val.hour))
+        elif comp == "minute":
+            out.append(str(dt_val.minute))
+        else:
+            raise ValidationError(f"Unsupported Date/Time component '{component}'.")
+    return out

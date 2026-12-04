@@ -25,13 +25,15 @@ import {
   Unlock,
 } from "lucide-react";
 import { useValidationStatus } from "./utils/chartVerification";
-import { getStat } from "./utils/api";
+import { getStat, postStat } from "./utils/api";
 import { CommandPalette, PaletteAction } from "./components/CommandPalette";
 import { GRAPH_MENU_GROUPS, GraphBuilderType, getVariationsForChart } from "./utils/graphMenu";
 import { SAMPLE_DATASETS } from "./utils/sampleDatasets";
 import { OutputCard } from "./components/OutputCard";
 import { WorksheetGrid } from "./components/WorksheetGrid";
 import { FlyoutAnchorRect, ViewportFlyout } from "./components/ViewportFlyout";
+import { GraphVariationPickerModal } from "./components/GraphVariationPickerModal";
+import { MtbCommandPane, MtbHistoryEntry } from "./components/MtbCommandPane";
 
 const AnalysisDialog = lazy(() =>
   import("./components/AnalysisDialog").then((m) => ({ default: m.AnalysisDialog }))
@@ -146,6 +148,7 @@ const STAT_CATEGORIES: { name: string; items: StatMenuItem[] }[] = [
       { label: "2 Variances...", kind: "tool", id: "variance-2sample" },
       { kind: "divider" },
       { label: "Correlation...", kind: "tool", id: "correlation" },
+      { label: "Covariance...", kind: "tool", id: "covariance" },
       { label: "Normality Test (Probability Plot)...", kind: "tool", id: "probability-plot" },
       { label: "Outlier Test (Grubbs')...", kind: "tool", id: "grubbs-outlier" },
       { label: "Goodness-of-Fit Test for Poisson...", kind: "tool", id: "poisson-gof" },
@@ -156,6 +159,7 @@ const STAT_CATEGORIES: { name: string; items: StatMenuItem[] }[] = [
     items: [
       { label: "Fitted Line Plot...", kind: "tool", id: "fitted-line" },
       { label: "Regression (Fit OLS Model / VIF)...", kind: "tool", id: "regression" },
+      { label: "Best Subsets Regression...", kind: "tool", id: "best-subsets" },
       { label: "Orthogonal Regression (Deming / TLS)...", kind: "tool", id: "orthogonal-regression" },
       { label: "Partial Least Squares (PLS)...", kind: "tool", id: "pls-regression" },
       { kind: "divider" },
@@ -169,6 +173,7 @@ const STAT_CATEGORIES: { name: string; items: StatMenuItem[] }[] = [
     name: "ANOVA",
     items: [
       { label: "One-Way ANOVA (Tukey)...", kind: "tool", id: "one-way-anova" },
+      { label: "Analysis of Means (ANOM)...", kind: "tool", id: "anom" },
       { label: "Two-Way ANOVA (Balanced)...", kind: "tool", id: "two-way-anova" },
       { label: "General Linear Model (GLM Type III)...", kind: "tool", id: "glm" },
       { label: "Fully Nested ANOVA...", kind: "tool", id: "nested-anova" },
@@ -203,6 +208,7 @@ const STAT_CATEGORIES: { name: string; items: StatMenuItem[] }[] = [
       { label: "C Chart...", kind: "tool", id: "c-chart" },
       { label: "U Chart...", kind: "tool", id: "u-chart" },
       { label: "Laney P' / U' Chart...", kind: "tool", id: "laney-attribute" },
+      { label: "P / U Chart Diagnostic...", kind: "tool", id: "spc-diagnostic" },
       { kind: "divider" },
       { label: "EWMA Chart...", kind: "tool", id: "ewma-chart" },
       { label: "CUSUM Chart...", kind: "tool", id: "cusum-chart" },
@@ -217,8 +223,10 @@ const STAT_CATEGORIES: { name: string; items: StatMenuItem[] }[] = [
       { label: "Run Chart...", kind: "tool", id: "run-chart" },
       { label: "Pareto Chart...", kind: "tool", id: "pareto-chart" },
       { label: "Individual Distribution Identification...", kind: "tool", id: "identify-dist" },
+      { label: "Johnson Transformation...", kind: "tool", id: "johnson-transform" },
       { kind: "divider" },
       { label: "Capability Analysis (Normal)...", kind: "tool", id: "capability-normal" },
+      { label: "Capability Analysis (Between/Within)...", kind: "tool", id: "capability-bw" },
       { label: "Capability Analysis (Nonnormal)...", kind: "tool", id: "capability-nonnormal" },
       { label: "Capability Sixpack (Normal)...", kind: "tool", id: "capability-sixpack" },
       { label: "Tolerance Intervals (Normal/Nonnormal)...", kind: "tool", id: "tolerance-interval" },
@@ -226,9 +234,11 @@ const STAT_CATEGORIES: { name: string; items: StatMenuItem[] }[] = [
       { label: "Type 1 Gage Study...", kind: "tool", id: "type1-gage" },
       { label: "Gage Linearity and Bias Study...", kind: "tool", id: "gage-linearity-bias" },
       { label: "Gage R&R Study (Crossed ANOVA)...", kind: "tool", id: "gage-rr" },
+      { label: "Evaluate Measurement Process (EMP)...", kind: "tool", id: "emp-crossed" },
       { label: "Gage R&R Study (Nested ANOVA)...", kind: "tool", id: "gage-rr-nested" },
       { label: "Attribute Agreement Analysis...", kind: "tool", id: "attribute-agreement" },
       { label: "Acceptance Sampling by Attributes...", kind: "tool", id: "acceptance-sampling" },
+      { label: "Acceptance Sampling by Variables...", kind: "tool", id: "variables-sampling" },
     ],
   },
   {
@@ -241,6 +251,7 @@ const STAT_CATEGORIES: { name: string; items: StatMenuItem[] }[] = [
       { label: "Regression with Life Data...", kind: "tool", id: "rel-life-regression" },
       { label: "Cox Regression...", kind: "tool", id: "rel-cox" },
       { label: "Probit Analysis...", kind: "tool", id: "rel-probit" },
+      { label: "Repairable System Growth (Crow-AMSAA)...", kind: "tool", id: "crow-amsaa" },
     ],
   },
   {
@@ -248,6 +259,7 @@ const STAT_CATEGORIES: { name: string; items: StatMenuItem[] }[] = [
     items: [
       { label: "Principal Components...", kind: "tool", id: "mv-pca" },
       { label: "Factor Analysis (PC / ML)...", kind: "tool", id: "mv-factor" },
+      { label: "Item Analysis (Cronbach's Alpha)...", kind: "tool", id: "item-analysis" },
       { label: "Cluster Variables (Hierarchical)...", kind: "tool", id: "mv-var-cluster" },
       { label: "Cluster K-Means...", kind: "tool", id: "mv-kmeans" },
       { label: "Discriminant Analysis (LDA / QDA)...", kind: "tool", id: "mv-discriminant" },
@@ -267,6 +279,7 @@ const STAT_CATEGORIES: { name: string; items: StatMenuItem[] }[] = [
       { label: "Autocorrelation & Partial Autocorrelation...", kind: "tool", id: "ts-acf-pacf" },
       { label: "Cross Correlation (CCF)...", kind: "tool", id: "ts-ccf" },
       { label: "Augmented Dickey-Fuller Test...", kind: "tool", id: "ts-adf" },
+      { label: "Forecast with Best ARIMA Model...", kind: "tool", id: "best-arima" },
       { label: "ARIMA / SARIMA...", kind: "tool", id: "ts-arima" },
     ],
   },
@@ -275,6 +288,7 @@ const STAT_CATEGORIES: { name: string; items: StatMenuItem[] }[] = [
     items: [
       { label: "Tally Individual Variables...", kind: "tool", id: "tally" },
       { label: "Chi-Square Test for Association...", kind: "tool", id: "chi-square" },
+      { label: "Cross Tabulation and Chi-Square...", kind: "tool", id: "cross-tab" },
       { label: "Chi-Square Goodness-of-Fit (One Variable)...", kind: "tool", id: "chi-square-gof" },
     ],
   },
@@ -288,6 +302,10 @@ const STAT_CATEGORIES: { name: string; items: StatMenuItem[] }[] = [
       { label: "Mood's Median Test...", kind: "tool", id: "moods-median" },
       { label: "Friedman...", kind: "tool", id: "friedman" },
       { label: "Runs Test...", kind: "tool", id: "runs-test" },
+      { kind: "divider" },
+      { label: "Pairwise Averages (Walsh)...", kind: "tool", id: "pairwise-averages" },
+      { label: "Pairwise Differences...", kind: "tool", id: "pairwise-differences" },
+      { label: "Pairwise Slopes (Theil-Sen)...", kind: "tool", id: "pairwise-slopes" },
     ],
   },
   {
@@ -304,6 +322,15 @@ const STAT_CATEGORIES: { name: string; items: StatMenuItem[] }[] = [
     items: [
       { label: "Sample Size for Estimation...", kind: "tool", id: "power-estimation" },
       { label: "Power & Sample Size (Z, t, Prop, ANOVA)...", kind: "tool", id: "power-calculate" },
+    ],
+  },
+  {
+    name: "Predictive Analytics (Deterministic ML)",
+    items: [
+      { label: "CART® Decision Tree (Reg / Class)...", kind: "tool", id: "ml-cart" },
+      { label: "Random Forests® (OOB & CV)...", kind: "tool", id: "ml-random-forest" },
+      { label: "TreeNet® Gradient Boosting...", kind: "tool", id: "ml-gradient-boosting" },
+      { label: "Automated Model Comparison (CV)...", kind: "tool", id: "ml-automl" },
     ],
   },
 ];
@@ -421,6 +448,10 @@ export const App: React.FC = () => {
   });
   const [isDirty, setIsDirty] = useState<boolean>(false);
   const [showNavigator, setShowNavigator] = useState<boolean>(true);
+  const [showCmdPane, setShowCmdPane] = useState<boolean>(false);
+  const [mtbHistory, setMtbHistory] = useState<MtbHistoryEntry[]>([]);
+  const [pendingGraphPicker, setPendingGraphPicker] = useState<GraphBuilderType | null>(null);
+  const [navOutputSort, setNavOutputSort] = useState<"oldest" | "newest" | "name">("oldest");
   const [navCollapsed, setNavCollapsed] = useState<{
     datasets: boolean;
     analyses: boolean;
@@ -674,6 +705,8 @@ export const App: React.FC = () => {
     };
   }, []);
 
+  const recalcBusyRef = React.useRef<boolean>(false);
+
   const handleUpdateWorksheet = (updated: Worksheet, recordHistory = true) => {
     if (guardStudyLock("edit worksheet data")) return;
     setWorksheets((prev) => {
@@ -688,6 +721,46 @@ export const App: React.FC = () => {
       return prev.map((w) => (w.id === updated.id ? updated : w));
     });
     setIsDirty(true);
+
+    const formulaCols = updated.columns.filter((c) => Boolean(c.formula?.trim()));
+    if (formulaCols.length > 0 && !recalcBusyRef.current) {
+      recalcBusyRef.current = true;
+      void (async () => {
+        try {
+          const envCols = updated.columns.map((c) => ({
+            id: c.id,
+            name: c.name,
+            values: c.values,
+          }));
+          let changed = false;
+          const nextCols = [...updated.columns];
+          for (const fc of formulaCols) {
+            const res = await postStat<{ values: string[] }>("/api/calc/evaluate", {
+              expression: fc.formula,
+              columns: envCols,
+            });
+            const idx = nextCols.findIndex((c) => c.id === fc.id);
+            if (idx >= 0 && Array.isArray(res.values)) {
+              const oldJoined = nextCols[idx].values.join("\u0000");
+              const newJoined = res.values.join("\u0000");
+              if (oldJoined !== newJoined) {
+                nextCols[idx] = { ...nextCols[idx], type: "numeric", values: res.values };
+                changed = true;
+              }
+            }
+          }
+          if (changed) {
+            setWorksheets((prev) =>
+              prev.map((w) => (w.id === updated.id ? { ...w, columns: nextCols } : w))
+            );
+          }
+        } catch {
+          // Formula evaluation errors on incomplete edits are non-blocking
+        } finally {
+          recalcBusyRef.current = false;
+        }
+      })();
+    }
   };
 
   const handleUndoWs = () => {
@@ -992,6 +1065,16 @@ export const App: React.FC = () => {
       rawAudit,
     };
     setOutputs((prev) => [...prev, item]);
+    setMtbHistory((prev) => [
+      ...prev,
+      {
+        id: `mtb-${Date.now()}-${Math.random().toString(16).slice(2, 5)}`,
+        timestamp: item.timestamp,
+        command: `${toolId.toUpperCase().replace(/-/g, "")} '${targetWs.name}'; # ${title}`,
+        status: "ok",
+        note: title,
+      },
+    ]);
     if (targetWs.id !== activeWs.id) {
       setActiveWsId(targetWs.id);
     }
@@ -1204,6 +1287,163 @@ export const App: React.FC = () => {
     );
     setIsDirty(true);
   }, []);
+
+  const executeMtbCommand = async (rawCommand: string): Promise<{ ok: boolean; message: string }> => {
+    const clean = rawCommand.trim().replace(/^MTB\s*>\s*/i, "").replace(/\.$/, "").trim();
+    const parts = clean.split(";").map((s) => s.trim()).filter(Boolean);
+    const mainTokens = (parts[0] || "").split(/\s+/).filter(Boolean);
+    const verb = (mainTokens[0] || "").toUpperCase();
+    const findCol = (tok: string) => {
+      const t = tok.replace(/^['"]|['"]$/g, "");
+      return activeWs.columns.find((c) => c.id.toUpperCase() === t.toUpperCase() || c.name.toLowerCase() === t.toLowerCase());
+    };
+    const logCmd = (status: "ok" | "error", note: string) =>
+      setMtbHistory((prev) => [
+        ...prev,
+        { id: `mtb-${Date.now()}`, timestamp: new Date().toLocaleTimeString(), command: rawCommand.trim(), status, note },
+      ]);
+
+    if (verb === "HELP") {
+      const msg = "Commands: DESCRIBE C1 | CORRELATE C1 C2 | REGRESS Y X | ONEWAY Y Factor | IMR C1 | HISTOGRAM | BOXPLOT | SCATTER | RANDOM 30 C1; NORMAL 50 5 | FORMULA C3 = C1 * 2 | ERASE C3";
+      logCmd("ok", msg);
+      return { ok: true, message: msg };
+    }
+    if (verb === "HISTOGRAM" || verb === "BOXPLOT" || verb === "SCATTER") {
+      const ct = verb === "HISTOGRAM" ? "histogram" : verb === "BOXPLOT" ? "boxplot" : "scatter";
+      openGraph(ct, false, null);
+      logCmd("ok", `Opened ${ct}`);
+      return { ok: true, message: `Opened ${ct} Builder` };
+    }
+    if (verb === "ERASE") {
+      if (guardStudyLock("erase columns")) return { ok: false, message: "Study is locked." };
+      const targets = mainTokens.slice(1).map(findCol).filter((c): c is NonNullable<typeof c> => Boolean(c));
+      if (targets.length === 0) {
+        logCmd("error", "No matching columns");
+        return { ok: false, message: "Specify valid columns to erase (e.g. ERASE C3)." };
+      }
+      const ids = new Set(targets.map((c) => c.id));
+      handleUpdateWorksheet({
+        ...activeWs,
+        columns: activeWs.columns.map((c) => (ids.has(c.id) ? { ...c, values: c.values.map(() => "") } : c)),
+      });
+      logCmd("ok", `Erased ${targets.map((c) => c.id).join(", ")}`);
+      return { ok: true, message: `Erased ${targets.map((c) => c.id).join(", ")}` };
+    }
+    if (verb === "FORMULA") {
+      if (guardStudyLock("assign formula")) return { ok: false, message: "Study is locked." };
+      const eqMatch = clean.slice(verb.length).match(/^\s*([A-Za-z0-9_]+)\s*=\s*(.+)$/);
+      if (!eqMatch) {
+        logCmd("error", "Invalid FORMULA syntax");
+        return { ok: false, message: "Syntax: FORMULA C3 = C1 * 2" };
+      }
+      const targetCol = findCol(eqMatch[1]);
+      if (!targetCol) {
+        logCmd("error", `Column ${eqMatch[1]} not found`);
+        return { ok: false, message: `Column ${eqMatch[1]} not found.` };
+      }
+      const colMap: Record<string, (string | number | null)[]> = {};
+      activeWs.columns.forEach((c) => {
+        colMap[c.id] = c.values;
+        if (c.name.trim()) colMap[c.name.trim()] = c.values;
+      });
+      const res = await postStat<{ values: (string | number | null)[] }>("/api/calc/evaluate", {
+        expression: eqMatch[2],
+        columns: colMap,
+        row_count: activeWs.columns[0]?.values.length ?? 25,
+      });
+      handleUpdateWorksheet({
+        ...activeWs,
+        columns: activeWs.columns.map((c) =>
+          c.id === targetCol.id
+            ? { ...c, formula: eqMatch[2].trim(), values: res.values.map((v) => (v === null || v === undefined ? "" : String(v))) }
+            : c
+        ),
+      });
+      logCmd("ok", `Assigned formula to ${targetCol.id}`);
+      return { ok: true, message: `Assigned formula to ${targetCol.id} (${eqMatch[2].trim()})` };
+    }
+    if (verb === "RANDOM") {
+      if (guardStudyLock("generate random data")) return { ok: false, message: "Study is locked." };
+      const nRows = Math.max(2, Math.min(5000, Number(mainTokens[1]) || 30));
+      const targetCol = findCol(mainTokens[2] || "C1");
+      if (!targetCol) {
+        logCmd("error", "Target column not found");
+        return { ok: false, message: "Syntax: RANDOM 30 C1; NORMAL 50 5" };
+      }
+      const sub = (parts[1] || "NORMAL 0 1").split(/\s+/);
+      const dist = (sub[0] || "NORMAL").toLowerCase();
+      const p1 = Number(sub[1] ?? 0);
+      const p2 = Number(sub[2] ?? 1);
+      const res = await postStat<{ columns: (number | string)[][] }>("/api/calc/random-dist", {
+        distribution: dist === "uniform" ? "uniform" : "normal",
+        n_rows: nRows,
+        n_cols: 1,
+        params: dist === "uniform" ? { low: p1, high: p2 } : { mean: p1, stdev: p2 },
+      });
+      const vals = res.columns[0] || [];
+      handleUpdateWorksheet({
+        ...activeWs,
+        columns: activeWs.columns.map((c) =>
+          c.id === targetCol.id
+            ? { ...c, type: "numeric", values: Array.from({ length: Math.max(c.values.length, nRows) }, (_, i) => (vals[i] !== undefined ? String(vals[i]) : "")) }
+            : c
+        ),
+      });
+      logCmd("ok", `Generated ${nRows} rows in ${targetCol.id}`);
+      return { ok: true, message: `Generated ${nRows} ${dist} values in ${targetCol.id}` };
+    }
+    if (verb === "DESCRIBE" || verb === "IMR" || verb === "CORRELATE" || verb === "REGRESS" || verb === "ONEWAY") {
+      const cols = mainTokens.slice(1).map(findCol).filter((c): c is NonNullable<typeof c> => Boolean(c));
+      if (cols.length === 0) {
+        logCmd("error", "No valid columns specified");
+        return { ok: false, message: `Specify column IDs/names after ${verb}.` };
+      }
+      if (verb === "DESCRIBE") {
+        const res = await postStat<Record<string, unknown>>("/api/stat/descriptive", {
+          columns: cols.map((c) => ({ name: c.name || c.id, values: c.values })),
+        });
+        handleResult(`Descriptive Statistics: ${cols.map((c) => c.name || c.id).join(", ")}`, "descriptive", res);
+        return { ok: true, message: `Ran DESCRIBE on ${cols.map((c) => c.id).join(", ")}` };
+      }
+      if (verb === "IMR") {
+        const res = await postStat<Record<string, unknown>>("/api/spc/imr", {
+          name: cols[0].name || cols[0].id,
+          values: cols[0].values,
+        });
+        handleResult(`I-MR Chart of ${cols[0].name || cols[0].id}`, "imr-chart", res);
+        return { ok: true, message: `Ran I-MR on ${cols[0].id}` };
+      }
+      if (verb === "CORRELATE" && cols.length >= 2) {
+        const res = await postStat<Record<string, unknown>>("/api/stats/correlation", {
+          columns: cols.map((c) => ({ name: c.name || c.id, values: c.values })),
+        });
+        handleResult(`Correlation: ${cols.map((c) => c.name || c.id).join(", ")}`, "correlation", res);
+        return { ok: true, message: `Ran CORRELATE on ${cols.map((c) => c.id).join(", ")}` };
+      }
+      if (verb === "REGRESS" && cols.length >= 2) {
+        const res = await postStat<Record<string, unknown>>("/api/stat/regression", {
+          y: cols[0].values,
+          y_name: cols[0].name || cols[0].id,
+          xs: cols.slice(1).map((c) => ({ name: c.name || c.id, values: c.values })),
+        });
+        handleResult(`Regression: ${cols[0].name || cols[0].id} vs ${cols.slice(1).map((c) => c.name || c.id).join(", ")}`, "regression", res);
+        return { ok: true, message: `Ran REGRESS ${cols[0].id} ~ ${cols.slice(1).map((c) => c.id).join("+")}` };
+      }
+      if (verb === "ONEWAY" && cols.length >= 2) {
+        const res = await postStat<Record<string, unknown>>("/api/stat/one-way-anova", {
+          response: cols[0].values,
+          response_name: cols[0].name || cols[0].id,
+          factor: cols[1].values,
+          factor_name: cols[1].name || cols[1].id,
+        });
+        handleResult(`One-Way ANOVA: ${cols[0].name || cols[0].id} by ${cols[1].name || cols[1].id}`, "one-way-anova", res);
+        return { ok: true, message: `Ran ONEWAY ${cols[0].id} by ${cols[1].id}` };
+      }
+    }
+
+    logCmd("error", `Unsupported command: ${verb}`);
+    return { ok: false, message: `Unrecognized or incomplete command "${verb}". Type HELP for supported commands.` };
+  };
 
   const handleDeleteOutput = useCallback((id: string) => {
     if (guardStudyLockRef.current("delete output cards")) return;
@@ -1693,6 +1933,30 @@ export const App: React.FC = () => {
                     <span>Recode Values...</span>
                   </span>
                 </button>
+                <button className="menu-entry" onClick={() => openWsTool("data-transpose")}>
+                  <span className="menu-item-content">
+                    <span className="menu-icon-slot"><ToolMiniIcon id="data-stack" category="Data" /></span>
+                    <span>Transpose Columns...</span>
+                  </span>
+                </button>
+                <button className="menu-entry" onClick={() => openWsTool("data-rank")}>
+                  <span className="menu-item-content">
+                    <span className="menu-icon-slot"><ToolMiniIcon id="data-sort" category="Data" /></span>
+                    <span>Rank...</span>
+                  </span>
+                </button>
+                <button className="menu-entry" onClick={() => openWsTool("data-concat")}>
+                  <span className="menu-item-content">
+                    <span className="menu-icon-slot"><ToolMiniIcon id="data-stack" category="Data" /></span>
+                    <span>Concatenate...</span>
+                  </span>
+                </button>
+                <button className="menu-entry" onClick={() => openWsTool("data-datetime-extract")}>
+                  <span className="menu-item-content">
+                    <span className="menu-icon-slot"><ToolMiniIcon id="data-recode" category="Data" /></span>
+                    <span>Date/Time Extract...</span>
+                  </span>
+                </button>
                 <div className="menu-divider" />
                 <button
                   className="menu-entry"
@@ -2118,7 +2382,16 @@ export const App: React.FC = () => {
                                   setGraphFlyout(null);
                                 }
                               }}
-                              onClick={() => openGraph(it.id)}
+                              onClick={() => {
+                                if (hasSub) {
+                                  setOpenMenu(null);
+                                  setMenuAnchorRect(null);
+                                  setGraphFlyout(null);
+                                  setPendingGraphPicker(it.id);
+                                } else {
+                                  openGraph(it.id);
+                                }
+                              }}
                             >
                               <span className="menu-item-content">
                                 <span className="menu-icon-slot">
@@ -2224,6 +2497,18 @@ export const App: React.FC = () => {
                   <span className="menu-item-content">
                     <span className="menu-icon-slot"><ToolMiniIcon id="view-navigator" category="View" /></span>
                     <span>{showNavigator ? "Hide Navigator Pane" : "Show Navigator Pane"}</span>
+                  </span>
+                </button>
+                <button
+                  className="menu-entry"
+                  onClick={() => {
+                    setShowCmdPane((s) => !s);
+                    setOpenMenu(null);
+                  }}
+                >
+                  <span className="menu-item-content">
+                    <span className="menu-icon-slot"><ToolMiniIcon id="calc-expression" category="Calc" /></span>
+                    <span>{showCmdPane ? "✓ Command Line and History" : "Command Line and History"}</span>
                   </span>
                 </button>
                 <div className="menu-divider" />
@@ -2586,7 +2871,21 @@ export const App: React.FC = () => {
                     title={navCollapsed.analyses ? "Expand Recent Analyses" : "Minimize Recent Analyses"}
                   >
                     <span>{navCollapsed.analyses ? "▸" : "▾"} RECENT ANALYSES</span>
-                    <span className="nav-group-count">({outputs.length})</span>
+                    <span style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
+                      <span
+                        role="button"
+                        tabIndex={0}
+                        title="Sort Outputs (Oldest / Newest / Name)"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setNavOutputSort((s) => (s === "oldest" ? "newest" : s === "newest" ? "name" : "oldest"));
+                        }}
+                        style={{ fontSize: 10, padding: "1px 5px", borderRadius: 4, border: "1px solid var(--mt-border)", background: "var(--mt-surface)" }}
+                      >
+                        {navOutputSort === "oldest" ? "↑" : navOutputSort === "newest" ? "↓" : "A-Z"}
+                      </span>
+                      <span className="nav-group-count">({outputs.length})</span>
+                    </span>
                   </button>
                   {!navCollapsed.analyses && (
                     outputs.length === 0 ? (
@@ -2597,8 +2896,15 @@ export const App: React.FC = () => {
                       Array.from(new Set(outputs.map((o) => o.worksheetName))).map((wsName) => (
                         <div key={wsName} style={{ marginBottom: 4 }}>
                           <div className="nav-sub-ws">{wsName}</div>
-                          {outputs
+                          {[...outputs]
                             .filter((o) => o.worksheetName === wsName)
+                            .sort((a, b) =>
+                              navOutputSort === "newest"
+                                ? -1
+                                : navOutputSort === "name"
+                                  ? a.title.localeCompare(b.title)
+                                  : 0
+                            )
                             .map((o) => (
                               <button
                                 key={o.id}
@@ -2883,6 +3189,13 @@ export const App: React.FC = () => {
               onStatus={setStatusMsg}
             />
           </div>
+          <MtbCommandPane
+            isOpen={showCmdPane}
+            history={mtbHistory}
+            onExecute={executeMtbCommand}
+            onClearHistory={() => setMtbHistory([])}
+            onClose={() => setShowCmdPane(false)}
+          />
         </div>
       </div>
       )}
@@ -2996,6 +3309,17 @@ export const App: React.FC = () => {
                 if (ok) setShowExportDialog(false);
               });
             }}
+          />
+        )}
+
+        {pendingGraphPicker && (
+          <GraphVariationPickerModal
+            chartType={pendingGraphPicker}
+            onSelect={(ct, v) => {
+              setPendingGraphPicker(null);
+              openGraph(ct, false, v);
+            }}
+            onClose={() => setPendingGraphPicker(null)}
           />
         )}
 

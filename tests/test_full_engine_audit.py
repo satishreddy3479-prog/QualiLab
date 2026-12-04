@@ -425,6 +425,51 @@ def test_every_post_endpoint_covered_and_finite():
         "/api/calc/matrix/eigen": {"columns": [[2, 1], [1, 3]]},
         "/api/calc/matrix/arithmetic": {"columns_a": [[1, 2], [3, 4]], "op": "scalar_mul", "scalar": 2},
         "/api/export/validation-package": {"format": "json"},
+        "/api/data/transpose": {"columns": [["1", "2"], ["3", "4"]]},
+        "/api/data/rank": {"values": ["3", "1", "2"]},
+        "/api/data/concatenate": {"columns": [["A", "B"], ["1", "2"]], "separator": "-"},
+        "/api/data/merge": {
+            "left": {"K": ["1", "2"], "V1": ["a", "b"]},
+            "right": {"K": ["2"], "V2": ["20"]},
+            "mode": "match",
+            "left_key": "K",
+            "right_key": "K",
+        },
+        "/api/data/stack-worksheets": {
+            "worksheets": [
+                {"Val": ["10"]},
+                {"Val": ["20"]},
+            ]
+        },
+        "/api/data/datetime-extract": {"values": ["2026-12-04"], "component": "year"},
+        "/api/stats/covariance": {"columns": [{"name": "A", "values": [1, 2, 3, 4]}, {"name": "B", "values": [2, 4, 6, 8]}]},
+        "/api/regression/best-subsets": {
+            "y": [2, 4, 6, 8, 10],
+            "y_name": "Y",
+            "xs": [{"name": "X1", "values": [1, 2, 3, 4, 5]}, {"name": "X2", "values": [5, 3, 4, 2, 1]}],
+        },
+        "/api/anova/anom": {"response": [10, 11, 12, 20, 21, 22], "factor": ["A", "A", "A", "B", "B", "B"], "alpha": 0.05},
+        "/api/multivariate/item-analysis": {"columns": [{"name": "Q1", "values": [1, 2, 3, 4]}, {"name": "Q2", "values": [1, 2, 3, 4]}]},
+        "/api/nonparam/pairwise": {"x": [1, 2, 3, 4], "y": [2, 4, 6, 8], "mode": "slopes"},
+        "/api/tables/cross-tab": {"rows": ["A", "A", "B", "B"], "cols": ["X", "X", "Y", "Y"]},
+        "/api/timeseries/best-arima": {"values": [10, 12, 13, 15, 17, 18, 20, 22, 24, 25, 27, 29, 31], "horizon": 3},
+        "/api/spc/diagnostic": {"defects": [2, 3, 1, 4, 2], "sizes": [100, 100, 100, 100, 100], "mode": "p"},
+        "/api/quality/johnson": {"values": [1.2, 2.3, 4.1, 7.8, 12.5, 19.2, 25.0, 31.4]},
+        "/api/capability/between-within": {"subgroups": [[10.1, 10.2], [10.4, 10.5], [9.9, 10.0]], "lsl": 9.0, "usl": 11.0},
+        "/api/msa/emp": {
+            "parts": ["P1", "P1", "P2", "P2", "P1", "P1", "P2", "P2"],
+            "operators": ["O1", "O1", "O1", "O1", "O2", "O2", "O2", "O2"],
+            "measurements": [10.0, 10.1, 20.0, 20.1, 10.2, 10.1, 20.2, 20.0],
+        },
+        "/api/quality/variables-sampling": {"aql": 0.01, "ltpd": 0.05, "alpha": 0.05, "beta": 0.10},
+        "/api/reliability/crow-amsaa": {"failure_times": [10.0, 25.0, 50.0, 90.0]},
+        "/api/predictive/run": {
+            "model_kind": "cart",
+            "task": "regression",
+            "y": [2, 4, 6, 8, 10, 12, 14, 16, 18, 20],
+            "xs": [{"name": "X1", "values": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]}],
+            "seed": 42,
+        },
     }
 
     csv_file = ("test.csv", b"A,B\n1,2\n3,4\n", "text/csv")
