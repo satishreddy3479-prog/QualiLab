@@ -158,14 +158,13 @@ export function buildGraphChartOption(
           });
         }
         if (ct === "scatter" && spec.projectScatterLines && gx.length > 0 && gx.length <= 250) {
-          const baseY = Math.min(...gy, 0);
           series.push({
             name: allowScatterGroups ? `${grp} Project` : "Project Lines",
             type: "custom",
-            renderItem: (_params: any, api: any) => {
+            renderItem: (params: any, api: any) => {
               const pTop = api.coord([api.value(0), api.value(1)]);
-              const pBot = api.coord([api.value(0), baseY]);
-              return { type: "line", shape: { x1: pTop[0], y1: pTop[1], x2: pBot[0], y2: pBot[1] }, style: { stroke: color, lineWidth: 1, opacity: 0.45 } };
+              const yBottom = params.coordSys.y + params.coordSys.height;
+              return { type: "line", shape: { x1: pTop[0], y1: pTop[1], x2: pTop[0], y2: yBottom }, style: { stroke: color, lineWidth: 1, opacity: 0.45 } };
             },
             data: gx.map((x, k) => [x, gy[k]]),
             silent: true,
