@@ -588,7 +588,7 @@ export const WorkspaceApp: React.FC<WorkspaceAppProps> = ({
 
         <div className="ws-top-actions">
           <button type="button" className="ws-btn-accent" disabled={readOnly} onClick={() => setShowNewModal(true)}>
-            <Plus size={14} /> <span>New Tool / Template ({catalog ? catalog.diagrams.length + catalog.forms.length + 1 : "136"})</span>
+            <Plus size={14} /> <span>New Tool / Template ({catalog ? catalog.diagrams.length + catalog.forms.length + 1 : "160"})</span>
           </button>
           <button type="button" className="ws-tb-btn" onClick={() => setShowDataDefs(true)}>
             <Database size={14} /> <span>Data Definitions</span>
@@ -758,6 +758,69 @@ export const WorkspaceApp: React.FC<WorkspaceAppProps> = ({
 
         {/* Active Center Work Area */}
         <main className="ws-stage">
+          {project.items.length > 0 && (
+            <div className="ws-breadcrumb-bar no-print" aria-label="Workspace Breadcrumb Navigation">
+              <span className="ws-bc-scope">
+                {project.toolsOnly ? "Tools-Only" : "Roadmap"}
+              </span>
+              {!project.toolsOnly && project.phases.length > 0 && (
+                <>
+                  <span className="ws-bc-sep">/</span>
+                  <select
+                    className="ws-bc-select"
+                    aria-label="Active Phase"
+                    value={activeItem?.phaseId || targetPhaseId || project.phases[0]?.id || ""}
+                    onChange={(e) => {
+                      const nextPhId = e.target.value;
+                      setTargetPhaseId(nextPhId);
+                      const firstInPhase = project.items.find((it) => it.phaseId === nextPhId);
+                      if (firstInPhase) {
+                        onChange({ ...project, activeItemId: firstInPhase.id });
+                      }
+                    }}
+                  >
+                    {project.phases.map((ph) => (
+                      <option key={ph.id} value={ph.id}>
+                        {ph.name}
+                      </option>
+                    ))}
+                  </select>
+                </>
+              )}
+              <span className="ws-bc-sep">/</span>
+              <select
+                className="ws-bc-select ws-bc-tool"
+                aria-label="Active Tool"
+                value={activeItem?.id || ""}
+                onChange={(e) => {
+                  const chosen = project.items.find((it) => it.id === e.target.value);
+                  if (chosen) {
+                    if (chosen.phaseId) setTargetPhaseId(chosen.phaseId);
+                    onChange({ ...project, activeItemId: chosen.id });
+                  }
+                }}
+              >
+                {project.items.map((it) => {
+                  const phName = project.phases.find((p) => p.id === it.phaseId)?.name;
+                  return (
+                    <option key={it.id} value={it.id}>
+                      {phName ? `${phName}: ${it.title}` : it.title}
+                    </option>
+                  );
+                })}
+              </select>
+              {!readOnly && (
+                <button
+                  type="button"
+                  className="ws-bc-add"
+                  onClick={() => setShowNewModal(true)}
+                  title="Insert Tool or Template into Active Project (Ctrl+K)"
+                >
+                  <Plus size={12} /> Add Tool
+                </button>
+              )}
+            </div>
+          )}
           {activeItem?.kind === "diagram" && (
             <WorkspaceCanvas
               doc={activeItem}
@@ -945,7 +1008,7 @@ export const WorkspaceApp: React.FC<WorkspaceAppProps> = ({
                 {catalog && catalog.roadmaps.length > 0 && (
                   <div className="ws-blank-roadmaps">
                     <span>Start a Structured Roadmap:</span>
-                    {["dmaic", "pdca", "a3", "8d", "kaizen", "cdov"].map((rid) => {
+                    {["dmaic", "pdca", "a3", "8d", "kaizen", "cdov", "ppap", "basic"].map((rid) => {
                       const meta = catalog.roadmaps.find((r) => r.id === rid);
                       return (
                         <button

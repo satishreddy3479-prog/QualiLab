@@ -453,20 +453,25 @@ const EmbeddedChartPanel: React.FC<{ form: FormDoc }> = ({ form }) => {
       return `${x},${y}`;
     });
     return (
-      <svg viewBox="0 0 640 195" className="ws-inline-svg">
-        {items.slice(0, 6).map((it, idx) => {
-          const bh = (it.val / maxV) * 130;
-          const x = 60 + idx * 96;
-          return (
-            <g key={idx}>
-              <rect x={x} y={160 - bh} width={64} height={bh} rx={4} fill="#4F46E5" />
-              <text x={x + 32} y={154 - bh} textAnchor="middle" fontSize={10} fill="var(--mt-text)">{it.val}</text>
-              <text x={x + 32} y={176} textAnchor="middle" fontSize={10} fill="var(--mt-muted)">{it.label.slice(0, 12)}</text>
-            </g>
-          );
-        })}
-        <polyline fill="none" stroke="#EA580C" strokeWidth={2} points={pts.slice(0, 6).join(" ")} />
-      </svg>
+      <div className="ws-chart-card">
+        <svg viewBox="0 0 640 195" className="ws-inline-svg">
+          {items.slice(0, 6).map((it, idx) => {
+            const bh = (it.val / maxV) * 130;
+            const x = 60 + idx * 96;
+            const netPct = ((it.val / total) * 100).toFixed(1);
+            return (
+              <g key={idx}>
+                <rect x={x} y={160 - bh} width={64} height={bh} rx={4} fill="#4F46E5" />
+                <text x={x + 32} y={154 - bh} textAnchor="middle" fontSize={10} fill="var(--mt-text)">
+                  {tid === "ce_matrix" ? `${it.val} (${netPct}%)` : it.val}
+                </text>
+                <text x={x + 32} y={176} textAnchor="middle" fontSize={10} fill="var(--mt-muted)">{it.label.slice(0, 12)}</text>
+              </g>
+            );
+          })}
+          <polyline fill="none" stroke="#EA580C" strokeWidth={2} points={pts.slice(0, 6).join(" ")} />
+        </svg>
+      </div>
     );
   }
 

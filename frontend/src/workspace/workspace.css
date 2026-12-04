@@ -1884,3 +1884,327 @@
   background: var(--mt-border);
   margin: 2px 4px;
 }
+
+/* --- Phase 1: Minitab Breadcrumb Bar, Canvas Rulers, Show Popover & Zoom Slider --- */
+.ws-breadcrumb-bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 12px;
+  background: var(--mt-surface);
+  border-bottom: 1px solid var(--mt-border);
+  font-size: 12px;
+  flex-shrink: 0;
+}
+.ws-bc-scope {
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--mt-muted);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+.ws-bc-sep {
+  color: var(--mt-muted);
+  opacity: 0.65;
+}
+.ws-bc-select {
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--mt-text-strong);
+  font-size: 12px;
+  font-weight: 600;
+  border-radius: 6px;
+  padding: 2px 6px;
+  cursor: pointer;
+  max-width: 240px;
+}
+.ws-bc-select:hover,
+.ws-bc-select:focus {
+  border-color: var(--mt-border-strong);
+  background: var(--mt-surface-alt);
+  outline: none;
+}
+.ws-bc-tool {
+  color: var(--mt-accent);
+}
+.ws-bc-add {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 9px;
+  border-radius: 6px;
+  border: 1px solid var(--mt-border-strong);
+  background: var(--mt-surface-alt);
+  color: var(--mt-text);
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.ws-bc-add:hover {
+  border-color: var(--mt-accent);
+  color: var(--mt-accent);
+}
+.ws-artboard-grid {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: auto 1fr;
+  grid-template-rows: auto 1fr;
+  position: relative;
+}
+.ws-artboard-grid > .ws-svg-viewport {
+  grid-column: 2;
+  grid-row: 2;
+}
+.ws-artboard-grid:not(:has(.ws-ruler-top)) > .ws-svg-viewport {
+  grid-column: 1 / span 2;
+  grid-row: 1 / span 2;
+}
+.ws-ruler-corner {
+  grid-column: 1;
+  grid-row: 1;
+  width: 22px;
+  height: 20px;
+  background: var(--mt-surface);
+  border-right: 1px solid var(--mt-border);
+  border-bottom: 1px solid var(--mt-border);
+}
+.ws-ruler-top {
+  grid-column: 2;
+  grid-row: 1;
+  width: 100%;
+  height: 20px;
+  display: block;
+  background: var(--mt-surface);
+  border-bottom: 1px solid var(--mt-border);
+  user-select: none;
+}
+.ws-ruler-left {
+  grid-column: 1;
+  grid-row: 2;
+  width: 22px;
+  height: 100%;
+  display: block;
+  background: var(--mt-surface);
+  border-right: 1px solid var(--mt-border);
+  user-select: none;
+}
+.ws-canvas-metrics-bar {
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.ws-metrics-left {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 16px;
+}
+.ws-bottom-controls {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-left: auto;
+}
+.ws-show-wrap {
+  position: relative;
+}
+.ws-show-popover {
+  position: absolute;
+  bottom: calc(100% + 6px);
+  right: 0;
+  min-width: 185px;
+  background: var(--mt-surface);
+  border: 1px solid var(--mt-border-strong);
+  border-radius: 9px;
+  padding: 7px 9px;
+  box-shadow: var(--mt-shadow-card);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  z-index: 65;
+}
+.ws-show-popover label {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 12px;
+  color: var(--mt-text);
+  cursor: pointer;
+}
+.ws-bottom-zoom {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.ws-zoom-slider {
+  width: 96px;
+  accent-color: var(--mt-accent);
+  cursor: pointer;
+}
+.ws-zoom-readout {
+  min-width: 38px;
+  text-align: right;
+  font-family: var(--mt-mono);
+  font-size: 11px;
+  color: var(--mt-text-strong);
+}
+
+/* --- Phase 2: Floating Context Pill & 5-Choice Quick Add Menu --- */
+.ws-floating-pill {
+  position: absolute;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 4px 6px;
+  border-radius: 999px;
+  background: var(--mt-surface);
+  border: 1px solid var(--mt-border-strong);
+  box-shadow: var(--mt-shadow-card);
+  z-index: 48;
+}
+.ws-floating-pill button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: none;
+  background: transparent;
+  color: var(--mt-text);
+  border-radius: 999px;
+  min-width: 24px;
+  height: 24px;
+  padding: 0 5px;
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.ws-floating-pill button:hover {
+  background: var(--mt-accent-soft);
+  color: var(--mt-accent);
+}
+.ws-floating-swatch-wrap {
+  position: relative;
+  display: inline-flex;
+}
+.ws-mini-swatch {
+  width: 13px;
+  height: 13px;
+  border-radius: 50%;
+  border: 1px solid var(--mt-border-strong);
+}
+.ws-floating-swatches {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: -40px;
+  display: flex;
+  gap: 5px;
+  padding: 6px;
+  background: var(--mt-surface);
+  border: 1px solid var(--mt-border-strong);
+  border-radius: 8px;
+  box-shadow: var(--mt-shadow-card);
+  z-index: 55;
+}
+.ws-swatch-dot {
+  width: 16px !important;
+  min-width: 16px !important;
+  height: 16px !important;
+  padding: 0 !important;
+  border: 1px solid var(--mt-border-strong) !important;
+}
+.ws-quick-add-menu {
+  position: absolute;
+  min-width: 158px;
+  background: var(--mt-surface);
+  border: 1px solid var(--mt-border-strong);
+  border-radius: 9px;
+  padding: 5px;
+  box-shadow: var(--mt-shadow-card);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  z-index: 58;
+}
+.ws-qa-title {
+  font-size: 10px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--mt-muted);
+  padding: 2px 7px 4px;
+}
+.ws-quick-add-menu button {
+  border: none;
+  background: transparent;
+  color: var(--mt-text);
+  text-align: left;
+  font-size: 11.5px;
+  padding: 5px 8px;
+  border-radius: 6px;
+  cursor: pointer;
+}
+.ws-quick-add-menu button:hover {
+  background: var(--mt-accent-soft);
+  color: var(--mt-accent);
+}
+.ws-brain-type-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 5px;
+  margin-top: 3px;
+}
+.ws-unit-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.ws-unit-row input {
+  flex: 1;
+  min-width: 0;
+}
+.ws-unit-row select {
+  width: 54px;
+  padding: 4px 3px;
+}
+
+/* --- Phase 5: Freeze Table Headers & Row Controls --- */
+.ws-table-scroll.frozen {
+  max-height: 360px;
+  overflow-y: auto;
+}
+.ws-table-scroll.frozen .ws-edit-table thead th {
+  position: sticky;
+  top: 0;
+  z-index: 4;
+  background: var(--mt-surface-alt);
+  box-shadow: inset 0 -1px 0 var(--mt-border-strong);
+}
+.ws-row-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  white-space: nowrap;
+}
+.ws-row-mini-btn {
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--mt-muted);
+  border-radius: 4px;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+.ws-row-mini-btn:hover:not(:disabled) {
+  color: var(--mt-accent);
+  background: var(--mt-accent-soft);
+}
+.ws-row-mini-btn:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
+}

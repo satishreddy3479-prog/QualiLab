@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
-import { BookmarkPlus, Calculator, Eye, Link2, Plus, Settings2, Trash2, Unlink } from "lucide-react";
+import { ArrowDown, ArrowUp, BookmarkPlus, Calculator, Copy, Eye, Link2, Plus, Settings2, Trash2, Unlink } from "lucide-react";
 import { OutputItem } from "../../types/minitab";
 import {
   DataDefinitionsState,
@@ -68,6 +68,7 @@ export const FormRenderer: React.FC<FormRendererProps> = ({
 }) => {
   const effectiveSchema = form.customSchema || schema;
   const [designMode, setDesignMode] = useState(Boolean(form.designMode));
+  const [freezeHeaders, setFreezeHeaders] = useState(false);
   const [evaluating, setEvaluating] = useState(false);
   const [disconnectedIds, setDisconnectedIds] = useState<string[]>([]);
 
@@ -75,6 +76,8 @@ export const FormRenderer: React.FC<FormRendererProps> = ({
     if (!actionSignal) return;
     if (actionSignal.type === "toggle_design") {
       setDesignMode((d) => !d);
+    } else if (actionSignal.type === "freeze_headers") {
+      setFreezeHeaders((f) => !f);
     }
   }, [actionSignal?.id, actionSignal?.type]);
 
@@ -309,27 +312,37 @@ export const FormRenderer: React.FC<FormRendererProps> = ({
                     <div key={fld.id} className="ws-field-full">
                       <div className="ws-tbl-hdr">
                         <span>{fld.label}</span>
-                        {!readOnly && (
+                        <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
                           <button
                             type="button"
-                            className="ws-mini-btn"
-                            onClick={() => {
-                              const blank: Record<string, unknown> = {};
-                              cols.forEach((c) => {
-                                if (c.type === "numeric") {
-                                  blank[c.key] = ["sev", "occ", "det", "s", "o", "d"].includes(c.key.toLowerCase()) ? 1 : 0;
-                                } else {
-                                  blank[c.key] = c.options?.[0] ?? "";
-                                }
-                              });
-                              patchValues({ [fld.id]: [...rows, blank] }, true);
-                            }}
+                            className={`ws-mini-btn ${freezeHeaders ? "active" : ""}`}
+                            onClick={() => setFreezeHeaders((f) => !f)}
+                            title="Freeze table header row while scrolling"
                           >
-                            <Plus size={12} /> Add Row
+                            {freezeHeaders ? "Headers Frozen" : "Freeze Headers"}
                           </button>
-                        )}
+                          {!readOnly && (
+                            <button
+                              type="button"
+                              className="ws-mini-btn"
+                              onClick={() => {
+                                const blank: Record<string, unknown> = {};
+                                cols.forEach((c) => {
+                                  if (c.type === "numeric") {
+                                    blank[c.key] = ["sev", "occ", "det", "s", "o", "d"].includes(c.key.toLowerCase()) ? 1 : 0;
+                                  } else {
+                                    blank[c.key] = c.options?.[0] ?? "";
+                                  }
+                                });
+                                patchValues({ [fld.id]: [...rows, blank] }, true);
+                              }}
+                            >
+                              <Plus size={12} /> Add Row
+                            </button>
+                          )}
+                        </div>
                       </div>
-                      <div className="ws-table-scroll">
+                      <div className={`ws-table-scroll ${freezeHeaders ? "frozen" : ""}`}>
                         <table className="ws-edit-table">
                           <thead>
                             <tr>
@@ -384,10 +397,51 @@ export const FormRenderer: React.FC<FormRendererProps> = ({
                                     );
                                   })}
                                   {!readOnly && (
-                                    <td>
+                                    <td className="ws-row-actions">
+                                      <button
+                                        type="button"
+                                        className="ws-row-mini-btn"
+                                        title="Move Row Up"
+                                        disabled={rIdx === 0}
+                                        onClick={() => {
+                                          if (rIdx === 0) return;
+                                          const nextRows = [...rows];
+                                          [nextRows[rIdx - 1], nextRows[rIdx]] = [nextRows[rIdx], nextRows[rIdx - 1]];
+                                          patchValues({ [fld.id]: nextRows }, true);
+                                        }}
+                                      >
+                                        <ArrowUp size={11} />
+                                      </button>
+                                      <button
+                                        type="button"
+                                        className="ws-row-mini-btn"
+                                        title="Move Row Down"
+                                        disabled={rIdx === rows.length - 1}
+                                        onClick={() => {
+                                          if (rIdx === rows.length - 1) return;
+                                          const nextRows = [...rows];
+                                          [nextRows[rIdx + 1], nextRows[rIdx]] = [nextRows[rIdx], nextRows[rIdx + 1]];
+                                          patchValues({ [fld.id]: nextRows }, true);
+                                        }}
+                                      >
+                                        <ArrowDown size={11} />
+                                      </button>
+                                      <button
+                                        type="button"
+                                        className="ws-row-mini-btn"
+                                        title="Duplicate Row"
+                                        onClick={() => {
+                                          const copyRow = { ...row };
+                                          const nextRows = [...rows.slice(0, rIdx + 1), copyRow, ...rows.slice(rIdx + 1)];
+                                          patchValues({ [fld.id]: nextRows }, true);
+                                        }}
+                                      >
+                                        <Copy size={11} />
+                                      </button>
                                       <button
                                         type="button"
                                         className="ws-del-row-btn"
+                                        title="Delete Row"
                                         onClick={() => {
                                           const nextRows = rows.filter((_, i) => i !== rIdx);
                                           patchValues({ [fld.id]: nextRows }, true);

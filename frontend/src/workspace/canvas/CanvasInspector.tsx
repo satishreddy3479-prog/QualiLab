@@ -27,6 +27,7 @@ import {
   ShapePriority,
 } from "../types";
 import { uid } from "../templates/diagramStarters";
+import { BrainDensity, BrainViewMode } from "./fishboneLayout";
 
 const FILL_SWATCHES = [
   "#FFFFFF",
@@ -59,11 +60,15 @@ interface CanvasInspectorProps {
   isVsm: boolean;
   isCrossFunc: boolean;
   isFishbone?: boolean;
+  isBrain?: boolean;
   readOnly: boolean;
   selectedShape: CanvasShape | null;
   selectedConnector: CanvasConnector | null;
   shapePaletteOptions: { kind: CanvasShapeKind; label: string }[];
   onUpdateDoc: (patch: Partial<DiagramDoc>) => void;
+  onSwitchBrainView?: (view: BrainViewMode) => void;
+  onExpandCollapseAll?: (collapse: boolean) => void;
+  onAddBrainSibling?: (refId: string) => void;
   onUpdateShape: (patch: Partial<CanvasShape>) => void;
   onUpdateConnector: (patch: Partial<CanvasConnector>) => void;
   onDuplicateShape: () => void;
@@ -80,11 +85,15 @@ export const CanvasInspector: React.FC<CanvasInspectorProps> = ({
   isVsm,
   isCrossFunc,
   isFishbone = false,
+  isBrain = false,
   readOnly,
   selectedShape,
   selectedConnector,
   shapePaletteOptions,
   onUpdateDoc,
+  onSwitchBrainView,
+  onExpandCollapseAll,
+  onAddBrainSibling,
   onUpdateShape,
   onUpdateConnector,
   onDuplicateShape,
@@ -234,6 +243,111 @@ export const CanvasInspector: React.FC<CanvasInspectorProps> = ({
         </div>
       )}
 
+      {isBrain && (
+        <div className="ws-insp-section">
+          <div className="ws-insp-title">Brainstorm &amp; Display</div>
+          <label className="ws-fld">
+            <span>Brainstorm Type (6 Views)</span>
+            <div className="ws-brain-type-grid">
+              {(
+                [
+                  ["fishbone", "Fishbone"],
+                  ["mind_map", "Mind Map"],
+                  ["idea_map", "Idea Map"],
+                  ["ct_tree", "CT Tree"],
+                  ["right_tree", "Right Tree"],
+                  ["left_tree", "Left Tree"],
+                ] as const
+              ).map(([mode, label]) => {
+                const curMode =
+                  doc.brainView ||
+                  (doc.diagramKind.startsWith("fishbone_")
+                    ? "fishbone"
+                    : doc.diagramKind === "ctq_tree"
+                      ? "ct_tree"
+                      : doc.diagramKind === "idea_map"
+                        ? "idea_map"
+                        : doc.diagramKind === "mind_map"
+                          ? "mind_map"
+                          : "right_tree");
+                return (
+                  <button
+                    key={mode}
+                    type="button"
+                    disabled={readOnly}
+                    className={`ws-pill-toggle ${curMode === mode ? "active" : ""}`}
+                    onClick={() => onSwitchBrainView?.(mode)}
+                  >
+                    {label}
+                  </button>
+                );
+              })}
+            </div>
+          </label>
+          <div className="ws-row-2">
+            <label className="ws-chk-chip">
+              <input
+                type="checkbox"
+                disabled={readOnly}
+                checked={Boolean(doc.diagramTitleVisible)}
+                onChange={(e) => onUpdateDoc({ diagramTitleVisible: e.target.checked })}
+              />
+              <span>Show Title Banner</span>
+            </label>
+            <label className="ws-fld" style={{ marginBottom: 0 }}>
+              <span>Density</span>
+              <select
+                disabled={readOnly}
+                value={doc.brainDensity || "default"}
+                onChange={(e) => onUpdateDoc({ brainDensity: e.target.value as BrainDensity })}
+              >
+                <option value="comfortable">Comfortable</option>
+                <option value="default">Default</option>
+                <option value="compact">Compact</option>
+              </select>
+            </label>
+          </div>
+          <div className="ws-row-2" style={{ marginTop: 6 }}>
+            <label className="ws-fld">
+              <span>Display Levels</span>
+              <select
+                disabled={readOnly}
+                value={String(doc.brainMaxLevel || 0)}
+                onChange={(e) => {
+                  const val = Number(e.target.value);
+                  onUpdateDoc({ brainMaxLevel: val > 0 ? val : undefined });
+                }}
+              >
+                <option value="0">All Levels</option>
+                <option value="1">Level 1 Only</option>
+                <option value="2">Up to Level 2</option>
+                <option value="3">Up to Level 3</option>
+              </select>
+            </label>
+            <div className="ws-fld" style={{ justifyContent: "flex-end", gap: 4 }}>
+              <div style={{ display: "flex", gap: 4 }}>
+                <button
+                  type="button"
+                  className="ws-mini-btn"
+                  disabled={readOnly}
+                  onClick={() => onExpandCollapseAll?.(false)}
+                >
+                  Expand All
+                </button>
+                <button
+                  type="button"
+                  className="ws-mini-btn"
+                  disabled={readOnly}
+                  onClick={() => onExpandCollapseAll?.(true)}
+                >
+                  Collapse All
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
       {selectedShape ? (
         <>
           {/* Quick Shape Action Bar + Segmented Tabs */}
@@ -284,18 +398,33 @@ export const CanvasInspector: React.FC<CanvasInspectorProps> = ({
             </button>
           </div>
 
-          {isFishbone &&
-            onAddFishboneChild &&
+          {isBrain &&
             !readOnly &&
-            (selectedShape.shapeType === "brain_category" || selectedShape.shapeType === "brain_cause") && (
-              <button
-                type="button"
-                className="ws-btn-accent"
-                style={{ width: "100%", justifyContent: "center" }}
-                onClick={() => onAddFishboneChild(selectedShape.id)}
-              >
-                + Add {selectedShape.shapeType === "brain_category" ? "Cause" : "Sub-Cause"} Under Selected
-              </button>
+            (selectedShape.shapeType === "brain_category" ||
+              selectedShape.shapeType === "brain_cause" ||
+              selectedShape.shapeType === "brain_node") && (
+              <div className="ws-row-2" style={{ gap: 6 }}>
+                {onAddBrainSibling && (
+                  <button
+                    type="button"
+                    className="ws-tb-btn"
+                    style={{ justifyContent: "center" }}
+                    onClick={() => onAddBrainSibling(selectedShape.id)}
+                  >
+                    + Add Sibling
+                  </button>
+                )}
+                {onAddFishboneChild && (
+                  <button
+                    type="button"
+                    className="ws-btn-accent"
+                    style={{ justifyContent: "center" }}
+                    onClick={() => onAddFishboneChild(selectedShape.id)}
+                  >
+                    + Add Child
+                  </button>
+                )}
+              </div>
             )}
 
           <div className="ws-insp-tabs" role="tablist">
@@ -391,6 +520,47 @@ export const CanvasInspector: React.FC<CanvasInspectorProps> = ({
                       }
                     />
                   </label>
+                </div>
+
+                <div className="ws-row-2" style={{ marginTop: 4 }}>
+                  <button
+                    type="button"
+                    className="ws-mini-btn"
+                    disabled={readOnly}
+                    onClick={() => {
+                      const cur = ensureShapeData(selectedShape);
+                      if (!cur.inputs.some((i) => i.name.toLowerCase() === selectedShape.text.toLowerCase())) {
+                        onUpdateShape({
+                          shapeData: {
+                            ...cur,
+                            inputs: [...cur.inputs, { id: uid("x"), name: selectedShape.text, kind: "Controllable" }],
+                          },
+                          visibleDataBadges: Array.from(new Set([...(selectedShape.visibleDataBadges || []), "xy"])),
+                        });
+                      }
+                    }}
+                  >
+                    Make X Variable
+                  </button>
+                  <button
+                    type="button"
+                    className="ws-mini-btn"
+                    disabled={readOnly}
+                    onClick={() => {
+                      const cur = ensureShapeData(selectedShape);
+                      if (!cur.outputs.some((o) => o.name.toLowerCase() === selectedShape.text.toLowerCase())) {
+                        onUpdateShape({
+                          shapeData: {
+                            ...cur,
+                            outputs: [...cur.outputs, { id: uid("y"), name: selectedShape.text }],
+                          },
+                          visibleDataBadges: Array.from(new Set([...(selectedShape.visibleDataBadges || []), "xy"])),
+                        });
+                      }
+                    }}
+                  >
+                    Make Y Variable
+                  </button>
                 </div>
 
                 <label className="ws-fld">
@@ -535,6 +705,32 @@ export const CanvasInspector: React.FC<CanvasInspectorProps> = ({
                     />
                   </label>
                 </div>
+                {!isFishbone && (
+                  <div className="ws-row-2" style={{ marginTop: 4 }}>
+                    <label className="ws-fld">
+                      <span>Rotation (°)</span>
+                      <input
+                        type="number"
+                        min={-180}
+                        max={180}
+                        step={15}
+                        disabled={readOnly || selectedShape.locked}
+                        value={Math.round(selectedShape.rotation || 0)}
+                        onChange={(e) => onUpdateShape({ rotation: Number(e.target.value) || 0 })}
+                      />
+                    </label>
+                    <div className="ws-fld" style={{ justifyContent: "flex-end" }}>
+                      <button
+                        type="button"
+                        className="ws-mini-btn"
+                        disabled={readOnly || selectedShape.locked || !(selectedShape.rotation)}
+                        onClick={() => onUpdateShape({ rotation: 0 })}
+                      >
+                        Reset 0°
+                      </button>
+                    </div>
+                  </div>
+                )}
 
                 {isCrossFunc && (doc.swimlanes?.length || doc.phases?.length) ? (
                   <div className="ws-row-2" style={{ marginTop: 4 }}>
@@ -635,22 +831,52 @@ export const CanvasInspector: React.FC<CanvasInspectorProps> = ({
                 <div className="ws-insp-title">Lean &amp; VSM Flow Parameters</div>
                 <div className="ws-row-2">
                   <label className="ws-fld">
-                    <span>Cycle Time (s)</span>
-                    <input
-                      type="number"
-                      disabled={readOnly}
-                      value={selectedShape.shapeData?.lean?.cycleTime ?? ""}
-                      onChange={(e) => patchLean(selectedShape, "cycleTime", e.target.value)}
-                    />
+                    <span>Cycle Time</span>
+                    <div className="ws-unit-row">
+                      <input
+                        type="number"
+                        disabled={readOnly}
+                        value={selectedShape.shapeData?.lean?.cycleTime ?? ""}
+                        onChange={(e) => patchLean(selectedShape, "cycleTime", e.target.value)}
+                      />
+                      <select
+                        aria-label="Cycle Time Unit"
+                        disabled={readOnly}
+                        value={selectedShape.shapeData?.lean?.cycleTimeUnit || "sec"}
+                        onChange={(e) => {
+                          const cur = ensureShapeData(selectedShape);
+                          onUpdateShape({ shapeData: { ...cur, lean: { ...cur.lean, cycleTimeUnit: e.target.value as "sec" | "min" | "hr" } } });
+                        }}
+                      >
+                        <option value="sec">sec</option>
+                        <option value="min">min</option>
+                        <option value="hr">hr</option>
+                      </select>
+                    </div>
                   </label>
                   <label className="ws-fld">
-                    <span>VA Time (s)</span>
-                    <input
-                      type="number"
-                      disabled={readOnly}
-                      value={selectedShape.shapeData?.lean?.vaTime ?? ""}
-                      onChange={(e) => patchLean(selectedShape, "vaTime", e.target.value)}
-                    />
+                    <span>VA Time</span>
+                    <div className="ws-unit-row">
+                      <input
+                        type="number"
+                        disabled={readOnly}
+                        value={selectedShape.shapeData?.lean?.vaTime ?? ""}
+                        onChange={(e) => patchLean(selectedShape, "vaTime", e.target.value)}
+                      />
+                      <select
+                        aria-label="VA Time Unit"
+                        disabled={readOnly}
+                        value={selectedShape.shapeData?.lean?.vaTimeUnit || "sec"}
+                        onChange={(e) => {
+                          const cur = ensureShapeData(selectedShape);
+                          onUpdateShape({ shapeData: { ...cur, lean: { ...cur.lean, vaTimeUnit: e.target.value as "sec" | "min" | "hr" } } });
+                        }}
+                      >
+                        <option value="sec">sec</option>
+                        <option value="min">min</option>
+                        <option value="hr">hr</option>
+                      </select>
+                    </div>
                   </label>
                   <label className="ws-fld">
                     <span>NVA Time (s)</span>
@@ -662,13 +888,28 @@ export const CanvasInspector: React.FC<CanvasInspectorProps> = ({
                     />
                   </label>
                   <label className="ws-fld">
-                    <span>Setup C/O (m)</span>
-                    <input
-                      type="number"
-                      disabled={readOnly}
-                      value={selectedShape.shapeData?.lean?.setupTime ?? ""}
-                      onChange={(e) => patchLean(selectedShape, "setupTime", e.target.value)}
-                    />
+                    <span>Setup C/O</span>
+                    <div className="ws-unit-row">
+                      <input
+                        type="number"
+                        disabled={readOnly}
+                        value={selectedShape.shapeData?.lean?.setupTime ?? ""}
+                        onChange={(e) => patchLean(selectedShape, "setupTime", e.target.value)}
+                      />
+                      <select
+                        aria-label="Setup Time Unit"
+                        disabled={readOnly}
+                        value={selectedShape.shapeData?.lean?.setupTimeUnit || "min"}
+                        onChange={(e) => {
+                          const cur = ensureShapeData(selectedShape);
+                          onUpdateShape({ shapeData: { ...cur, lean: { ...cur.lean, setupTimeUnit: e.target.value as "sec" | "min" | "hr" } } });
+                        }}
+                      >
+                        <option value="sec">sec</option>
+                        <option value="min">min</option>
+                        <option value="hr">hr</option>
+                      </select>
+                    </div>
                   </label>
                   <label className="ws-fld">
                     <span>Uptime %</span>

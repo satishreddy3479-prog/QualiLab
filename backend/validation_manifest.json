@@ -1,10 +1,10 @@
 {
   "app_name": "Six Sigma Desktop",
   "app_version": "0.1.0",
-  "build_id": "SIG-2A2853B1-20261203",
-  "build_timestamp": "2026-12-03T14:19:20.570256+00:00",
-  "engine_sha256": "2a2853b15f7b4499aefce5ae5c86deeed9d511bdcf2597f95ef9c2a3d22c0766",
-  "short_hash": "2a2853b1",
+  "build_id": "SIG-B584B1E5-20261204",
+  "build_timestamp": "2026-12-04T02:54:10.813976+00:00",
+  "engine_sha256": "b584b1e50940d3dc91263fe914eebbd697ed484cdc32a382b56844d1b111f4ef",
+  "short_hash": "b584b1e5",
   "engine_file_count": 59,
   "hash_scope": {
     "directories": [

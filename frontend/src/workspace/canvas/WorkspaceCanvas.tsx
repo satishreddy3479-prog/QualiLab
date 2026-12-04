@@ -7,6 +7,7 @@ import {
   AlignRight,
   AlignStartVertical,
   ArrowRight,
+  BringToFront,
   Copy,
   Download,
   GitBranch,
@@ -21,8 +22,11 @@ import {
   Plus,
   Redo2,
   Search,
+  SendToBack,
   Shapes,
+  Sliders,
   Trash2,
+  Type,
   Undo2,
   ZoomIn,
   ZoomOut,
@@ -42,7 +46,12 @@ import { ShapeSvg } from "./ShapeSvg";
 import { CanvasInspector } from "./CanvasInspector";
 import { CanvasMinimap } from "./CanvasMinimap";
 import { calculateVsmMetricsLocal, VsmSvgTimelineLayer } from "./VsmTimelineFooter";
-import { computeFishboneLayout } from "./fishboneLayout";
+import {
+  BrainViewMode,
+  computeFishboneLayout,
+  computeVisibleBrainIds,
+  transformBrainstormView,
+} from "./fishboneLayout";
 import { FishboneSvgLayer } from "./FishboneSvgLayer";
 import { buildCleanPrintSvgMarkup } from "../workspaceExport";
 
@@ -51,7 +60,7 @@ interface PaletteItem {
   label: string;
   w: number;
   h: number;
-  group: "flow" | "vsm" | "brain";
+  group: "flow" | "vsm" | "brain" | "ext";
 }
 
 const PALETTE_ITEMS: PaletteItem[] = [
@@ -98,6 +107,38 @@ const PALETTE_ITEMS: PaletteItem[] = [
   { kind: "brain_category", label: "Affinity / Cat", w: 165, h: 48, group: "brain" },
   { kind: "brain_cause", label: "Sub-Cause", w: 165, h: 38, group: "brain" },
   { kind: "brain_node", label: "Why / Idea Node", w: 180, h: 56, group: "brain" },
+  // Minitab Add Shape Groups (Geometric, FTA, TQM/LSS, Arrows, Process Eng, Insert)
+  { kind: "geo_circle", label: "Circle / Oval", w: 96, h: 72, group: "ext" },
+  { kind: "geo_triangle", label: "Triangle", w: 100, h: 82, group: "ext" },
+  { kind: "geo_hexagon", label: "Hexagon", w: 120, h: 68, group: "ext" },
+  { kind: "geo_star", label: "Star Callout", w: 88, h: 84, group: "ext" },
+  { kind: "geo_cloud", label: "Cloud", w: 135, h: 78, group: "ext" },
+  { kind: "geo_cube", label: "3D Cube", w: 96, h: 82, group: "ext" },
+  { kind: "arr_right", label: "Block Arrow", w: 135, h: 52, group: "ext" },
+  { kind: "arr_double", label: "Double Arrow", w: 145, h: 52, group: "ext" },
+  { kind: "arr_curved", label: "Curved Arrow", w: 120, h: 64, group: "ext" },
+  { kind: "fta_and", label: "FTA AND Gate", w: 86, h: 76, group: "ext" },
+  { kind: "fta_or", label: "FTA OR Gate", w: 86, h: 76, group: "ext" },
+  { kind: "fta_xor", label: "FTA XOR Gate", w: 86, h: 76, group: "ext" },
+  { kind: "fta_basic_event", label: "FTA Basic Event", w: 92, h: 72, group: "ext" },
+  { kind: "fta_undeveloped", label: "FTA Undevel.", w: 112, h: 72, group: "ext" },
+  { kind: "fta_transfer", label: "FTA Transfer", w: 84, h: 72, group: "ext" },
+  { kind: "tqm_operation", label: "TQM Operation", w: 148, h: 68, group: "ext" },
+  { kind: "tqm_metric", label: "TQM Metric", w: 148, h: 66, group: "ext" },
+  { kind: "tqm_external", label: "TQM External", w: 148, h: 68, group: "ext" },
+  { kind: "lss_waste", label: "LSS Waste Alert", w: 142, h: 58, group: "ext" },
+  { kind: "lss_cycletime", label: "LSS Cycle Clock", w: 136, h: 58, group: "ext" },
+  { kind: "lss_complicated", label: "LSS Complex", w: 136, h: 58, group: "ext" },
+  { kind: "pe_tank", label: "Process Tank", w: 112, h: 82, group: "ext" },
+  { kind: "pe_mixer", label: "Mixer / Agitator", w: 96, h: 76, group: "ext" },
+  { kind: "pe_pump", label: "Centrifugal Pump", w: 96, h: 74, group: "ext" },
+  { kind: "pe_valve", label: "Control Valve", w: 92, h: 64, group: "ext" },
+  { kind: "pe_exchanger", label: "Heat Exchanger", w: 118, h: 74, group: "ext" },
+  { kind: "pe_conveyor", label: "Conveyor", w: 148, h: 58, group: "ext" },
+  { kind: "text_box", label: "Text Box", w: 155, h: 52, group: "ext" },
+  { kind: "image_placeholder", label: "Image Slot", w: 150, h: 96, group: "ext" },
+  { kind: "sticky_note", label: "Sticky Note", w: 135, h: 92, group: "ext" },
+  { kind: "speech_bubble", label: "Speech Bubble", w: 155, h: 72, group: "ext" },
 ];
 
 function portCoords(shape: CanvasShape, port: PortAnchor, other?: CanvasShape): { x: number; y: number } {
@@ -219,15 +260,6 @@ export const WorkspaceCanvas: React.FC<WorkspaceCanvasProps> = ({
 
   const isVsm = doc.diagramKind.startsWith("vsm_");
   const isCrossFunc = doc.diagramKind === "cross_functional_map";
-  const isFishbone = doc.diagramKind.startsWith("fishbone_");
-  const fishboneComputed = useMemo(
-    () => (isFishbone ? computeFishboneLayout(doc) : null),
-    [doc, isFishbone]
-  );
-  const renderShapes = fishboneComputed ? fishboneComputed.doc.shapes : doc.shapes;
-  const fishHeadShape = fishboneComputed
-    ? renderShapes.find((s) => s.shapeType === "brain_root")
-    : undefined;
   const isBrain = [
     "fishbone_6m",
     "fishbone_4s",
@@ -240,8 +272,25 @@ export const WorkspaceCanvas: React.FC<WorkspaceCanvasProps> = ({
     "affinity_diagram",
     "org_chart",
   ].includes(doc.diagramKind);
+  const isFishbone = doc.brainView ? doc.brainView === "fishbone" : doc.diagramKind.startsWith("fishbone_");
+  const fishboneComputed = useMemo(
+    () => (isFishbone ? computeFishboneLayout(doc) : null),
+    [doc, isFishbone]
+  );
+  const brainVis = useMemo(
+    () => (fishboneComputed ? { visibleIds: fishboneComputed.visibleIds, childCountById: fishboneComputed.childCountById } : isBrain ? computeVisibleBrainIds(doc) : null),
+    [doc, fishboneComputed, isBrain]
+  );
+  const renderShapes = useMemo(() => {
+    const baseShapes = fishboneComputed ? fishboneComputed.doc.shapes : doc.shapes;
+    if (!brainVis) return baseShapes;
+    return baseShapes.filter((s) => brainVis.visibleIds.has(s.id));
+  }, [brainVis, doc.shapes, fishboneComputed]);
+  const fishHeadShape = fishboneComputed
+    ? renderShapes.find((s) => s.shapeType === "brain_root")
+    : undefined;
 
-  const [paletteGroup, setPaletteGroup] = useState<"all" | "flow" | "vsm" | "brain">(
+  const [paletteGroup, setPaletteGroup] = useState<"all" | "flow" | "vsm" | "brain" | "ext">(
     isVsm ? "vsm" : isBrain ? "brain" : "flow"
   );
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
@@ -260,11 +309,19 @@ export const WorkspaceCanvas: React.FC<WorkspaceCanvasProps> = ({
   const [paletteWidth, setPaletteWidth] = useState<number>(168);
   const [inspectorWidth, setInspectorWidth] = useState<number>(280);
   const [resizingShapeId, setResizingShapeId] = useState<string | null>(null);
+  const [rotatingShapeId, setRotatingShapeId] = useState<string | null>(null);
+  const [quickAddMenu, setQuickAddMenu] = useState<{ shapeId: string; dir: "N" | "E" | "S" | "W" } | null>(null);
+  const [floatingFillOpen, setFloatingFillOpen] = useState<boolean>(false);
   const [marqueeBox, setMarqueeBox] = useState<{ x: number; y: number; w: number; h: number } | null>(null);
   const [showFindBar, setShowFindBar] = useState<boolean>(false);
   const [findQuery, setFindQuery] = useState<string>("");
+  const [showDisplayMenu, setShowDisplayMenu] = useState<boolean>(false);
   const [ctxMenu, setCtxMenu] = useState<{ x: number; y: number; shapeId: string } | null>(null);
   const clipboardRef = useRef<{ shapes: CanvasShape[]; connectors: CanvasConnector[] } | null>(null);
+
+  const showRuler = doc.showRuler !== false;
+  const showBadges = doc.showBadges !== false;
+  const showComments = doc.showComments !== false;
 
   // 50-step Undo / Redo
   const [undoStack, setUndoStack] = useState<DiagramDoc[]>([]);
@@ -276,7 +333,8 @@ export const WorkspaceCanvas: React.FC<WorkspaceCanvasProps> = ({
       setUndoStack((prev) => [...prev.slice(-49), doc]);
       setRedoStack([]);
       const next = updater(doc);
-      const normalized = next.diagramKind.startsWith("fishbone_")
+      const useFb = next.brainView ? next.brainView === "fishbone" : next.diagramKind.startsWith("fishbone_");
+      const normalized = useFb
         ? computeFishboneLayout(next).doc
         : next;
       onChange({ ...normalized, updatedAt: new Date().toISOString() });
@@ -747,7 +805,7 @@ export const WorkspaceCanvas: React.FC<WorkspaceCanvasProps> = ({
 
   const addFishboneCause = useCallback(
     (explicitParentId?: string, label?: string) => {
-      if (readOnly || !isFishbone) return;
+      if (readOnly || !isBrain) return;
       const shapesList = fishboneComputed ? fishboneComputed.doc.shapes : doc.shapes;
       const selectedPrimary =
         selectedIds.length > 0 ? shapesList.find((s) => s.id === selectedIds[0]) : undefined;
@@ -762,7 +820,7 @@ export const WorkspaceCanvas: React.FC<WorkspaceCanvasProps> = ({
         ) {
           parent = selectedPrimary;
         } else {
-          parent = fallbackCat;
+          parent = fallbackCat || shapesList.find((s) => s.shapeType === "brain_root");
         }
       }
       if (!parent) {
@@ -772,22 +830,94 @@ export const WorkspaceCanvas: React.FC<WorkspaceCanvasProps> = ({
       const siblingCount = shapesList.filter((s) => s.parentId === parent!.id).length;
       const newCause: CanvasShape = {
         id: uid("fb-c"),
-        shapeType: "brain_cause",
-        x: parent.x,
-        y: parent.y,
-        width: 144,
-        height: 28,
+        shapeType: isFishbone ? "brain_cause" : "brain_node",
+        x: parent.x + 210,
+        y: parent.y + (siblingCount % 2 === 0 ? -42 : 42),
+        width: 148,
+        height: isFishbone ? 28 : 44,
         text: label || `Sub-cause ${siblingCount + 1}`,
         parentId: parent.id,
         fill: "#FFFFFF",
         stroke: parent.shapeType === "brain_category" ? "#16A34A" : "#DB2777",
       };
-      commitChange((cur) => ({ ...cur, shapes: [...cur.shapes, newCause] }));
+      commitChange((cur) => {
+        const activeView = cur.brainView || (cur.diagramKind.startsWith("fishbone_") ? "fishbone" : undefined);
+        const nextDoc: DiagramDoc = {
+          ...cur,
+          shapes: cur.shapes.map((s) => (s.id === parent!.id && s.collapsed ? { ...s, collapsed: false } : s)).concat(newCause),
+          connectors: !isFishbone
+            ? [
+                ...cur.connectors,
+                {
+                  id: uid("br-c"),
+                  fromShapeId: parent!.id,
+                  toShapeId: newCause.id,
+                  fromPort: "E",
+                  toPort: "W",
+                  routing: cur.diagramKind === "mind_map" ? "curve" : "elbow",
+                  lineStyle: "solid",
+                  arrowEnd: "none",
+                },
+              ]
+            : cur.connectors,
+        };
+        return activeView && activeView !== "fishbone" ? transformBrainstormView(nextDoc, activeView) : nextDoc;
+      });
       setSelectedIds([newCause.id]);
       setSelectedConnectorId(null);
       openInspector();
     },
-    [addFishboneCategory, commitChange, doc.shapes, fishboneComputed, isFishbone, openInspector, readOnly, selectedIds]
+    [addFishboneCategory, commitChange, doc.shapes, fishboneComputed, isBrain, isFishbone, openInspector, readOnly, selectedIds]
+  );
+
+  const addBrainSibling = useCallback(
+    (refShapeId: string) => {
+      if (readOnly || !isBrain) return;
+      const ref = doc.shapes.find((s) => s.id === refShapeId);
+      if (!ref || ref.shapeType === "brain_root") return;
+      if (!ref.parentId && ref.shapeType === "brain_category") {
+        addFishboneCategory();
+        return;
+      }
+      addFishboneCause(ref.parentId, "Sibling Idea / Cause");
+    },
+    [addFishboneCategory, addFishboneCause, doc.shapes, isBrain, readOnly]
+  );
+
+  const toggleBrainCollapse = useCallback(
+    (shapeId: string) => {
+      if (readOnly) return;
+      commitChange((cur) => ({
+        ...cur,
+        shapes: cur.shapes.map((s) => (s.id === shapeId ? { ...s, collapsed: !s.collapsed } : s)),
+      }));
+    },
+    [commitChange, readOnly]
+  );
+
+  const expandCollapseAll = useCallback(
+    (collapse: boolean) => {
+      if (readOnly) return;
+      commitChange((cur) => ({
+        ...cur,
+        shapes: cur.shapes.map((s) =>
+          s.shapeType === "brain_category" || s.shapeType === "brain_cause" || s.shapeType === "brain_node"
+            ? { ...s, collapsed: collapse }
+            : s
+        ),
+      }));
+    },
+    [commitChange, readOnly]
+  );
+
+  const switchBrainView = useCallback(
+    (nextView: BrainViewMode) => {
+      if (readOnly) return;
+      commitChange((cur) => transformBrainstormView(cur, nextView));
+      userMovedCameraRef.current = false;
+      requestAnimationFrame(() => applyFitCanvas());
+    },
+    [applyFitCanvas, commitChange, readOnly]
   );
 
   const deleteFishboneSubtreeById = useCallback(
@@ -996,16 +1126,23 @@ export const WorkspaceCanvas: React.FC<WorkspaceCanvasProps> = ({
     }));
   };
 
-  const quickSpawnFromShape = (src: CanvasShape, dir: "N" | "E" | "S" | "W") => {
+  const quickSpawnFromShape = (src: CanvasShape, dir: "N" | "E" | "S" | "W", kindOverride?: CanvasShapeKind) => {
     if (readOnly) return;
-    const nw = src.width;
-    const nh = src.height;
+    const spawnType: CanvasShapeKind = kindOverride || (isVsm ? "vsm_process" : "process");
+    const palMeta = PALETTE_ITEMS.find((p) => p.kind === spawnType);
+    const nw = kindOverride && palMeta ? palMeta.w : src.width;
+    const nh = kindOverride && palMeta ? palMeta.h : src.height;
     const gap = 88;
     const nx =
-      dir === "E" ? Math.round(src.x + src.width + gap) : dir === "W" ? Math.max(16, Math.round(src.x - gap - nw)) : src.x;
+      dir === "E" ? Math.round(src.x + src.width + gap) : dir === "W" ? Math.max(16, Math.round(src.x - gap - nw)) : Math.round(src.x + (src.width - nw) / 2);
     const ny =
-      dir === "S" ? Math.round(src.y + src.height + gap) : dir === "N" ? Math.max(16, Math.round(src.y - gap - nh)) : src.y;
-    const spawnType: CanvasShapeKind = isVsm ? "vsm_process" : "process";
+      dir === "S" ? Math.round(src.y + src.height + gap) : dir === "N" ? Math.max(16, Math.round(src.y - gap - nh)) : Math.round(src.y + (src.height - nh) / 2);
+    const labelMap: Partial<Record<CanvasShapeKind, string>> = {
+      decision: "Decision?",
+      terminator: "End",
+      vsm_process: "Next Process",
+      process: "Next Step",
+    };
     const newShape: CanvasShape = {
       id: uid("shp"),
       shapeType: spawnType,
@@ -1013,7 +1150,7 @@ export const WorkspaceCanvas: React.FC<WorkspaceCanvasProps> = ({
       y: ny,
       width: nw,
       height: nh,
-      text: isVsm ? "Next Process" : "Next Step",
+      text: labelMap[spawnType] || palMeta?.label || "Next Step",
       shapeData: { inputs: [], outputs: [], process: { yieldPct: 99 }, lean: { cycleTime: 30, vaTime: 25, fte: 1, uptimePct: 98 } },
       visibleDataBadges: spawnType === "process" ? ["ct", "yield"] : undefined,
       laneId: src.laneId,
@@ -1196,6 +1333,42 @@ export const WorkspaceCanvas: React.FC<WorkspaceCanvasProps> = ({
     };
     const onUp = () => {
       setResizingShapeId(null);
+      window.removeEventListener("mousemove", onMove);
+      window.removeEventListener("mouseup", onUp);
+    };
+    window.addEventListener("mousemove", onMove);
+    window.addEventListener("mouseup", onUp);
+  };
+
+  const startWindowRotateDrag = (shape: CanvasShape, startEvent: React.MouseEvent) => {
+    if (readOnly || shape.locked) return;
+    startEvent.stopPropagation();
+    startEvent.preventDefault();
+    const rect = viewportRef.current?.getBoundingClientRect();
+    if (!rect) return;
+    setRotatingShapeId(shape.id);
+    setUndoStack((u) => [...u.slice(-49), doc]);
+    setRedoStack([]);
+    const centerScreenX = rect.left + (shape.x + shape.width / 2) * zoom + pan.x;
+    const centerScreenY = rect.top + (shape.y + shape.height / 2) * zoom + pan.y;
+    const startAngle = Math.atan2(startEvent.clientY - centerScreenY, startEvent.clientX - centerScreenX) * (180 / Math.PI);
+    const origRot = shape.rotation || 0;
+    const docSnapshot = doc;
+
+    const onMove = (ev: MouseEvent) => {
+      const curAngle = Math.atan2(ev.clientY - centerScreenY, ev.clientX - centerScreenX) * (180 / Math.PI);
+      let nextRot = origRot + (curAngle - startAngle);
+      while (nextRot > 180) nextRot -= 360;
+      while (nextRot < -180) nextRot += 360;
+      if (ev.shiftKey) nextRot = Math.round(nextRot / 15) * 15;
+      else nextRot = Math.round(nextRot);
+      onChange({
+        ...docSnapshot,
+        shapes: docSnapshot.shapes.map((it) => (it.id === shape.id ? { ...it, rotation: nextRot } : it)),
+      });
+    };
+    const onUp = () => {
+      setRotatingShapeId(null);
       window.removeEventListener("mousemove", onMove);
       window.removeEventListener("mouseup", onUp);
     };
@@ -1558,6 +1731,7 @@ export const WorkspaceCanvas: React.FC<WorkspaceCanvasProps> = ({
                     ["flow", "Flow"],
                     ["vsm", "VSM"],
                     ["brain", "RCA"],
+                    ["ext", "Packs"],
                     ["all", "All"],
                   ] as const
                 ).map(([k, lbl]) => (
@@ -1597,23 +1771,93 @@ export const WorkspaceCanvas: React.FC<WorkspaceCanvasProps> = ({
           </>
         )}
 
-        {/* Center Interactive SVG Artboard */}
-        <div
-          ref={viewportRef}
-          className={`ws-svg-viewport ${isPanCursor ? (isDraggingPan ? "panning" : "pan-ready") : ""}`}
-          onDragOver={(e) => e.preventDefault()}
-          onDrop={(e) => {
-            const raw = e.dataTransfer.getData("application/x-ws-shape");
-            if (!raw) return;
-            try {
-              const item = JSON.parse(raw) as PaletteItem;
-              const pt = toCanvasCoords(e.clientX, e.clientY);
-              addShapeToCanvas(item, Math.round(pt.x - item.w / 2), Math.round(pt.y - item.h / 2));
-            } catch {
-              // ignore invalid drop
-            }
-          }}
-        >
+        {/* Center Interactive SVG Artboard with Top & Left Coordinate Rulers */}
+        <div className="ws-artboard-grid" onClick={() => setShowDisplayMenu(false)}>
+          {showRuler && <div className="ws-ruler-corner no-print" title="Origin (px)" />}
+          {showRuler && (
+            <svg className="ws-ruler-top no-print" width={vpSize.w} height={20} viewBox={`0 0 ${vpSize.w} 20`} aria-label="Horizontal Canvas Ruler">
+              {primarySelectedShape && (
+                <rect
+                  x={primarySelectedShape.x * zoom + pan.x}
+                  y={0}
+                  width={Math.max(2, primarySelectedShape.width * zoom)}
+                  height={20}
+                  fill="rgba(79, 70, 229, 0.16)"
+                />
+              )}
+              {(() => {
+                const startWorld = Math.floor((-pan.x / zoom) / 100) * 100;
+                const endWorld = Math.ceil(((vpSize.w - pan.x) / zoom) / 100) * 100;
+                const ticks: React.ReactNode[] = [];
+                for (let wx = startWorld; wx <= endWorld; wx += 20) {
+                  const sx = wx * zoom + pan.x;
+                  if (sx < -4 || sx > vpSize.w + 4) continue;
+                  const major = wx % 100 === 0;
+                  ticks.push(
+                    <g key={wx}>
+                      <line x1={sx} y1={major ? 4 : 13} x2={sx} y2={20} stroke={major ? "var(--mt-text)" : "var(--mt-border-strong)"} strokeWidth={major ? 1 : 0.7} opacity={major ? 0.65 : 0.7} />
+                      {major && (
+                        <text x={sx + 3} y={11} fontSize={9} fontFamily="var(--mt-mono)" fill="var(--mt-muted)">
+                          {wx}
+                        </text>
+                      )}
+                    </g>
+                  );
+                }
+                return ticks;
+              })()}
+            </svg>
+          )}
+          {showRuler && (
+            <svg className="ws-ruler-left no-print" width={22} height={vpSize.h} viewBox={`0 0 22 ${vpSize.h}`} aria-label="Vertical Canvas Ruler">
+              {primarySelectedShape && (
+                <rect
+                  x={0}
+                  y={primarySelectedShape.y * zoom + pan.y}
+                  width={22}
+                  height={Math.max(2, primarySelectedShape.height * zoom)}
+                  fill="rgba(79, 70, 229, 0.16)"
+                />
+              )}
+              {(() => {
+                const startWorld = Math.floor((-pan.y / zoom) / 100) * 100;
+                const endWorld = Math.ceil(((vpSize.h - pan.y) / zoom) / 100) * 100;
+                const ticks: React.ReactNode[] = [];
+                for (let wy = startWorld; wy <= endWorld; wy += 20) {
+                  const sy = wy * zoom + pan.y;
+                  if (sy < -4 || sy > vpSize.h + 4) continue;
+                  const major = wy % 100 === 0;
+                  ticks.push(
+                    <g key={wy}>
+                      <line x1={major ? 4 : 14} y1={sy} x2={22} y2={sy} stroke={major ? "var(--mt-text)" : "var(--mt-border-strong)"} strokeWidth={major ? 1 : 0.7} opacity={major ? 0.65 : 0.7} />
+                      {major && (
+                        <text x={11} y={sy + 9} fontSize={8.5} fontFamily="var(--mt-mono)" fill="var(--mt-muted)" textAnchor="middle">
+                          {wy}
+                        </text>
+                      )}
+                    </g>
+                  );
+                }
+                return ticks;
+              })()}
+            </svg>
+          )}
+          <div
+            ref={viewportRef}
+            className={`ws-svg-viewport ${isPanCursor ? (isDraggingPan ? "panning" : "pan-ready") : ""}`}
+            onDragOver={(e) => e.preventDefault()}
+            onDrop={(e) => {
+              const raw = e.dataTransfer.getData("application/x-ws-shape");
+              if (!raw) return;
+              try {
+                const item = JSON.parse(raw) as PaletteItem;
+                const pt = toCanvasCoords(e.clientX, e.clientY);
+                addShapeToCanvas(item, Math.round(pt.x - item.w / 2), Math.round(pt.y - item.h / 2));
+              } catch {
+                // ignore invalid drop
+              }
+            }}
+          >
           <svg
             ref={effectiveSvgRef}
             className="ws-svg-board"
@@ -1625,6 +1869,8 @@ export const WorkspaceCanvas: React.FC<WorkspaceCanvasProps> = ({
             onMouseLeave={handleCanvasMouseUp}
             onMouseDown={(e) => {
               setCtxMenu(null);
+              setQuickAddMenu(null);
+              setFloatingFillOpen(false);
               if (isPanCursor || e.button === 1) {
                 e.preventDefault();
                 setIsDraggingPan(true);
@@ -1717,8 +1963,23 @@ export const WorkspaceCanvas: React.FC<WorkspaceCanvasProps> = ({
                 />
               )}
 
+              {/* Diagram Title Banner (when toggled on) */}
+              {doc.diagramTitleVisible && (
+                <text
+                  x={(worldBounds.minX + worldBounds.maxX) / 2}
+                  y={Math.max(24, worldBounds.minY + 18)}
+                  textAnchor="middle"
+                  fontSize={18}
+                  fontWeight={700}
+                  fill="var(--mt-text-strong)"
+                >
+                  {doc.title}
+                </text>
+              )}
+
               {/* Connectors */}
-              {doc.connectors.map((c) => {
+              {!isFishbone &&
+                doc.connectors.map((c) => {
                 const from = renderShapes.find((s) => s.id === c.fromShapeId);
                 const to = renderShapes.find((s) => s.id === c.toShapeId);
                 if (!from || !to) return null;
@@ -1781,7 +2042,10 @@ export const WorkspaceCanvas: React.FC<WorkspaceCanvasProps> = ({
                   isFishbone={isFishbone}
                   isSelected={selectedIds.includes(s.id)}
                   showPorts={toolMode === "connect"}
+                  showBadges={showBadges}
+                  showComments={showComments}
                   isResizing={resizingShapeId === s.id}
+                  isRotating={rotatingShapeId === s.id}
                   isOverTakt={Boolean(vsmMetrics?.bottleneckIds.includes(s.id))}
                   isBottleneck={!isVsm && processMetrics.bottleneckId === s.id}
                   isEditingText={editingShapeId === s.id}
@@ -1797,9 +2061,21 @@ export const WorkspaceCanvas: React.FC<WorkspaceCanvasProps> = ({
                     setEditingShapeId(null);
                   }}
                   onAddSubCause={(targetShape) => addFishboneCause(targetShape.id)}
-                  onQuickSpawn={(targetShape, dir) => quickSpawnFromShape(targetShape, dir)}
+                  childCount={brainVis ? brainVis.childCountById.get(s.id) || 0 : 0}
+                  onToggleCollapse={(sid) => toggleBrainCollapse(sid)}
+                  onQuickSpawn={(targetShape, dir) => {
+                    setQuickAddMenu(null);
+                    quickSpawnFromShape(targetShape, dir);
+                  }}
+                  onHoverQuickSpawn={(targetShape, dir) => {
+                    if (!readOnly && !isFishbone) {
+                      setQuickAddMenu({ shapeId: targetShape.id, dir });
+                    }
+                  }}
                   onMouseDown={(e) => {
                     setCtxMenu(null);
+                    setQuickAddMenu(null);
+                    setFloatingFillOpen(false);
                     if (e.button === 2) {
                       e.stopPropagation();
                       e.preventDefault();
@@ -1860,6 +2136,7 @@ export const WorkspaceCanvas: React.FC<WorkspaceCanvasProps> = ({
                   }}
                   onPortClick={(port) => handlePortClick(s.id, port)}
                   onStartResize={(handle, e) => startWindowResizeDrag(s, handle, e)}
+                  onStartRotate={(e) => startWindowRotateDrag(s, e)}
                 />
               ))}
 
@@ -1931,6 +2208,161 @@ export const WorkspaceCanvas: React.FC<WorkspaceCanvasProps> = ({
               />
             </div>
           )}
+
+          {/* Floating Context Pill Toolbar above Single Selected Shape */}
+          {selectedIds.length === 1 &&
+            primarySelectedShape &&
+            !editingShapeId &&
+            !resizingShapeId &&
+            !rotatingShapeId &&
+            !readOnly &&
+            (() => {
+              const s = primarySelectedShape;
+              const pillLeft = Math.max(8, Math.min(vpSize.w - 280, (s.x + s.width / 2) * zoom + pan.x - 135));
+              const pillTop = Math.max(8, s.y * zoom + pan.y - 44);
+              return (
+                <div
+                  className="ws-floating-pill no-print"
+                  style={{ left: pillLeft, top: pillTop }}
+                  onMouseDown={(e) => e.stopPropagation()}
+                  onClick={(e) => e.stopPropagation()}
+                >
+                  <button
+                    type="button"
+                    title="Edit Text"
+                    onClick={() => {
+                      setEditingShapeId(s.id);
+                      setEditDraft(s.text);
+                    }}
+                  >
+                    <Type size={13} />
+                  </button>
+                  {!isFishbone ? (
+                    <button
+                      type="button"
+                      title="Connect from this shape"
+                      onClick={() => {
+                        setToolMode("connect");
+                        setConnectStart({ shapeId: s.id, port: "E" });
+                      }}
+                    >
+                      <ArrowRight size={13} />
+                    </button>
+                  ) : (
+                    (s.shapeType === "brain_category" || s.shapeType === "brain_cause" || s.shapeType === "brain_root") && (
+                      <button
+                        type="button"
+                        title="Add Child / Sub-Cause"
+                        onClick={() =>
+                          s.shapeType === "brain_root" ? addFishboneCategory() : addFishboneCause(s.id)
+                        }
+                      >
+                        <Plus size={13} />
+                      </button>
+                    )
+                  )}
+                  <div className="ws-floating-swatch-wrap">
+                    <button
+                      type="button"
+                      title="Quick Fill Color"
+                      onClick={() => setFloatingFillOpen((o) => !o)}
+                    >
+                      <span className="ws-mini-swatch" style={{ background: s.fill || "#EEF2FF" }} />
+                    </button>
+                    {floatingFillOpen && (
+                      <div className="ws-floating-swatches">
+                        {["#FFFFFF", "#EEF2FF", "#CCFBF1", "#FEF3C7", "#FEE2E2", "#F3E8FF", "#1E293B"].map((c) => (
+                          <button
+                            key={c}
+                            type="button"
+                            className="ws-swatch-dot"
+                            style={{ background: c }}
+                            onClick={() => {
+                              updateSelectedShape({ fill: c });
+                              setFloatingFillOpen(false);
+                            }}
+                          />
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                  {!isFishbone && (
+                    <>
+                      <button type="button" title="Bring Forward" onClick={bringSelectedFront}>
+                        <BringToFront size={13} />
+                      </button>
+                      <button type="button" title="Send Back" onClick={sendSelectedBack}>
+                        <SendToBack size={13} />
+                      </button>
+                      <button
+                        type="button"
+                        title="5-Choice Quick Add"
+                        onClick={() => setQuickAddMenu((m) => (m ? null : { shapeId: s.id, dir: "E" }))}
+                      >
+                        + ▾
+                      </button>
+                    </>
+                  )}
+                  <button type="button" title="Open Shape Inspector" onClick={openInspector}>
+                    <Sliders size={13} />
+                  </button>
+                </div>
+              );
+            })()}
+
+          {/* 5-Choice Quick-Add Popover for Directional (+) Triggers */}
+          {quickAddMenu &&
+            !isFishbone &&
+            !readOnly &&
+            (() => {
+              const target = renderShapes.find((sh) => sh.id === quickAddMenu.shapeId);
+              if (!target) return null;
+              const anchorX =
+                quickAddMenu.dir === "E"
+                  ? (target.x + target.width + 32) * zoom + pan.x
+                  : quickAddMenu.dir === "W"
+                    ? Math.max(8, target.x * zoom + pan.x - 168)
+                    : (target.x + target.width / 2) * zoom + pan.x - 75;
+              const anchorY =
+                quickAddMenu.dir === "S"
+                  ? (target.y + target.height + 32) * zoom + pan.y
+                  : quickAddMenu.dir === "N"
+                    ? Math.max(8, target.y * zoom + pan.y - 160)
+                    : (target.y + target.height / 2) * zoom + pan.y - 50;
+              return (
+                <div
+                  className="ws-quick-add-menu no-print"
+                  style={{ left: Math.max(8, Math.min(vpSize.w - 175, anchorX)), top: Math.max(8, Math.min(vpSize.h - 190, anchorY)) }}
+                  onMouseLeave={() => setQuickAddMenu(null)}
+                  onMouseDown={(e) => e.stopPropagation()}
+                  onClick={(e) => e.stopPropagation()}
+                >
+                  <div className="ws-qa-title">Quick Add ({quickAddMenu.dir})</div>
+                  <button type="button" onClick={() => { quickSpawnFromShape(target, quickAddMenu.dir, "process"); setQuickAddMenu(null); }}>
+                    Process Step
+                  </button>
+                  <button type="button" onClick={() => { quickSpawnFromShape(target, quickAddMenu.dir, "decision"); setQuickAddMenu(null); }}>
+                    Decision Diamond
+                  </button>
+                  <button type="button" onClick={() => { quickSpawnFromShape(target, quickAddMenu.dir, "terminator"); setQuickAddMenu(null); }}>
+                    Start / End
+                  </button>
+                  <button type="button" onClick={() => { quickSpawnFromShape(target, quickAddMenu.dir, "vsm_process"); setQuickAddMenu(null); }}>
+                    VSM Process Box
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setToolMode("connect");
+                      setConnectStart({ shapeId: target.id, port: quickAddMenu.dir });
+                      setQuickAddMenu(null);
+                    }}
+                  >
+                    Connector Line
+                  </button>
+                </div>
+              );
+            })()}
 
           {/* Bottom-Left Smart Navigation Hint + Fit Quick Action */}
           <div className="ws-canvas-nav-pill no-print">
@@ -2153,6 +2585,7 @@ export const WorkspaceCanvas: React.FC<WorkspaceCanvasProps> = ({
             </div>
           )}
         </div>
+        </div>{/* close ws-artboard-grid */}
 
         {/* Right Inspector Panel: Resizable Shape & Connector Studio */}
         {showInspector && (
@@ -2168,11 +2601,23 @@ export const WorkspaceCanvas: React.FC<WorkspaceCanvasProps> = ({
                 isVsm={isVsm}
                 isCrossFunc={isCrossFunc}
                 isFishbone={isFishbone}
+                isBrain={isBrain}
                 readOnly={readOnly}
                 selectedShape={primarySelectedShape}
                 selectedConnector={selectedConnector}
                 shapePaletteOptions={shapePaletteOptions}
-                onUpdateDoc={(patch) => onChange({ ...doc, ...patch })}
+                onUpdateDoc={(patch) => {
+                  const nextDoc = { ...doc, ...patch };
+                  const activeView = nextDoc.brainView;
+                  const finalDoc =
+                    patch.brainDensity && activeView && activeView !== "fishbone"
+                      ? transformBrainstormView(nextDoc, activeView)
+                      : nextDoc;
+                  onChange(finalDoc);
+                }}
+                onSwitchBrainView={switchBrainView}
+                onExpandCollapseAll={expandCollapseAll}
+                onAddBrainSibling={addBrainSibling}
                 onUpdateShape={updateSelectedShape}
                 onUpdateConnector={(patch) => {
                   if (!selectedConnector || readOnly) return;
@@ -2196,8 +2641,9 @@ export const WorkspaceCanvas: React.FC<WorkspaceCanvasProps> = ({
         )}
       </div>
 
-      {/* Live Map Metrics Status Bar */}
+      {/* Live Map Metrics + Minitab-Style Bottom View & Zoom Bar */}
       <div className="ws-canvas-metrics-bar">
+        <div className="ws-metrics-left">
         {isVsm && vsmMetrics ? (
           <>
             <span><strong>Takt Time:</strong> {vsmMetrics.taktTimeSec > 0 ? `${vsmMetrics.taktTimeSec.toFixed(1)}s` : "-"}</span>
@@ -2222,6 +2668,58 @@ export const WorkspaceCanvas: React.FC<WorkspaceCanvasProps> = ({
             <span><strong>VA Ratio:</strong> {processMetrics.vaRatio}%</span>
           </>
         )}
+        </div>
+        <div className="ws-bottom-controls no-print" onClick={(e) => e.stopPropagation()}>
+          <div className="ws-show-wrap">
+            <button
+              type="button"
+              className={`ws-tb-btn ${showDisplayMenu ? "active" : ""}`}
+              onClick={() => setShowDisplayMenu((s) => !s)}
+              title="Toggle Ruler, Grid, Snap, Badges & Comments"
+            >
+              Show ▾
+            </button>
+            {showDisplayMenu && (
+              <div className="ws-show-popover">
+                <label>
+                  <input type="checkbox" checked={showRuler} onChange={(e) => onChange({ ...doc, showRuler: e.target.checked })} />
+                  <span>Ruler</span>
+                </label>
+                <label>
+                  <input type="checkbox" checked={doc.showGrid} onChange={(e) => onChange({ ...doc, showGrid: e.target.checked })} />
+                  <span>Grid</span>
+                </label>
+                <label>
+                  <input type="checkbox" checked={doc.snapToGrid} onChange={(e) => onChange({ ...doc, snapToGrid: e.target.checked })} />
+                  <span>Snap to Grid</span>
+                </label>
+                <label>
+                  <input type="checkbox" checked={showBadges} onChange={(e) => onChange({ ...doc, showBadges: e.target.checked })} />
+                  <span>Priority &amp; Data Badges</span>
+                </label>
+                <label>
+                  <input type="checkbox" checked={showComments} onChange={(e) => onChange({ ...doc, showComments: e.target.checked })} />
+                  <span>Comments</span>
+                </label>
+              </div>
+            )}
+          </div>
+          <div className="ws-bottom-zoom">
+            <button type="button" className="ws-tb-btn" onClick={() => zoomAroundScreenPoint(zoom - 0.15)} title="Zoom Out">-</button>
+            <input
+              type="range"
+              aria-label="Zoom Slider"
+              className="ws-zoom-slider"
+              min={25}
+              max={250}
+              step={5}
+              value={Math.round(zoom * 100)}
+              onChange={(e) => zoomAroundScreenPoint(Number(e.target.value) / 100)}
+            />
+            <button type="button" className="ws-tb-btn" onClick={() => zoomAroundScreenPoint(zoom + 0.15)} title="Zoom In">+</button>
+            <span className="ws-zoom-readout">{Math.round(zoom * 100)}%</span>
+          </div>
+        </div>
       </div>
     </div>
   );

@@ -1,6 +1,6 @@
 import path from "node:path";
 import fs from "node:fs";
-import { test, expect, attachRuntimeErrorTracker, enterWorkspace, enterDmaicWorkspace, ensureShapesDrawerOpen, openBackstage } from "./pw";
+import { test, expect, attachRuntimeErrorTracker, enterWorkspace, enterDmaicWorkspace, ensureShapesDrawerOpen, openBackstage, launchToolByName } from "./pw";
 
 const SHOTS_DIR = path.resolve(__dirname, "screenshots");
 
@@ -17,10 +17,10 @@ test.describe("Phase 3 — Interactive Canvas, Stencils, VSM Math & RCA Diagrams
     await expect(page.locator(".menu-bar .menu-trigger", { hasText: /^Diagram$/ })).toBeVisible();
     await expect(page.locator(".menu-bar .menu-trigger", { hasText: /^Arrange$/ })).toBeVisible();
 
-    // Open collapsible Shapes drawer -> switch to All tab and verify all 40 stencils exist
+    // Open collapsible Shapes drawer -> switch to All tab and verify all 71 stencils (40 Flow/VSM/RCA + 31 Packs) exist
     await ensureShapesDrawerOpen(page);
     await page.locator(".ws-palette-tabs button", { hasText: "All" }).click();
-    await expect(page.locator(".ws-palette-list .ws-palette-chip")).toHaveCount(40);
+    await expect(page.locator(".ws-palette-list .ws-palette-chip")).toHaveCount(71);
 
     // Drag & drop Process Step from palette onto SVG viewport
     const beforeCount = await page.locator(".ws-shape-group").count();
@@ -204,8 +204,8 @@ test.describe("Phase 3 — Interactive Canvas, Stencils, VSM Math & RCA Diagrams
     await page.locator(".ws-shape-group", { hasText: "2. CNC Forming" }).dispatchEvent("mousedown", { bubbles: true });
     await expect(page.locator(".ws-inspector")).toBeVisible();
     await page.locator(".ws-insp-tabs button", { hasText: "Data / X-Y" }).click();
-    await page.locator(".ws-inspector label.ws-fld", { hasText: /^Cycle Time \(s\)$/ }).locator("input").fill("50");
-    await page.locator(".ws-inspector label.ws-fld", { hasText: /^VA Time \(s\)$/ }).locator("input").fill("45");
+    await page.locator(".ws-inspector label.ws-fld", { hasText: /^Cycle Time/ }).locator("input").fill("50");
+    await page.locator(".ws-inspector label.ws-fld", { hasText: /^VA Time/ }).locator("input").fill("45");
 
     await expect(metricsBar).toContainText("Total VA Time: 165.0s");
     await expect(metricsBar).toContainText("Total Cycle Time: 185.0s");
@@ -333,6 +333,59 @@ test.describe("Phase 3 — Interactive Canvas, Stencils, VSM Math & RCA Diagrams
     // Fit screen and capture clean visual verification screenshot
     await page.locator(".ws-tb-btn[title*='Fit']").first().click();
     await page.screenshot({ path: path.join(SHOTS_DIR, "phase3-fishbone-nested.png") });
+
+    // Minitab Parity Checks: Rulers, Breadcrumb Switcher, Brainstorm 6-way Type Switcher, Collapse & Zoom Slider
+    await expect(page.locator(".ws-breadcrumb-bar")).toBeVisible();
+    await expect(page.locator(".ws-ruler-top")).toBeVisible();
+    await expect(page.locator(".ws-ruler-left")).toBeVisible();
+    await expect(page.locator(".ws-zoom-slider")).toBeVisible();
+
+    // Test Show popover toggle
+    await page.locator(".ws-show-wrap button", { hasText: "Show" }).click();
+    await page.locator(".ws-show-popover label", { hasText: "Ruler" }).click();
+    await expect(page.locator(".ws-ruler-top")).toBeHidden();
+    await page.locator(".ws-show-popover label", { hasText: "Ruler" }).click();
+    await expect(page.locator(".ws-ruler-top")).toBeVisible();
+    await page.locator(".ws-show-wrap button", { hasText: "Show" }).click();
+
+    // Test 6-way Brainstorm Type Switcher -> CT Tree & back to Fishbone
+    await page.locator(".ws-inspector .ws-brain-type-grid button", { hasText: "CT Tree" }).click();
+    await expect(page.locator(".ws-fishbone-skeleton")).toHaveCount(0);
+    await page.locator(".ws-inspector .ws-brain-type-grid button", { hasText: "Fishbone" }).click();
+    await expect(page.locator(".ws-fishbone-skeleton")).toHaveCount(1);
+
+    tracker.assertClean();
+  });
+
+  test("Floating Pill, Rotation Handle, Data Cylinder Badge, Add Shape Groups (Packs) & VSM Units", async ({ page }) => {
+    const tracker = attachRuntimeErrorTracker(page);
+    await enterWorkspace(page);
+    await launchToolByName(page, "Process Map (Flowchart)");
+
+    // Select Receive & Inspect -> verify Floating Pill, Rotation Handle & Data Cylinder Badge
+    await page.locator(".ws-shape-group", { hasText: "Receive & Inspect" }).dispatchEvent("mousedown", { bubbles: true });
+    await expect(page.locator(".ws-floating-pill")).toBeVisible();
+    await expect(page.locator("[data-rotate-handle='true']")).toBeVisible();
+    await expect(page.locator(".ws-data-cyl-badge")).not.toHaveCount(0);
+
+    // Change rotation via Inspector and verify transform includes rotate(15
+    await page.locator(".ws-inspector label.ws-fld", { hasText: "Rotation" }).locator("input").fill("15");
+    await expect(page.locator(".ws-shape-group", { hasText: "Receive & Inspect" })).toHaveAttribute("transform", /rotate\(15/);
+
+    // Open Shapes drawer -> Packs tab -> insert Geometric / FTA stencil
+    await ensureShapesDrawerOpen(page);
+    await page.locator(".ws-palette-tabs button", { hasText: "Packs" }).click();
+    const prePackCount = await page.locator(".ws-shape-group").count();
+    await page.locator(".ws-palette-chip", { hasText: "FTA AND Gate" }).click();
+    await expect(page.locator(".ws-shape-group")).toHaveCount(prePackCount + 1);
+
+    // VSM Time Unit conversion check on Value Stream Map - 7 Process
+    await launchToolByName(page, "Value Stream Map - 7 Process");
+    await page.locator(".ws-shape-group", { hasText: "1. Material Cut" }).dispatchEvent("mousedown", { bubbles: true });
+    await page.locator(".ws-inspector .ws-insp-tabs button", { hasText: "Data / X-Y" }).click();
+    await page.locator(".ws-inspector label.ws-fld", { hasText: /^Cycle Time/ }).locator("input").fill("2");
+    await page.locator(".ws-inspector select[aria-label='Cycle Time Unit']").selectOption("min");
+    await expect(page.locator(".ws-inspector label.ws-fld", { hasText: /^Cycle Time/ }).locator("input")).toHaveValue("2");
 
     tracker.assertClean();
   });

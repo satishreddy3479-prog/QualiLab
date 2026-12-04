@@ -11,6 +11,13 @@ export interface VsmComputedMetrics {
   bottleneckIds: string[];
 }
 
+export function toSeconds(val: number, unit?: "sec" | "min" | "hr"): number {
+  if (!Number.isFinite(val)) return 0;
+  if (unit === "min") return val * 60;
+  if (unit === "hr") return val * 3600;
+  return val;
+}
+
 export function calculateVsmMetricsLocal(shapes: CanvasShape[], meta?: VsmMapMeta): VsmComputedMetrics {
   const demand = Math.max(0, Number(meta?.customerDemandPerDay ?? 0));
   const availSec = Math.max(0, Number(meta?.availableProductionSeconds ?? 0));
@@ -31,8 +38,11 @@ export function calculateVsmMetricsLocal(shapes: CanvasShape[], meta?: VsmMapMet
       const waitDays = Number(lean?.waitDays ?? 0);
       totalWaitSec += waitDays * (availSec > 0 ? availSec : 28800);
     } else {
-      const ct = Number(lean?.cycleTime ?? 0);
-      const va = Number(lean?.vaTime ?? ct);
+      const ct = toSeconds(Number(lean?.cycleTime ?? 0), lean?.cycleTimeUnit);
+      const va =
+        lean?.vaTime !== undefined
+          ? toSeconds(Number(lean.vaTime), lean.vaTimeUnit)
+          : ct;
       totalCtSec += ct;
       totalVaSec += va;
       totalWaitSec += Math.max(0, ct - va);
@@ -144,7 +154,7 @@ export const VsmSvgTimelineLayer: React.FC<VsmSvgTimelineLayerProps> = ({
             fill="#059669"
             fontFamily="var(--mt-mono)"
           >
-            {`VA ${s.shapeData?.lean?.vaTime ?? s.shapeData?.lean?.cycleTime ?? 0}s`}
+            {`VA ${toSeconds(Number(s.shapeData?.lean?.vaTime ?? s.shapeData?.lean?.cycleTime ?? 0), s.shapeData?.lean?.vaTime !== undefined ? s.shapeData?.lean?.vaTimeUnit : s.shapeData?.lean?.cycleTimeUnit)}s`}
           </text>
         );
       })}

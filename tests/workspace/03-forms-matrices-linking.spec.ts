@@ -179,6 +179,22 @@ test.describe("Phase 4 — Forms, Matrices, Monte Carlo & Cross-Tool Linking", (
     await page.locator(".ws-tree-item", { hasText: "C&E Matrix" }).click();
     await expect(page.locator(".ws-edit-table tbody input[value='Ultrasonic Scan Step']")).toBeVisible();
 
+    // 4. Verify Phase 4-5 Forms (Project Today, P-Diagram, Harvey Balls Matrix) & Freeze Headers / Row Reorder
+    await launchToolByName(page, "P-Diagram");
+    await expect(page.locator(".ws-form-title-input")).toHaveValue(/P-Diagram/);
+    await expect(page.locator(".ws-tbl-hdr button", { hasText: "Freeze Headers" }).first()).toBeVisible();
+    await page.locator(".ws-tbl-hdr button", { hasText: "Freeze Headers" }).first().click();
+    await expect(page.locator(".ws-table-scroll.frozen").first()).toBeVisible();
+
+    await launchToolByName(page, "Harvey Balls Matrix");
+    await page.locator(".ws-tbl-hdr button", { hasText: "Add Row" }).first().click();
+    await page.locator(".ws-tbl-hdr button", { hasText: "Add Row" }).first().click();
+    const rowInputs = page.locator(".ws-edit-table tbody tr td:nth-child(2) input");
+    await rowInputs.nth(0).fill("Criteria Alpha");
+    await rowInputs.nth(1).fill("Criteria Beta");
+    await page.locator(".ws-edit-table tbody tr").nth(1).locator("button[title='Move Row Up']").click();
+    await expect(page.locator(".ws-edit-table tbody tr").nth(0).locator("td:nth-child(2) input")).toHaveValue("Criteria Beta");
+
     tracker.assertClean();
   });
 });

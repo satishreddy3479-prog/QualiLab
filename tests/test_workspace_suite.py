@@ -42,9 +42,9 @@ from stat_engine.workspace.template_catalog import (
 
 def test_workspace_catalog_counts_and_uniqueness():
     cat = get_workspace_catalog()
-    assert cat["counts"]["roadmaps"] == 9
-    assert cat["counts"]["diagrams"] == 17
-    assert cat["counts"]["forms"] == 118
+    assert cat["counts"]["roadmaps"] == 11
+    assert cat["counts"]["diagrams"] == 18
+    assert cat["counts"]["forms"] == 141
     assert len(TRIZ_39_PARAMETERS) == 39
     assert len(TRIZ_40_PRINCIPLES) == 40
 
@@ -222,7 +222,9 @@ def test_workspace_api_routes_and_unified_export():
     client = TestClient(app)
     resp = client.get("/api/workspace/catalog")
     assert resp.status_code == 200
-    assert resp.json()["counts"]["forms"] == 118
+    assert resp.json()["counts"]["forms"] == 141
+    assert resp.json()["counts"]["diagrams"] == 18
+    assert resp.json()["counts"]["roadmaps"] == 11
 
     r_eval = client.post(
         "/api/workspace/forms/evaluate",
@@ -269,7 +271,7 @@ def test_workspace_api_routes_and_unified_export():
 
 
 def test_every_single_118_form_schema_evaluates_cleanly():
-    assert len(FORM_CATALOG) == 118
+    assert len(FORM_CATALOG) == 141
     for schema in FORM_CATALOG:
         values: dict = {}
         for sec in schema.get("sections", []):

@@ -190,6 +190,23 @@ export const ShapeMiniIcon: React.FC<{ kind: CanvasShapeKind }> = ({ kind }) => 
           <rect x="2" y="3" width="32" height="16" rx="6" fill="rgba(79,70,229,0.18)" stroke="#4F46E5" strokeWidth="1.6" />
         </svg>
       );
+    case "geo_triangle":
+    case "fta_transfer":
+      return <svg viewBox="0 0 36 22" width={30} height={19}><polygon points="18,2 32,20 4,20" fill="rgba(99,102,241,0.14)" stroke={s} strokeWidth="1.4" /></svg>;
+    case "geo_hexagon":
+      return <svg viewBox="0 0 36 22" width={30} height={19}><polygon points="10,3 26,3 33,11 26,19 10,19 3,11" fill="rgba(14,165,233,0.14)" stroke="#0284C7" strokeWidth="1.4" /></svg>;
+    case "geo_star":
+      return <svg viewBox="0 0 36 22" width={30} height={19}><polygon points="18,2 21,8 28,8 22,13 24,20 18,16 12,20 14,13 8,8 15,8" fill="#FEF08A" stroke="#CA8A04" strokeWidth="1.3" /></svg>;
+    case "fta_and":
+      return <svg viewBox="0 0 36 22" width={30} height={19}><path d="M8,20 V11 A10,9 0 0,1 28,11 V20 Z" fill="rgba(79,70,229,0.16)" stroke="#4F46E5" strokeWidth="1.4" /></svg>;
+    case "fta_or":
+    case "fta_xor":
+      return <svg viewBox="0 0 36 22" width={30} height={19}><path d="M8,20 Q8,6 18,2 Q28,6 28,20 Q18,15 8,20 Z" fill="rgba(217,119,6,0.16)" stroke="#D97706" strokeWidth="1.4" /></svg>;
+    case "sticky_note":
+      return <svg viewBox="0 0 36 22" width={30} height={19}><rect x="6" y="3" width="24" height="16" rx="2" fill="#FEF08A" stroke="#CA8A04" strokeWidth="1.4" /></svg>;
+    case "arr_right":
+    case "arr_double":
+      return <svg viewBox="0 0 36 22" width={30} height={19}><polygon points="4,8 22,8 22,4 32,11 22,18 22,14 4,14" fill="rgba(37,99,235,0.18)" stroke="#2563EB" strokeWidth="1.4" /></svg>;
     case "brain_category":
     case "brain_cause":
     case "brain_node":

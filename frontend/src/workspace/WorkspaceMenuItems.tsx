@@ -153,6 +153,28 @@ const INSERT_SHAPES_GROUPS: {
       { kind: "brain_cause", label: "Cause / Sub-Cause" },
       { kind: "brain_node", label: "Why / Idea Node" },
       { kind: "sticky_note", label: "Sticky Note" },
+      { kind: "text_box", label: "Text Box" },
+      { kind: "speech_bubble", label: "Speech Callout" },
+    ],
+  },
+  {
+    group: "Geometric, Arrows, FTA & Eng",
+    items: [
+      { kind: "geo_circle", label: "Circle / Oval" },
+      { kind: "geo_triangle", label: "Triangle" },
+      { kind: "geo_hexagon", label: "Hexagon" },
+      { kind: "geo_star", label: "Star Callout" },
+      { kind: "geo_cloud", label: "Cloud" },
+      { kind: "arr_right", label: "Block Arrow" },
+      { kind: "arr_double", label: "Double Arrow" },
+      { kind: "fta_and", label: "FTA AND Gate" },
+      { kind: "fta_or", label: "FTA OR Gate" },
+      { kind: "fta_basic_event", label: "FTA Basic Event" },
+      { kind: "tqm_operation", label: "TQM Operation" },
+      { kind: "lss_waste", label: "LSS Waste Alert" },
+      { kind: "pe_tank", label: "Process Tank" },
+      { kind: "pe_pump", label: "Centrifugal Pump" },
+      { kind: "image_placeholder", label: "Image Slot" },
     ],
   },
 ];
@@ -511,6 +533,9 @@ export const WorkspaceMenuDropdown: React.FC<WorkspaceMenuDropdownProps> = ({
           <>
             <button className="menu-entry" onClick={() => trigger("form_action", "toggle_design")}>
               <span className="menu-item-content"><span className="menu-icon-slot"><SlidersHorizontal size={13} /></span><span>Toggle Form Design Mode</span></span>
+            </button>
+            <button className="menu-entry" onClick={() => trigger("form_action", "freeze_headers")}>
+              <span className="menu-item-content"><span className="menu-icon-slot"><SlidersHorizontal size={13} /></span><span>Freeze / Unfreeze Table Headers</span></span>
             </button>
             <button className="menu-entry" onClick={() => trigger("open_data_defs")}>
               <span className="menu-item-content"><span className="menu-icon-slot"><Database size={13} /></span><span>Link Project Data Definitions...</span></span>

@@ -109,6 +109,66 @@ export function createDiagramStarter(
     };
   }
 
+  if (diagramKind === "vsm_7_process") {
+    const stepTitles = [
+      "1. Material Cut",
+      "2. Stamping",
+      "3. Welding",
+      "4. Heat Treat",
+      "5. Precision Grind",
+      "6. Final QC",
+      "7. Pack & Stage",
+    ];
+    const shapes: CanvasShape[] = [
+      { id: "v7-sup", shapeType: "vsm_supplier", x: 60, y: 70, width: 130, height: 74, text: "Tier-1 Supplier", subtitle: "Mon/Wed/Fri Deliveries" },
+      { id: "v7-pc", shapeType: "vsm_prod_control", x: 760, y: 60, width: 200, height: 76, text: "Production Control (ERP)", subtitle: "Daily Heijunka Box" },
+      { id: "v7-cust", shapeType: "vsm_customer", x: 1620, y: 70, width: 140, height: 74, text: "OEM Customer", subtitle: "Demand: 450 / day" },
+    ];
+    const connectors: CanvasConnector[] = [
+      { id: "v7c-e1", fromShapeId: "v7-cust", toShapeId: "v7-pc", fromPort: "W", toPort: "E", routing: "straight", lineStyle: "lightning", label: "EDI Forecast", arrowEnd: "arrow" },
+      { id: "v7c-e2", fromShapeId: "v7-pc", toShapeId: "v7-sup", fromPort: "W", toPort: "E", routing: "straight", lineStyle: "lightning", label: "Weekly Release", arrowEnd: "arrow" },
+    ];
+    stepTitles.forEach((st, i) => {
+      const invId = `v7-inv${i}`;
+      const pId = `v7-p${i + 1}`;
+      const baseX = 60 + i * 250;
+      shapes.push({
+        id: invId,
+        shapeType: "vsm_inventory",
+        x: baseX,
+        y: 295,
+        width: 70,
+        height: 62,
+        text: i === 0 ? "Raw WIP" : `Buf ${i}`,
+        shapeData: { inputs: [], outputs: [], process: {}, lean: { wipQty: 450, waitDays: 1.0 } },
+      });
+      shapes.push({
+        id: pId,
+        shapeType: "vsm_process",
+        x: baseX + 90,
+        y: 265,
+        width: 145,
+        height: 105,
+        text: st,
+        shapeData: { inputs: [], outputs: [], process: { yieldPct: 98.5 }, lean: { cycleTime: 35 + i * 3, vaTime: 30 + i * 2, setupTime: 15, uptimePct: 95, fte: 1 } },
+      });
+      if (i > 0) {
+        connectors.push({ id: `v7c-m${i}`, fromShapeId: `v7-p${i}`, toShapeId: invId, fromPort: "E", toPort: "W", routing: "straight", lineStyle: "push_striped", arrowEnd: "arrow" });
+      } else {
+        connectors.push({ id: "v7c-m0", fromShapeId: "v7-sup", toShapeId: invId, fromPort: "S", toPort: "N", routing: "straight", lineStyle: "solid", label: "Truck", arrowEnd: "arrow" });
+      }
+    });
+    connectors.push({ id: "v7c-m-end", fromShapeId: "v7-p7", toShapeId: "v7-cust", fromPort: "N", toPort: "S", routing: "straight", lineStyle: "solid", label: "Daily Ship", arrowEnd: "arrow" });
+    return {
+      ...base,
+      title: title || "Value Stream Map - 7 Process",
+      diagramKind,
+      vsmMeta: { customerDemandPerDay: 450, availableProductionSeconds: 27000, shiftSummary: "1 Shift x 7.5 hrs" },
+      shapes,
+      connectors,
+    };
+  }
+
   if (diagramKind === "vsm_4_process" || diagramKind === "vsm_blank") {
     const shapes: CanvasShape[] =
       diagramKind === "vsm_blank"
@@ -563,6 +623,17 @@ export function createEmptyWorkspaceProject(
     ],
     custom: [
       { id: "phase_1", name: "Phase 1", status: "In Progress", recommendedTools: ["blank_form", "diagram:process_map"] },
+    ],
+    ppap: [
+      { id: "ppap_plan", name: "Elements 1–3 Design & Approvals", status: "In Progress", recommendedTools: ["project_today", "ppap_requirements_checklist", "diagram:process_map"] },
+      { id: "ppap_fmea", name: "Elements 4–6 DFMEA, Flow & PFMEA", status: "Not Started", recommendedTools: ["dfmea_aiag_vda", "diagram:process_map", "pfmea_aiag_vda"] },
+      { id: "ppap_ctrl", name: "Elements 7–11 Control, MSA & Studies", status: "Not Started", recommendedTools: ["control_plan", "msa_gage_rr_capture", "gage_linearity_capture", "capability_capture"] },
+      { id: "ppap_sub", name: "Elements 12–18 AAR, Samples & PSW", status: "Not Started", recommendedTools: ["ppap_aar", "measurement_systems_checklist", "ppap_psw"] },
+    ],
+    basic: [
+      { id: "kickoff", name: "Kickoff", status: "In Progress", recommendedTools: ["meeting_minutes", "tasks_gantt_chart", "diagram:mind_map", "raci_matrix"] },
+      { id: "execute", name: "Execute", status: "Not Started", recommendedTools: ["diagram:process_map", "diagram:fishbone_8p", "solution_desirability", "solution_implementation"] },
+      { id: "present", name: "Present Results", status: "Not Started", recommendedTools: ["executive_summary", "project_closure"] },
     ],
   };
 

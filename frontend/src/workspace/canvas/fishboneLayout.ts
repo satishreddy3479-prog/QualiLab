@@ -1,4 +1,7 @@
-import { CanvasShape, DiagramDoc } from "../types";
+import { CanvasConnector, CanvasShape, DiagramDoc } from "../types";
+
+export type BrainViewMode = "fishbone" | "mind_map" | "idea_map" | "ct_tree" | "right_tree" | "left_tree";
+export type BrainDensity = "comfortable" | "default" | "compact";
 
 export interface FishboneRibGeom {
   catId: string;
@@ -45,6 +48,52 @@ function collectSubtreeMetrics(
 }
 
 /**
+ * Filter visible hierarchy nodes respecting collapsed parents and max depth level.
+ */
+export function computeVisibleBrainIds(doc: DiagramDoc): {
+  visibleIds: Set<string>;
+  childCountById: Map<string, number>;
+} {
+  const shapes = doc.shapes;
+  const maxLvl = doc.brainMaxLevel && doc.brainMaxLevel >= 1 ? doc.brainMaxLevel : 99;
+  const root = shapes.find((s) => s.shapeType === "brain_root") || shapes[0];
+  const byParent = new Map<string, CanvasShape[]>();
+  const childCountById = new Map<string, number>();
+
+  for (const s of shapes) {
+    if (s.shapeType === "brain_root") continue;
+    const pid =
+      s.parentId ||
+      (s.shapeType === "brain_category" ? root?.id : shapes.find((c) => c.shapeType === "brain_category")?.id || root?.id);
+    if (!pid) continue;
+    const arr = byParent.get(pid) || [];
+    arr.push(s);
+    byParent.set(pid, arr);
+    childCountById.set(pid, arr.length);
+  }
+
+  const visibleIds = new Set<string>();
+  const walk = (node: CanvasShape, level: number) => {
+    if (level > maxLvl) return;
+    visibleIds.add(node.id);
+    if (node.collapsed) return;
+    for (const ch of byParent.get(node.id) || []) {
+      walk(ch, level + 1);
+    }
+  };
+
+  if (root) {
+    walk(root, 0);
+  }
+  for (const s of shapes) {
+    if (!s.parentId && s.shapeType === "brain_category" && !visibleIds.has(s.id)) {
+      walk(s, 1);
+    }
+  }
+  return { visibleIds, childCountById };
+}
+
+/**
  * Deterministically lay out an Ishikawa Fishbone diagram cleanly with unlimited
  * nested sub-causes (Level 1 horizontal green arrows + Level 2/3+ slanted sub-twigs).
  * Returns updated DiagramDoc (preserving user text/styles/RCA/comments/shapeData)
@@ -53,18 +102,24 @@ function collectSubtreeMetrics(
 export function computeFishboneLayout(doc: DiagramDoc): {
   doc: DiagramDoc;
   geometry: FishboneGeometry;
+  visibleIds: Set<string>;
+  childCountById: Map<string, number>;
 } {
   const shapes = doc.shapes;
+  const { visibleIds, childCountById } = computeVisibleBrainIds(doc);
+  const densityScale = doc.brainDensity === "comfortable" ? 1.24 : doc.brainDensity === "compact" ? 0.82 : 1.0;
   const head = shapes.find((s) => s.shapeType === "brain_root") || shapes[0];
   if (!head) {
     return {
       doc,
       geometry: { tailX: 70, headX: 920, spineY: 290, ribs: [], twigs: [] },
+      visibleIds,
+      childCountById,
     };
   }
 
-  const categories = shapes.filter((s) => s.shapeType === "brain_category");
-  const causes = shapes.filter((s) => s.shapeType === "brain_cause" || s.shapeType === "brain_node");
+  const categories = shapes.filter((s) => s.shapeType === "brain_category" && visibleIds.has(s.id));
+  const causes = shapes.filter((s) => (s.shapeType === "brain_cause" || s.shapeType === "brain_node") && visibleIds.has(s.id));
 
   const childrenByParent = new Map<string, CanvasShape[]>();
   for (const c of causes) {
@@ -90,8 +145,8 @@ export function computeFishboneLayout(doc: DiagramDoc): {
 
   for (const cat of categories) {
     const l1List = childrenByParent.get(cat.id) || [];
-    let totalH = 54;
-    let maxW = 195;
+    let totalH = Math.round(54 * densityScale);
+    let maxW = Math.round(195 * densityScale);
     for (const l1 of l1List) {
       const sub = collectSubtreeMetrics(l1.id, childrenByParent);
       const l2Count = (childrenByParent.get(l1.id) || []).length;
@@ -99,16 +154,16 @@ export function computeFishboneLayout(doc: DiagramDoc): {
       const l1W = Number(l1.extra?.customWidth) || Math.max(122, Math.min(176, l1.text.length * 7.2 + 24));
       const l1H = Number(l1.extra?.customHeight) || 28;
       // Reserve extra vertical room when L1 owns nested L2/L3 sub-causes or custom height
-      const rowH = (sub.count > 0 ? 58 + Math.min(sub.maxDepth, 4) * 26 + Math.min(l2Count, 6) * 22 : 46) + Math.max(0, l1H - 28);
+      const rowH = Math.round(((sub.count > 0 ? 58 + Math.min(sub.maxDepth, 4) * 26 + Math.min(l2Count, 6) * 22 : 46) + Math.max(0, l1H - 28)) * densityScale);
       totalH += rowH;
-      const rowW = 195 + Math.max(0, l1W - 140) + l2Count * 84 + l3Plus * 42;
+      const rowW = Math.round((195 + Math.max(0, l1W - 140) + l2Count * 84 + l3Plus * 42) * densityScale);
       maxW = Math.max(maxW, rowW);
     }
-    catReqHeight.set(cat.id, Math.max(210, totalH));
+    catReqHeight.set(cat.id, Math.max(Math.round(190 * densityScale), totalH));
     catReqWidth.set(cat.id, maxW);
   }
 
-  const maxTopH = Math.max(220, ...topCats.map((c) => catReqHeight.get(c.id) || 220));
+  const maxTopH = Math.max(Math.round(210 * densityScale), ...topCats.map((c) => catReqHeight.get(c.id) || 210));
   const spineY = Math.round(76 + maxTopH);
 
   // Determine column centers along spine from left to right
@@ -119,7 +174,7 @@ export function computeFishboneLayout(doc: DiagramDoc): {
     const bc = botCats[c];
     const tw = tc ? (catReqWidth.get(tc.id) || 210) + (catReqHeight.get(tc.id) || 220) * 0.28 : 220;
     const bw = bc ? (catReqWidth.get(bc.id) || 210) + (catReqHeight.get(bc.id) || 220) * 0.28 : 220;
-    colWidths.push(Math.max(245, Math.round(Math.max(tw, bw))));
+    colWidths.push(Math.max(Math.round(230 * densityScale), Math.round(Math.max(tw, bw))));
   }
 
   let cursorX = 140;
@@ -322,5 +377,159 @@ export function computeFishboneLayout(doc: DiagramDoc): {
       ribs: ribs.map((r) => ({ ...r, x1: r.x1 + shiftX, x2: r.x2 + shiftX })),
       twigs: twigs.map((t) => ({ ...t, x1: t.x1 + shiftX, x2: t.x2 + shiftX })),
     },
+    visibleIds,
+    childCountById,
+  };
+}
+
+/**
+ * Deterministic 6-way Brainstorm View Switcher (Fishbone, Mind Map, Idea Map, CT Tree, Right Tree, Left Tree).
+ * Preserves every user node & parentId while recomputing non-overlapping geometry & edges.
+ */
+export function transformBrainstormView(doc: DiagramDoc, targetView: BrainViewMode): DiagramDoc {
+  const withView: DiagramDoc = { ...doc, brainView: targetView };
+  if (targetView === "fishbone") {
+    return computeFishboneLayout(withView).doc;
+  }
+
+  const shapes = withView.shapes.map((s) => ({ ...s }));
+  const root = shapes.find((s) => s.shapeType === "brain_root") || shapes[0];
+  if (!root) return withView;
+
+  const density = withView.brainDensity === "comfortable" ? 1.25 : withView.brainDensity === "compact" ? 0.8 : 1.0;
+  const byParent = new Map<string, CanvasShape[]>();
+  const firstCat = shapes.find((s) => s.shapeType === "brain_category");
+  for (const s of shapes) {
+    if (s.id === root.id) continue;
+    const pid = s.parentId || (s.shapeType === "brain_category" ? root.id : firstCat?.id || root.id);
+    if (!s.parentId) s.parentId = pid;
+    const arr = byParent.get(pid) || [];
+    arr.push(s);
+    byParent.set(pid, arr);
+  }
+
+  const leafWeight = (id: string): number => {
+    const kids = byParent.get(id) || [];
+    if (kids.length === 0) return 1;
+    return kids.reduce((a, k) => a + leafWeight(k.id), 0);
+  };
+
+  const posMap = new Map<string, { x: number; y: number }>();
+  const connectors: CanvasConnector[] = [];
+  const gapX = Math.round(235 * density);
+  const gapY = Math.round(62 * density);
+
+  const placeHorizontalSubtree = (node: CanvasShape, dir: 1 | -1, depth: number, yCenter: number) => {
+    const w = node.width || 150;
+    const h = node.height || 44;
+    const cx = targetView === "idea_map" || targetView === "mind_map" ? 540 : targetView === "left_tree" ? 880 : 110;
+    const x = Math.round(cx + dir * depth * gapX - w / 2);
+    posMap.set(node.id, { x, y: Math.round(yCenter - h / 2) });
+
+    const kids = byParent.get(node.id) || [];
+    if (kids.length === 0) return;
+    const totalW = kids.reduce((a, k) => a + leafWeight(k.id), 0);
+    let cursor = yCenter - ((totalW - 1) * gapY) / 2;
+    for (const k of kids) {
+      const kw = leafWeight(k.id);
+      const ky = cursor + ((kw - 1) * gapY) / 2;
+      placeHorizontalSubtree(k, dir, depth + 1, ky);
+      connectors.push({
+        id: `br-${node.id}-${k.id}`,
+        fromShapeId: node.id,
+        toShapeId: k.id,
+        fromPort: dir > 0 ? "E" : "W",
+        toPort: dir > 0 ? "W" : "E",
+        routing: targetView === "mind_map" ? "curve" : "elbow",
+        lineStyle: "solid",
+        arrowEnd: "none",
+      });
+      cursor += kw * gapY;
+    }
+  };
+
+  if (targetView === "right_tree" || targetView === "left_tree") {
+    const total = Math.max(1, leafWeight(root.id));
+    placeHorizontalSubtree(root, targetView === "left_tree" ? -1 : 1, 0, Math.max(260, (total * gapY) / 2 + 40));
+  } else if (targetView === "idea_map" || targetView === "mind_map") {
+    const rw = root.width || 180;
+    const rh = root.height || 64;
+    const topKids = byParent.get(root.id) || [];
+    const mid = Math.ceil(topKids.length / 2);
+    const rightKids = topKids.slice(0, mid);
+    const leftKids = topKids.slice(mid);
+    const maxSide = Math.max(
+      1,
+      rightKids.reduce((a, k) => a + leafWeight(k.id), 0),
+      leftKids.reduce((a, k) => a + leafWeight(k.id), 0)
+    );
+    const rootCy = Math.max(270, (maxSide * gapY) / 2 + 50);
+    posMap.set(root.id, { x: Math.round(540 - rw / 2), y: Math.round(rootCy - rh / 2) });
+
+    const placeSide = (list: CanvasShape[], dir: 1 | -1) => {
+      const tot = list.reduce((a, k) => a + leafWeight(k.id), 0) || 1;
+      let cur = rootCy - ((tot - 1) * gapY) / 2;
+      for (const k of list) {
+        const kw = leafWeight(k.id);
+        const ky = cur + ((kw - 1) * gapY) / 2;
+        placeHorizontalSubtree(k, dir, 1, ky);
+        connectors.push({
+          id: `br-${root.id}-${k.id}`,
+          fromShapeId: root.id,
+          toShapeId: k.id,
+          fromPort: dir > 0 ? "E" : "W",
+          toPort: dir > 0 ? "W" : "E",
+          routing: targetView === "mind_map" ? "curve" : "elbow",
+          lineStyle: "solid",
+          arrowEnd: "none",
+        });
+        cur += kw * gapY;
+      }
+    };
+    placeSide(rightKids, 1);
+    placeSide(leftKids, -1);
+  } else {
+    // ct_tree (Top-down vertical tree)
+    const gapCol = Math.round(195 * density);
+    const gapRow = Math.round(115 * density);
+    const placeVertical = (node: CanvasShape, depth: number, xCenter: number) => {
+      const w = node.width || 155;
+      posMap.set(node.id, { x: Math.round(xCenter - w / 2), y: 64 + depth * gapRow });
+      const kids = byParent.get(node.id) || [];
+      if (kids.length === 0) return;
+      const total = kids.reduce((a, k) => a + leafWeight(k.id), 0);
+      let cur = xCenter - ((total - 1) * gapCol) / 2;
+      for (const k of kids) {
+        const kw = leafWeight(k.id);
+        const kx = cur + ((kw - 1) * gapCol) / 2;
+        placeVertical(k, depth + 1, kx);
+        connectors.push({
+          id: `br-${node.id}-${k.id}`,
+          fromShapeId: node.id,
+          toShapeId: k.id,
+          fromPort: "S",
+          toPort: "N",
+          routing: "elbow",
+          lineStyle: "solid",
+          arrowEnd: "none",
+        });
+        cur += kw * gapCol;
+      }
+    };
+    const tot = Math.max(1, leafWeight(root.id));
+    placeVertical(root, 0, Math.max(460, (tot * gapCol) / 2 + 40));
+  }
+
+  let minX = Infinity;
+  for (const p of posMap.values()) minX = Math.min(minX, p.x);
+  const shiftX = minX < 48 ? Math.round(48 - minX) : 0;
+
+  return {
+    ...withView,
+    shapes: shapes.map((s) => {
+      const p = posMap.get(s.id);
+      return p ? { ...s, x: p.x + shiftX, y: p.y } : s;
+    }),
+    connectors,
   };
 }

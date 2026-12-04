@@ -36,11 +36,14 @@ export interface ShapeDataPayload {
   };
   lean: {
     cycleTime?: number;
+    cycleTimeUnit?: "sec" | "min" | "hr";
     vaTime?: number;
+    vaTimeUnit?: "sec" | "min" | "hr";
     nvaTime?: number;
     waitTime?: number;
     waitDays?: number;
     setupTime?: number;
+    setupTimeUnit?: "sec" | "min" | "hr";
     uptimePct?: number;
     fte?: number;
     batchSize?: number;
@@ -94,7 +97,40 @@ export type CanvasShapeKind =
   | "brain_category"
   | "brain_cause"
   | "brain_node"
-  | "sipoc_col";
+  | "sipoc_col"
+  // Minitab Add Shape Groups (Geometric, FTA, TQM/LSS, Arrows, Process Eng, Insert Notes)
+  | "geo_triangle"
+  | "geo_hexagon"
+  | "geo_star"
+  | "geo_cloud"
+  | "geo_circle"
+  | "geo_cube"
+  | "fta_and"
+  | "fta_or"
+  | "fta_xor"
+  | "fta_basic_event"
+  | "fta_undeveloped"
+  | "fta_transfer"
+  | "tqm_operation"
+  | "tqm_metric"
+  | "tqm_external"
+  | "lss_waste"
+  | "lss_cycletime"
+  | "lss_complicated"
+  | "arr_right"
+  | "arr_double"
+  | "arr_curved"
+  | "arr_circular"
+  | "pe_tank"
+  | "pe_mixer"
+  | "pe_pump"
+  | "pe_valve"
+  | "pe_exchanger"
+  | "pe_conveyor"
+  | "text_box"
+  | "image_placeholder"
+  | "sticky_note"
+  | "speech_bubble";
 
 export interface CanvasShape {
   id: string;
@@ -103,6 +139,7 @@ export interface CanvasShape {
   y: number;
   width: number;
   height: number;
+  rotation?: number;
   text: string;
   subtitle?: string;
   fill?: string;
@@ -114,6 +151,7 @@ export interface CanvasShape {
   parentId?: string;
   priority?: ShapePriority;
   isConfirmedRootCause?: boolean;
+  collapsed?: boolean;
   locked?: boolean;
   comments?: ShapeComment[];
   shapeData?: ShapeDataPayload;
@@ -164,6 +202,7 @@ export type DiagramKind =
   | "sipoc_diagram"
   | "vsm_blank"
   | "vsm_4_process"
+  | "vsm_7_process"
   | "fishbone_6m"
   | "fishbone_4s"
   | "fishbone_8p"
@@ -190,6 +229,13 @@ export interface DiagramDoc {
   gridSize: number;
   snapToGrid: boolean;
   showGrid: boolean;
+  showRuler?: boolean;
+  showBadges?: boolean;
+  showComments?: boolean;
+  brainView?: "fishbone" | "mind_map" | "idea_map" | "ct_tree" | "right_tree" | "left_tree";
+  brainDensity?: "comfortable" | "default" | "compact";
+  brainMaxLevel?: number;
+  diagramTitleVisible?: boolean;
   updatedAt: string;
 }
 

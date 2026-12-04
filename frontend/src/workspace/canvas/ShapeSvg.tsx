@@ -7,7 +7,10 @@ interface ShapeSvgProps {
   isFishbone?: boolean;
   isSelected: boolean;
   showPorts?: boolean;
+  showBadges?: boolean;
+  showComments?: boolean;
   isResizing?: boolean;
+  isRotating?: boolean;
   isOverTakt?: boolean;
   isBottleneck?: boolean;
   isEditingText: boolean;
@@ -18,8 +21,12 @@ interface ShapeSvgProps {
   onDoubleClick: (e: React.MouseEvent) => void;
   onPortClick?: (port: "N" | "E" | "S" | "W", e: React.MouseEvent) => void;
   onStartResize?: (handle: string, e: React.MouseEvent) => void;
+  onStartRotate?: (e: React.MouseEvent) => void;
   onAddSubCause?: (shape: CanvasShape) => void;
+  childCount?: number;
+  onToggleCollapse?: (shapeId: string) => void;
   onQuickSpawn?: (shape: CanvasShape, dir: "N" | "E" | "S" | "W") => void;
+  onHoverQuickSpawn?: (shape: CanvasShape, dir: "N" | "E" | "S" | "W") => void;
 }
 
 function wrapSvgLines(text: string, maxW: number, fontSize: number, maxLines: number): string[] {
@@ -434,6 +441,138 @@ function renderGeometry(shape: CanvasShape, isDark: boolean, isFishbone: boolean
           <rect x={0} y={0} width={w} height={36} rx={8} fill={isDark ? "#1E293B" : "#EEF2FF"} stroke={stroke} strokeWidth={1.2} />
         </g>
       );
+    case "geo_triangle":
+    case "fta_transfer":
+      return <polygon points={`${w / 2},2 ${w - 2},${h - 2} 2,${h - 2}`} fill={fill} stroke={stroke} strokeWidth={sw} />;
+    case "geo_hexagon":
+      return <polygon points={`${w * 0.22},2 ${w * 0.78},2 ${w - 2},${h / 2} ${w * 0.78},${h - 2} ${w * 0.22},${h - 2} 2,${h / 2}`} fill={fill} stroke={stroke} strokeWidth={sw} />;
+    case "geo_circle":
+    case "fta_basic_event":
+      return <ellipse cx={w / 2} cy={h / 2} rx={w / 2 - 2} ry={h / 2 - 2} fill={fill} stroke={stroke} strokeWidth={sw} />;
+    case "geo_star":
+      return (
+        <polygon
+          points={`${w * 0.5},2 ${w * 0.62},${h * 0.36} ${w - 2},${h * 0.36} ${w * 0.7},${h * 0.58} ${w * 0.8},${h - 2} ${w * 0.5},${h * 0.74} ${w * 0.2},${h - 2} ${w * 0.3},${h * 0.58} 2,${h * 0.36} ${w * 0.38},${h * 0.36}`}
+          fill={shape.fill || "#FEF08A"}
+          stroke={shape.stroke || "#CA8A04"}
+          strokeWidth={sw}
+        />
+      );
+    case "geo_cloud":
+      return (
+        <path
+          d={`M${w * 0.24},${h * 0.78} C${w * 0.06},${h * 0.78} 2,${h * 0.62} ${w * 0.1},${h * 0.46} C${w * 0.08},${h * 0.22} ${w * 0.28},${h * 0.12} ${w * 0.44},${h * 0.24} C${w * 0.56},${h * 0.06} ${w * 0.8},${h * 0.14} ${w * 0.82},${h * 0.38} C${w - 2},${h * 0.44} ${w * 0.96},${h * 0.78} ${w * 0.78},${h * 0.78} Z`}
+          fill={fill}
+          stroke={stroke}
+          strokeWidth={sw}
+        />
+      );
+    case "geo_cube":
+      return (
+        <g>
+          <polygon points={`10,2 ${w - 2},2 ${w - 10},12 2,12`} fill={isDark ? "#334155" : "#E2E8F0"} stroke={stroke} strokeWidth={1.3} />
+          <rect x={2} y={12} width={w - 12} height={h - 14} fill={fill} stroke={stroke} strokeWidth={1.4} />
+          <polygon points={`${w - 10},12 ${w - 2},2 ${w - 2},${h - 12} ${w - 10},${h - 2}`} fill={isDark ? "#1E293B" : "#CBD5E1"} stroke={stroke} strokeWidth={1.3} />
+        </g>
+      );
+    case "fta_and":
+      return <path d={`M2,${h - 2} V${h * 0.45} A${(w - 4) / 2},${h * 0.43} 0 0,1 ${w - 2},${h * 0.45} V${h - 2} Z`} fill={shape.fill || "#EEF2FF"} stroke={shape.stroke || "#4F46E5"} strokeWidth={sw} />;
+    case "fta_or":
+    case "fta_xor":
+      return (
+        <g>
+          <path d={`M2,${h - 2} Q2,${h * 0.2} ${w / 2},2 Q${w - 2},${h * 0.2} ${w - 2},${h - 2} Q${w / 2},${h * 0.74} 2,${h - 2} Z`} fill={shape.fill || "#FEF3C7"} stroke={shape.stroke || "#D97706"} strokeWidth={sw} />
+          {shapeType === "fta_xor" && <path d={`M4,${h - 8} Q${w / 2},${h * 0.66} ${w - 4},${h - 8}`} fill="none" stroke={shape.stroke || "#D97706"} strokeWidth={1.2} />}
+        </g>
+      );
+    case "fta_undeveloped":
+      return <polygon points={`${w / 2},2 ${w - 2},${h / 2} ${w / 2},${h - 2} 2,${h / 2}`} fill={fill} stroke={stroke} strokeWidth={sw} />;
+    case "tqm_operation":
+    case "tqm_metric":
+    case "tqm_external":
+      return (
+        <g>
+          <rect x={0} y={0} width={w} height={h} rx={shapeType === "tqm_metric" ? 12 : 4} fill={shape.fill || (shapeType === "tqm_external" ? "#F8FAFC" : "#FFFFFF")} stroke={stroke} strokeWidth={sw} strokeDasharray={shapeType === "tqm_external" ? "5 3" : undefined} />
+          <line x1={0} y1={18} x2={w} y2={18} stroke={stroke} strokeWidth={1} />
+        </g>
+      );
+    case "lss_waste":
+    case "lss_cycletime":
+    case "lss_complicated":
+      return (
+        <g>
+          <rect x={0} y={0} width={w} height={h} rx={8} fill={shape.fill || (shapeType === "lss_waste" ? "#FEF2F2" : "#ECFDF5")} stroke={shape.stroke || (shapeType === "lss_waste" ? "#DC2626" : "#059669")} strokeWidth={sw} />
+        </g>
+      );
+    case "arr_right":
+      return <polygon points={`2,${h * 0.28} ${w * 0.68},${h * 0.28} ${w * 0.68},2 ${w - 2},${h / 2} ${w * 0.68},${h - 2} ${w * 0.68},${h * 0.72} 2,${h * 0.72}`} fill={shape.fill || "#DBEAFE"} stroke={shape.stroke || "#2563EB"} strokeWidth={sw} />;
+    case "arr_double":
+      return <polygon points={`2,${h / 2} ${w * 0.24},2 ${w * 0.24},${h * 0.3} ${w * 0.76},${h * 0.3} ${w * 0.76},2 ${w - 2},${h / 2} ${w * 0.76},${h - 2} ${w * 0.76},${h * 0.7} ${w * 0.24},${h * 0.7} ${w * 0.24},${h - 2}`} fill={shape.fill || "#DBEAFE"} stroke={shape.stroke || "#2563EB"} strokeWidth={sw} />;
+    case "arr_curved":
+    case "arr_circular":
+      return (
+        <g>
+          <path d={`M10,${h * 0.7} C10,${h * 0.15} ${w - 18},${h * 0.15} ${w - 14},${h * 0.68}`} fill="none" stroke={shape.stroke || "#2563EB"} strokeWidth={4} />
+          <polygon points={`${w - 22},${h * 0.62} ${w - 6},${h * 0.62} ${w - 14},${h - 4}`} fill={shape.stroke || "#2563EB"} />
+        </g>
+      );
+    case "pe_tank":
+      return (
+        <g>
+          <rect x={4} y={10} width={w - 8} height={h - 20} rx={12} fill={fill} stroke={stroke} strokeWidth={sw} />
+          <line x1={12} y1={10} x2={12} y2={h - 10} stroke={stroke} strokeWidth={1} strokeOpacity={0.45} />
+        </g>
+      );
+    case "pe_mixer":
+    case "pe_exchanger":
+      return (
+        <g>
+          <ellipse cx={w / 2} cy={h / 2} rx={w / 2 - 4} ry={h / 2 - 4} fill={fill} stroke={stroke} strokeWidth={sw} />
+          <path d={`M8,${h / 2} L${w * 0.35},${h * 0.28} L${w * 0.65},${h * 0.72} L${w - 8},${h / 2}`} fill="none" stroke={stroke} strokeWidth={1.5} />
+        </g>
+      );
+    case "pe_pump":
+      return (
+        <g>
+          <circle cx={w * 0.45} cy={h / 2} r={Math.min(w, h) * 0.36} fill={fill} stroke={stroke} strokeWidth={sw} />
+          <line x1={w * 0.45} y1={h * 0.14} x2={w - 4} y2={h * 0.14} stroke={stroke} strokeWidth={2} />
+        </g>
+      );
+    case "pe_valve":
+      return <polygon points={`4,6 ${w / 2},${h / 2} 4,${h - 6}`} fill={fill} stroke={stroke} strokeWidth={sw} />;
+    case "pe_conveyor":
+      return (
+        <g>
+          <rect x={4} y={h * 0.32} width={w - 8} height={h * 0.36} rx={h * 0.18} fill={fill} stroke={stroke} strokeWidth={sw} />
+          <circle cx={18} cy={h / 2} r={5} fill="none" stroke={stroke} strokeWidth={1.4} />
+          <circle cx={w - 18} cy={h / 2} r={5} fill="none" stroke={stroke} strokeWidth={1.4} />
+        </g>
+      );
+    case "text_box":
+      return <rect x={0} y={0} width={w} height={h} rx={3} fill="transparent" stroke={shape.stroke || stroke} strokeWidth={1} strokeDasharray="3 3" />;
+    case "image_placeholder":
+      return (
+        <g>
+          <rect x={0} y={0} width={w} height={h} rx={6} fill={isDark ? "#0F172A" : "#F8FAFC"} stroke={stroke} strokeWidth={1.4} strokeDasharray="5 3" />
+          <polygon points={`10,${h - 10} ${w * 0.38},${h * 0.45} ${w * 0.62},${h - 10}`} fill="rgba(148,163,184,0.35)" />
+        </g>
+      );
+    case "sticky_note":
+      return (
+        <g>
+          <polygon points={`0,0 ${w},0 ${w},${h - 14} ${w - 14},${h} 0,${h}`} fill={shape.fill || "#FEF08A"} stroke={shape.stroke || "#CA8A04"} strokeWidth={1.4} />
+          <polygon points={`${w - 14},${h} ${w - 14},${h - 14} ${w},${h - 14}`} fill="#EAB308" />
+        </g>
+      );
+    case "speech_bubble":
+      return (
+        <path
+          d={`M8,2 H${w - 8} Q${w - 2},2 ${w - 2},8 V${h - 16} Q${w - 2},${h - 10} ${w - 8},${h - 10} H${w * 0.38} L${w * 0.22},${h - 2} L${w * 0.26},${h - 10} H8 Q2,${h - 10} 2,${h - 16} V8 Q2,2 8,2 Z`}
+          fill={fill}
+          stroke={stroke}
+          strokeWidth={sw}
+        />
+      );
     case "process":
     default:
       return <rect x={0} y={0} width={w} height={h} rx={6} fill={fill} stroke={stroke} strokeWidth={sw} />;
@@ -446,7 +585,10 @@ export const ShapeSvg: React.FC<ShapeSvgProps> = ({
   isFishbone = false,
   isSelected,
   showPorts = false,
+  showBadges = true,
+  showComments = true,
   isResizing = false,
+  isRotating = false,
   isOverTakt = false,
   isBottleneck = false,
   isEditingText,
@@ -457,11 +599,24 @@ export const ShapeSvg: React.FC<ShapeSvgProps> = ({
   onDoubleClick,
   onPortClick,
   onStartResize,
+  onStartRotate,
   onAddSubCause,
+  childCount = 0,
+  onToggleCollapse,
   onQuickSpawn,
+  onHoverQuickSpawn,
 }) => {
   const textColor = shape.textColor || (isDark ? "#F1F5F9" : "#0F172A");
   const { width: w, height: h } = shape;
+  const rot = shape.rotation || 0;
+  const hasAttachedData = Boolean(
+    (shape.shapeData?.inputs?.length || 0) > 0 ||
+      (shape.shapeData?.outputs?.length || 0) > 0 ||
+      shape.shapeData?.process?.yieldPct !== undefined ||
+      shape.shapeData?.process?.dpmo !== undefined ||
+      shape.shapeData?.lean?.cycleTime !== undefined ||
+      shape.shapeData?.lean?.vaTime !== undefined
+  );
 
   const badgePills: string[] = [];
   const badges = shape.visibleDataBadges || [];
@@ -492,7 +647,7 @@ export const ShapeSvg: React.FC<ShapeSvgProps> = ({
 
   return (
     <g
-      transform={`translate(${shape.x}, ${shape.y})`}
+      transform={`translate(${shape.x}, ${shape.y})${rot ? ` rotate(${rot}, ${w / 2}, ${h / 2})` : ""}`}
       className="ws-shape-group"
       filter="url(#ws-node-shadow)"
       onMouseDown={onMouseDown}
@@ -576,7 +731,7 @@ export const ShapeSvg: React.FC<ShapeSvgProps> = ({
       )}
 
       {/* Priority Badge */}
-      {shape.priority && (
+      {showBadges && shape.priority && (
         <g transform={`translate(${w - 18}, -8)`}>
           <circle
             cx={9}
@@ -591,7 +746,7 @@ export const ShapeSvg: React.FC<ShapeSvgProps> = ({
       )}
 
       {/* Confirmed Root Cause X Tag */}
-      {shape.isConfirmedRootCause && (
+      {showBadges && shape.isConfirmedRootCause && (
         <g transform="translate(-8, -8)">
           <rect x={0} y={0} width={22} height={16} rx={4} fill="#DC2626" />
           <text x={11} y={8.5} textAnchor="middle" dominantBaseline="middle" fontSize={9.5} fontWeight={700} fill="#FFFFFF">
@@ -601,7 +756,7 @@ export const ShapeSvg: React.FC<ShapeSvgProps> = ({
       )}
 
       {/* Comment Indicator */}
-      {(shape.comments?.length || 0) > 0 && (
+      {showComments && (shape.comments?.length || 0) > 0 && (
         <g transform={`translate(-6, ${h - 10})`}>
           <circle cx={7} cy={7} r={7} fill="#4F46E5" />
           <text x={7} y={7.5} textAnchor="middle" dominantBaseline="middle" fontSize={9} fontWeight={700} fill="#FFFFFF">
@@ -610,8 +765,17 @@ export const ShapeSvg: React.FC<ShapeSvgProps> = ({
         </g>
       )}
 
+      {/* Data Cylinder Indicator Badge */}
+      {showBadges && hasAttachedData && !isFishbone && (
+        <g transform={`translate(${w - 15}, ${h - 14})`} className="ws-data-cyl-badge" style={{ pointerEvents: "none" }}>
+          <ellipse cx={6} cy={3} rx={5.5} ry={2.2} fill="#0EA5E9" stroke="#FFFFFF" strokeWidth={0.9} />
+          <path d="M0.5,3 V9.5 A5.5,2.2 0 0,0 11.5,9.5 V3" fill="#0284C7" stroke="#FFFFFF" strokeWidth={0.9} />
+          <ellipse cx={6} cy={3} rx={5.5} ry={2.2} fill="#38BDF8" stroke="#FFFFFF" strokeWidth={0.8} />
+        </g>
+      )}
+
       {/* Arrange Shape Data Badges */}
-      {badgePills.length > 0 && (
+      {showBadges && badgePills.length > 0 && (
         <g transform={`translate(0, ${h + 6})`} style={{ pointerEvents: "none" }}>
           <rect
             x={Math.max(0, w / 2 - 72)}
@@ -633,6 +797,26 @@ export const ShapeSvg: React.FC<ShapeSvgProps> = ({
             fill={isDark ? "#CBD5E1" : "#334155"}
           >
             {badgePills.join(" | ")}
+          </text>
+        </g>
+      )}
+
+      {/* Brainstorm Branch Expand / Collapse Toggle (-) / (+) */}
+      {childCount > 0 && onToggleCollapse && shape.shapeType !== "brain_root" && (
+        <g
+          className="ws-no-export"
+          data-collapse-toggle={shape.id}
+          transform={`translate(${w / 2}, ${shape.shapeType === "brain_category" ? h + 11 : h / 2}) translate(${shape.shapeType === "brain_category" ? 0 : w / 2 + 9}, 0)`}
+          style={{ cursor: "pointer" }}
+          onMouseDown={(e) => e.stopPropagation()}
+          onClick={(e) => {
+            e.stopPropagation();
+            onToggleCollapse(shape.id);
+          }}
+        >
+          <circle cx={0} cy={0} r={7.5} fill="var(--mt-surface)" stroke="var(--mt-border-strong)" strokeWidth={1.3} />
+          <text x={0} y={0.8} textAnchor="middle" dominantBaseline="middle" fontSize={11} fontWeight={700} fill="var(--mt-text)">
+            {shape.collapsed ? "+" : "−"}
           </text>
         </g>
       )}
@@ -671,6 +855,7 @@ export const ShapeSvg: React.FC<ShapeSvgProps> = ({
               transform={`translate(${dir.tx}, ${dir.ty})`}
               style={{ cursor: "pointer" }}
               onMouseDown={(e) => e.stopPropagation()}
+              onMouseEnter={() => onHoverQuickSpawn?.(shape, dir.d)}
               onClick={(e) => {
                 e.stopPropagation();
                 onQuickSpawn(shape, dir.d);
@@ -751,6 +936,34 @@ export const ShapeSvg: React.FC<ShapeSvgProps> = ({
                 }}
               />
             ))}
+          {!shape.locked && onStartRotate && !isFishbone && (
+            <g className="ws-rotate-handle">
+              <line x1={-4} y1={h + 4} x2={-15} y2={h + 15} stroke="#4F46E5" strokeWidth={1.4} />
+              <circle
+                data-rotate-handle="true"
+                cx={-17}
+                cy={h + 17}
+                r={6}
+                fill="#FFFFFF"
+                stroke="#4F46E5"
+                strokeWidth={1.5}
+                style={{ cursor: "grab" }}
+                onMouseDown={(e) => {
+                  e.stopPropagation();
+                  onStartRotate(e);
+                }}
+              />
+              <path d={`M -19.5 ${h + 16.5} A 3 3 0 1 1 -15.5 ${h + 19}`} fill="none" stroke="#4F46E5" strokeWidth={1.2} style={{ pointerEvents: "none" }} />
+            </g>
+          )}
+          {isRotating && (
+            <g transform={`translate(${w / 2}, ${-20})`} style={{ pointerEvents: "none" }}>
+              <rect x={-26} y={-9} width={52} height={18} rx={5} fill="#0F172A" />
+              <text x={0} y={0.5} textAnchor="middle" dominantBaseline="middle" fontSize={10} fontWeight={600} fill="#FFFFFF" fontFamily="var(--mt-mono)">
+                {Math.round(rot)}°
+              </text>
+            </g>
+          )}
           {isResizing && (
             <g transform={`translate(${w / 2}, ${h + 18})`} style={{ pointerEvents: "none" }}>
               <rect x={-36} y={-9} width={72} height={18} rx={5} fill="#0F172A" />

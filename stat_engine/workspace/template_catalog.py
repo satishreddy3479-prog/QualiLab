@@ -1,4 +1,4 @@
-"""Authoritative Minitab Workspace Catalog: 9 Roadmaps, Visual Diagrams, and 118 Form Schemas."""
+"""Authoritative Minitab Workspace Catalog: 11 Roadmaps, 18 Visual Diagrams, and 141 Form Schemas."""
 
 from __future__ import annotations
 
@@ -38,12 +38,12 @@ ROADMAP_TEMPLATES: list[dict[str, Any]] = [
     {
         "id": "cdov",
         "name": "CDOV Project (DFSS)",
-        "description": "Design for Six Sigma: Concept, Design, Optimize, Verify.",
+        "description": "Design for Six Sigma: Concept, Design, Optimize, Verify & Design Scorecards.",
         "phases": [
-            {"id": "concept", "name": "Concept", "recommendedTools": ["project_charter", "kano_model", "qfd_phase1", "diagram:ctq_tree"]},
-            {"id": "design", "name": "Design", "recommendedTools": ["qfd_phase2", "triz_matrix", "pugh_matrix", "dfmea_aiag_vda"]},
+            {"id": "concept", "name": "Concept", "recommendedTools": ["project_charter", "kano_model_qfd", "qfd_phase1", "diagram:ctq_tree", "pugh_matrix"]},
+            {"id": "design", "name": "Design", "recommendedTools": ["qfd_phase2", "qfd_phase3", "triz_matrix", "dfmea_aiag_vda", "doe_planning"]},
             {"id": "optimize", "name": "Optimize", "recommendedTools": ["critical_parameter_mgmt", "tolerance_stackup", "doe_capture", "monte_carlo"]},
-            {"id": "verify", "name": "Verify", "recommendedTools": ["dvpr", "control_plan", "capability_capture", "cdov_gate_review"]},
+            {"id": "verify", "name": "Verify", "recommendedTools": ["dvpr", "control_plan", "capability_capture", "design_scorecard_perf", "scorecard_summary", "cdov_gate_review"]},
         ],
     },
     {
@@ -90,12 +90,33 @@ ROADMAP_TEMPLATES: list[dict[str, Any]] = [
     {
         "id": "qfd",
         "name": "QFD Cascade Project",
-        "description": "Four-phase Quality Function Deployment cascading Customer VOC to Production Control.",
+        "description": "Four-phase Quality Function Deployment cascading Customer VOC to Production Control & Design Scorecards.",
         "phases": [
-            {"id": "qfd1", "name": "Phase 1 — Product Planning", "recommendedTools": ["voc_ctq_matrix", "kano_model", "qfd_phase1"]},
-            {"id": "qfd2", "name": "Phase 2 — Part Deployment", "recommendedTools": ["qfd_phase2", "pugh_matrix"]},
-            {"id": "qfd3", "name": "Phase 3 — Process Planning", "recommendedTools": ["qfd_phase3", "pfmea_aiag_vda"]},
-            {"id": "qfd4", "name": "Phase 4 — Production Control", "recommendedTools": ["qfd_phase4", "control_plan"]},
+            {"id": "qfd1", "name": "Phase 1 — Product Planning", "recommendedTools": ["voc_ctq_matrix", "kano_model_qfd", "qfd_phase1"]},
+            {"id": "qfd2", "name": "Phase 2 — Part Deployment", "recommendedTools": ["qfd_phase2", "pugh_matrix", "design_scorecard_perf"]},
+            {"id": "qfd3", "name": "Phase 3 — Process Planning", "recommendedTools": ["qfd_phase3", "pfmea_aiag_vda", "design_scorecard_part"]},
+            {"id": "qfd4", "name": "Phase 4 — Production Control", "recommendedTools": ["qfd_phase4", "control_plan", "scorecard_summary"]},
+        ],
+    },
+    {
+        "id": "ppap",
+        "name": "PPAP",
+        "description": "AIAG 18-Element Production Part Approval Process verifying engineering design & manufacturing capability.",
+        "phases": [
+            {"id": "ppap_plan", "name": "Elements 1–3 Design & Approvals", "recommendedTools": ["project_today", "ppap_requirements_checklist", "diagram:process_map"]},
+            {"id": "ppap_fmea", "name": "Elements 4–6 DFMEA, Flow & PFMEA", "recommendedTools": ["dfmea_aiag_vda", "diagram:process_map", "pfmea_aiag_vda"]},
+            {"id": "ppap_ctrl", "name": "Elements 7–11 Control, MSA & Studies", "recommendedTools": ["control_plan", "msa_gage_rr_capture", "gage_linearity_capture", "capability_capture"]},
+            {"id": "ppap_sub", "name": "Elements 12–18 AAR, Samples & PSW", "recommendedTools": ["ppap_aar", "measurement_systems_checklist", "ppap_psw"]},
+        ],
+    },
+    {
+        "id": "basic",
+        "name": "Basic Project",
+        "description": "Manage a streamlined 3-phase improvement project: Kickoff, Execute, and Present Results.",
+        "phases": [
+            {"id": "kickoff", "name": "Kickoff", "recommendedTools": ["meeting_minutes", "tasks_gantt_chart", "diagram:mind_map", "raci_matrix"]},
+            {"id": "execute", "name": "Execute", "recommendedTools": ["diagram:process_map", "diagram:fishbone_8p", "solution_desirability", "solution_implementation"]},
+            {"id": "present", "name": "Present Results", "recommendedTools": ["executive_summary", "project_closure"]},
         ],
     },
     {
@@ -127,6 +148,7 @@ DIAGRAM_CATALOG: list[dict[str, Any]] = [
     {"id": "sipoc_diagram", "name": "SIPOC Diagram", "category": "Process Mapping", "pinned": True, "description": "Visual Suppliers, Inputs, Process, Outputs, Customers map."},
     {"id": "vsm_blank", "name": "Value Stream Map (Blank)", "category": "Value Stream Mapping", "pinned": False, "description": "Full Lean VSM canvas with 24 icons, Takt Time & automated Sawtooth timeline."},
     {"id": "vsm_4_process", "name": "Value Stream Map - 4 Process", "category": "Value Stream Mapping", "pinned": True, "description": "Pre-wired 4-process VSM starter (Supplier -> 4 Steps -> Inventories -> Customer)."},
+    {"id": "vsm_7_process", "name": "Value Stream Map - 7 Process", "category": "Value Stream Mapping", "pinned": False, "description": "Expanded 7-step end-to-end VSM starter with Sawtooth lead-time & PCE calculation."},
     {"id": "fishbone_6m", "name": "Fishbone (Cause and Effect - 6M)", "category": "Root Cause & Brainstorming", "pinned": True, "description": "Man, Machines, Materials, Methods, Measurements, Environment Ishikawa diagram."},
     {"id": "fishbone_4s", "name": "4S Fishbone", "category": "Root Cause & Brainstorming", "pinned": False, "description": "Service-oriented Fishbone: Suppliers, Systems, Surroundings, Skills."},
     {"id": "fishbone_8p", "name": "8P Fishbone", "category": "Root Cause & Brainstorming", "pinned": False, "description": "Procedures, Policies, Place, Product, People, Processes, Price, Promotion."},
@@ -705,15 +727,16 @@ def build_form_catalog() -> list[dict[str, Any]]:
         ], pinned=True, specialized_view="control_plan"),
         _form("five_whys", "Five Whys (Multi-Branch RCA)", cat2, "Iterative cause-drilling from problem statement through 5+ levels to systemic root cause.", [
             {"id": "whys", "title": "Five Whys Investigation", "fields": [
-                _f("problem", "Problem Statement", "memo", connectedFieldId="problem_statement"),
+                _f("problem", "Clearly State the Problem", "memo", connectedFieldId="problem_statement"),
                 _f("chains", "Causal Chains", "repeating_table", columns=[
                     _col("branch", "Branch / Symptom", "text"),
-                    _col("why1", "Why 1?", "text"),
-                    _col("why2", "Why 2?", "text"),
-                    _col("why3", "Why 3?", "text"),
-                    _col("why4", "Why 4?", "text"),
+                    _col("why1", "Why 1? (Why did this occur?)", "text"),
+                    _col("why2", "Why 2? (If no, why?)", "text"),
+                    _col("why3", "Why 3? (If no, why?)", "text"),
+                    _col("why4", "Why 4? (If no, why?)", "text"),
                     _col("why5", "Why 5 (Root Cause)?", "text"),
-                    _col("countermeasure", "Systemic Corrective Action", "text"),
+                    _col("is_root_cause", "Is this a Root Cause?", "dropdown", options=["Yes", "No", "Needs Verification"]),
+                    _col("countermeasure", "Possible Solutions / Corrective Action", "text"),
                 ]),
             ]},
         ]),
@@ -728,25 +751,39 @@ def build_form_catalog() -> list[dict[str, Any]]:
                 _f("action_owner", "Action Owner & Verification Date", "text"),
             ]},
         ], extension_badge="RCA Extension"),
-        _form("is_is_not", "Is / Is Not Problem Matrix", cat2, "Isolate distinctions and changes across What, Where, When, Who, and Extent.", [
-            {"id": "matrix", "title": "Kepner-Tregoe Is / Is Not", "fields": [
+        _form("is_is_not", "Is / Is Not Problem Matrix", cat2, "Isolate distinctions and changes across What, When, Where, Who, Why, How Much, and How Often.", [
+            {"id": "hdr_scope", "title": "Problem Definition & Scope", "fields": [
+                _f("problem_statement", "Problem Statement", "memo", connectedFieldId="problem_statement"),
+                _f("scope", "Scope", "text"),
+            ]},
+            {"id": "matrix", "title": "Is / Is Not Table (7 Dimensions)", "fields": [
                 _f("rows", "Dimensions", "repeating_table", columns=[
-                    _col("dimension", "Dimension", "dropdown", options=["What (Object & Defect)", "Where (Location / Line)", "Where (On Part)", "When (Date / Shift)", "When (Lifecycle)", "Who (Team / Supplier)", "Extent (Count / Severity)"]),
+                    _col("dimension", "Dimension", "dropdown", options=[
+                        "What — Unit / Product / Defect / Evidence",
+                        "When — Observed Time / Lifecycle Stage",
+                        "Where — Geography / Location on Unit",
+                        "Who — Affected / Observed / Reported",
+                        "Why — Why Challenging",
+                        "How Much — Units Affected / Severity",
+                        "How Often — Frequency / Pattern / Trend",
+                    ]),
+                    _col("question", "Guiding Question", "text"),
                     _col("is_obs", "IS (Observed)", "text"),
                     _col("is_not_obs", "IS NOT (Could Be, But Isn't)", "text"),
-                    _col("distinction", "What Is Distinctive?", "text"),
-                    _col("changes", "Recent Changes / Dates", "text"),
+                    _col("distinction", "Distinction (What Is Different?)", "text"),
                 ]),
             ]},
         ]),
-        _form("catwoe", "CATWOE Analysis", cat2, "Soft-systems stakeholder framing: Customers, Actors, Transformation, Worldview, Owners, Environment.", [
+        _form("catwoe", "CATWOE Analysis", cat2, "Soft-systems problem & stakeholder framing: Customers, Actors, Transformation, Worldview, Owners, Environmental Constraints.", [
             {"id": "cat", "title": "CATWOE Perspective Framing", "fields": [
-                _f("customers", "C — Customers (Beneficiaries or Victims)", "memo"),
-                _f("actors", "A — Actors (Who Executes the Transformation)", "memo"),
-                _f("transformation", "T — Transformation Process (Input -> Output)", "memo"),
-                _f("worldview", "W — Worldview (Why It Matters)", "memo"),
-                _f("owner", "O — Owners (Who Can Stop or Change It)", "memo"),
-                _f("environment", "E — Environmental Constraints (Laws, Budget, Standards)", "memo"),
+                _f("problem_statement", "Problem Statement", "memo", connectedFieldId="problem_statement"),
+                _f("scope", "Scope", "text"),
+                _f("customers", "C — Customers (Who uses the system? How are they impacted / how might they react?)", "memo"),
+                _f("actors", "A — Actors (Who executes/implements changes? What are their roles, abilities & interests?)", "memo"),
+                _f("transformation", "T — Transformation Process (What processes/systems transform inputs to outputs?)", "memo"),
+                _f("worldview", "W — Worldview (What is the big picture & broad impact of solving the problem?)", "memo"),
+                _f("owner", "O — Owner (Who owns the process & can authorize or block changes?)", "memo"),
+                _f("environment", "E — Environmental Constraints (Real-world laws, budget, timing & technical limits?)", "memo"),
             ]},
         ]),
         _form("impact_analysis", "Impact Analysis", cat2, "Evaluate technical, customer, safety, financial & supply consequences of a defect or proposed change.", [
@@ -1272,6 +1309,269 @@ def build_form_catalog() -> list[dict[str, Any]]:
                 ]),
             ]},
         ]),
+        # --- Phase 4 Minitab Standard Parity Additions (23 Forms) ---
+        _form("project_today", "Project Today", cat1, "Executive project health, methodology, current phase, phase gate readiness & schedule overview.", [
+            {"id": "pt_hdr", "title": "Project Identification", "fields": [
+                _f("project_name", "Project Name", "text", connectedFieldId="project_title"),
+                _f("project_leader", "Project Leader", "text", connectedFieldId="project_lead"),
+                _f("sponsor", "Sponsor", "text", connectedFieldId="project_sponsor"),
+                _f("methodology", "Methodology", "dropdown", options=["DMAIC", "CDOV", "PDCA", "8D", "PPAP", "Kaizen Event", "Basic Project", "Just Do It", "QFD", "Other"]),
+            ]},
+            {"id": "pt_status", "title": "Project Status & Health", "fields": [
+                _f("status", "Status", "dropdown", options=["Not Started", "In Progress", "Completed", "On Hold", "Cancelled"]),
+                _f("health", "Project Health", "dropdown", options=["Green", "Yellow", "Red"]),
+                _f("current_phase", "Current Phase", "text"),
+                _f("gate_ready", "Ready for Phase Gate Review", "dropdown", options=["No", "Yes"]),
+                _f("start_date", "Start Date", "date"),
+                _f("due_date", "Due Date", "date"),
+                _f("phase_data", "Phase Schedule Data", "repeating_table", columns=[
+                    _col("order", "Order", "numeric"),
+                    _col("phase_name", "Phase Name", "text"),
+                    _col("start_date", "Start Date", "date"),
+                    _col("gate_date", "Phase Gate Review Date", "date"),
+                    _col("duration_days", "Duration (days)", "numeric"),
+                ]),
+            ]},
+        ], pinned=True),
+        _form("financial_data_monthly", "Financial Data (Monthly Data Entry)", cat1, "Track monthly annualized hard & soft financial savings with cumulative rollup.", [
+            {"id": "fin_mo", "title": "Monthly Hard & Soft Savings ($)", "fields": [
+                _f("currency", "Currency", "dropdown", options=["USD ($)", "EUR (€)", "INR (₹)", "GBP (£)"]),
+                _f("rows", "Monthly Entries", "repeating_table", columns=[
+                    _col("month", "Month", "text"),
+                    _col("hard_savings", "Hard Savings", "numeric"),
+                    _col("soft_savings", "Soft Savings", "numeric"),
+                    _col("costs", "Implementation Costs", "numeric"),
+                    _col("net_savings", "Net Savings", "formula", formula="hard_savings + soft_savings - costs"),
+                ]),
+            ]},
+        ]),
+        _form("interactive_checklist", "Checklist", cat1, "Interactive audit & readiness checklist with completion status and notes.", [
+            {"id": "chk", "title": "Activity Checklist", "fields": [
+                _f("activity", "Activity / Scope", "text"),
+                _f("rows", "Checklist Items", "repeating_table", columns=[
+                    _col("item", "Checklist Item", "text"),
+                    _col("status", "Checked Status", "dropdown", options=["Checked", "Not Checked", "N/A"]),
+                    _col("owner", "Owner", "text"),
+                    _col("notes", "Notes", "text"),
+                ]),
+            ]},
+        ]),
+        _form("competency_matrix", "Competency Matrix", cat1, "Assess team competencies on 4 levels and identify training gaps (shortage/surplus).", [
+            {"id": "comp", "title": "Team Competency Assessment", "fields": [
+                _f("objective", "Objective", "memo"),
+                _f("rows", "Competency Rows", "repeating_table", columns=[
+                    _col("competency", "Competency / Skill", "text"),
+                    _col("people_req", "People Required", "numeric"),
+                    _col("person_1", "Team Member Level", "dropdown", options=["○ Training Needed", "◎ Training in Progress", "◉ Trained and Competent", "● Advanced Competency"]),
+                    _col("meeting_req", "People Meeting Req.", "numeric"),
+                    _col("gap", "Shortage / Surplus", "formula", formula="meeting_req - people_req"),
+                    _col("plan", "Training Plan / Notes", "text"),
+                ]),
+                _f("conclusion", "Conclusion", "memo"),
+            ]},
+        ]),
+        _form("harvey_balls_matrix", "Harvey Balls Matrix", cat1, "Visual 5-step Harvey Ball comparison matrix (100% / 75% / 50% / 25% / 0%) with weighted overall scores.", [
+            {"id": "hb", "title": "Harvey Balls Evaluation", "fields": [
+                _f("objective", "Objective", "memo"),
+                _f("color_scheme", "Relative Score Colors", "dropdown", options=["Dark – Light", "Red – Green", "Red – Blue", "None"]),
+                _f("rows", "Evaluation Matrix", "repeating_table", columns=[
+                    _col("item", "Alternative / Criterion", "text"),
+                    _col("weight", "Weight", "numeric"),
+                    _col("score_1", "Criteria 1 Ball", "dropdown", options=["● (100%)", "◕ (75%)", "◑ (50%)", "◔ (25%)", "○ (0%)"]),
+                    _col("score_2", "Criteria 2 Ball", "dropdown", options=["● (100%)", "◕ (75%)", "◑ (50%)", "◔ (25%)", "○ (0%)"]),
+                    _col("overall_pct", "Overall Score (%)", "numeric"),
+                    _col("notes", "Notes", "text"),
+                ]),
+                _f("conclusion", "Conclusion", "memo"),
+            ]},
+        ]),
+        _form("ppap_requirements_checklist", "PPAP Requirements Checklist", cat1, "AIAG 18-Element PPAP submission readiness & level checklist.", [
+            {"id": "ppap_chk", "title": "18-Element PPAP Checklist", "fields": [
+                _f("submission_level", "AIAG Submission Level", "dropdown", options=["Level 1 — PSW Only", "Level 2 — PSW + Limited Supporting Data", "Level 3 — PSW + Full Product Samples & Supporting Data", "Level 4 — PSW + Customer-Defined Requirements", "Level 5 — On-Site Review"]),
+                _f("rows", "PPAP Elements (1–18)", "repeating_table", columns=[
+                    _col("elem_no", "Element #", "text"),
+                    _col("requirement", "PPAP Requirement", "text"),
+                    _col("required", "Required (S/R)", "dropdown", options=["S — Submit", "R — Retain at Mfg", "N/A"]),
+                    _col("status", "Status", "dropdown", options=["Not Started", "In Progress", "Complete", "Approved"]),
+                    _col("owner", "Owner", "text"),
+                ]),
+            ]},
+        ]),
+        _form("p_diagram", "P-Diagram", cat4, "Robust design Parameter Diagram mapping Inputs, System, Noise Factors, Control Factors, Ideal Outputs & Error States.", [
+            {"id": "pd_hdr", "title": "System Identification", "fields": [
+                _f("system_name", "System / Function Name", "text", connectedFieldId="project_title"),
+                _f("inputs", "Signal / Inputs", "memo"),
+                _f("outputs", "Intended Outputs (Ideal Functions)", "memo"),
+            ]},
+            {"id": "pd_factors", "title": "Variation & Control Mapping", "fields": [
+                _f("noise_factors", "Noise Factors (Piece-to-Piece, Degradation, Environment, Usage)", "repeating_table", columns=[
+                    _col("category", "Noise Type", "dropdown", options=["Piece-to-Piece Variation", "Change Over Time", "Customer Usage", "External Environment", "System Interactions"]),
+                    _col("factor", "Noise Factor", "text"),
+                    _col("severity", "Impact (H/M/L)", "dropdown", options=["High", "Medium", "Low"]),
+                ]),
+                _f("control_factors", "Control Factors & Error States", "repeating_table", columns=[
+                    _col("control_factor", "Controllable Design Parameter", "text"),
+                    _col("nominal_range", "Levels / Operating Range", "text"),
+                    _col("error_state", "Error State (Undesired Failure Mode)", "text"),
+                ]),
+            ]},
+        ], pinned=True),
+        _form("kano_model_qfd", "Kano Model for QFD", cat4, "QFD-linked Kano customer requirement classification feeding Pairwise Comparison and House of Quality.", [
+            {"id": "kq_hdr", "title": "Customer Requirement Classification", "fields": [
+                _f("product_name", "Product / Subsystem", "text", connectedFieldId="project_title"),
+                _f("rows", "Requirements", "repeating_table", columns=[
+                    _col("requirement", "Customer Requirement", "text"),
+                    _col("met", "If Met (Functional)", "dropdown", options=["Like", "Must-Be", "Neutral", "Live With", "Dislike"]),
+                    _col("not_met", "If Not Met (Dysfunctional)", "dropdown", options=["Like", "Must-Be", "Neutral", "Live With", "Dislike"]),
+                    _col("importance", "Importance (1–9)", "numeric"),
+                    _col("category", "Kano Category", "dropdown", options=["A — Attractive", "O — One-Dimensional", "M — Must-Be", "I — Indifferent", "R — Reverse"]),
+                ]),
+            ]},
+        ]),
+        _form("design_scorecard_perf", "Design Scorecard - Performance", cat4, "Track critical performance criteria DPU, DPMO, Yield, ST/LT Sigma with continuous/attribute data.", [
+            {"id": "dsp", "title": "Performance Scorecard", "fields": [
+                _f("product", "Product", "text", connectedFieldId="project_title"),
+                _f("rows", "Critical Performance Criteria", "repeating_table", columns=[
+                    _col("criterion", "Performance Criterion", "text"),
+                    _col("qty", "Opportunities (Qty)", "numeric"),
+                    _col("mean", "Mean", "numeric"),
+                    _col("stdev", "Std Dev", "numeric"),
+                    _col("lsl", "LSL", "numeric"),
+                    _col("usl", "USL", "numeric"),
+                    _col("dpu", "DPU", "numeric"),
+                    _col("notes", "Notes", "text"),
+                ]),
+            ]},
+        ]),
+        _form("design_scorecard_part", "Design Scorecard - Part", cat4, "Roll up critical Design Parameters, Part DPU, DPMO, Supplier sourcing and unit Cost.", [
+            {"id": "dsp_part", "title": "Part Scorecard", "fields": [
+                _f("product", "Product", "text", connectedFieldId="project_title"),
+                _f("rows", "Critical Design Parameters", "repeating_table", columns=[
+                    _col("parameter", "Design Parameter", "text"),
+                    _col("part_name", "Part Name / #", "text"),
+                    _col("supplier", "Supplier", "text"),
+                    _col("qty", "Qty", "numeric"),
+                    _col("cost", "Cost ($)", "numeric"),
+                    _col("dpu", "DPU", "numeric"),
+                    _col("notes", "Notes", "text"),
+                ]),
+            ]},
+        ]),
+        _form("scorecard_summary", "Scorecard Summary", cat4, "Roll up Total Opportunities, Total DPU, Yield, DPMO, ST Sigma, and LT Sigma across Performance and Part scorecards.", [
+            {"id": "sc_sum", "title": "Overall Design Scorecard Rollup", "fields": [
+                _f("rows", "Summary Domains", "repeating_table", columns=[
+                    _col("domain", "Domain", "dropdown", options=["Performance", "Part", "Process"]),
+                    _col("opportunities", "# Opportunities", "numeric"),
+                    _col("total_dpu", "Total DPU", "numeric"),
+                    _col("yield_pct", "Yield (%)", "numeric"),
+                    _col("dpmo", "DPMO", "formula", formula="total_dpu / opportunities * 1000000"),
+                    _col("st_sigma", "ST Sigma", "numeric"),
+                    _col("lt_sigma", "LT Sigma", "numeric"),
+                ]),
+            ]},
+        ]),
+        _form("ppap_psw", "Part Submission Warrant (PSW)", cat4, "Formal AIAG Part Submission Warrant for supplier part approval sign-off.", [
+            {"id": "psw_info", "title": "Part & Supplier Information", "fields": [
+                _f("part_name", "Part Name", "text"),
+                _f("part_number", "Customer Part Number", "text"),
+                _f("drawing_rev", "Engineering Drawing Rev / Date", "text"),
+                _f("supplier_name", "Organization / Supplier Name", "text"),
+                _f("submission_reason", "Reason for Submission", "dropdown", options=["Initial Submission", "Engineering Change(s)", "Tooling Transfer / Refurbishment", "Sub-Supplier Change", "Other"]),
+                _f("declaration", "Authorization & Declaration", "memo"),
+            ]},
+        ]),
+        _form("ppap_aar", "Appearance Approval Report (AAR)", cat4, "Record color, gloss, texture, and metallic master evaluations for appearance parts.", [
+            {"id": "aar_hdr", "title": "Appearance Evaluation", "fields": [
+                _f("part_no", "Part Number & Name", "text"),
+                _f("drawing_no", "Drawing / Color Suffix", "text"),
+                _f("eval_rows", "Color / Grain Measurements", "repeating_table", columns=[
+                    _col("surface", "Surface / Area", "text"),
+                    _col("dl", "dL*", "numeric"),
+                    _col("da", "da*", "numeric"),
+                    _col("db", "db*", "numeric"),
+                    _col("gloss", "Gloss (60°)", "numeric"),
+                    _col("disposition", "Disposition", "dropdown", options=["Approved", "Rejected"]),
+                ]),
+            ]},
+        ]),
+        _form("preventative_maintenance", "Preventative Maintenance", cat3, "Define Cycle Count, Elapsed Time, and Parameter Value PM triggers with USL/LSL thresholds.", [
+            {"id": "pm_doc", "title": "Equipment & Procedure Details", "fields": [
+                _f("equipment", "Description & Location of Equipment", "text"),
+                _f("proc_ref", "Maintenance Procedure Reference", "text"),
+                _f("pm_required", "Preventative Maintenance Required", "memo"),
+            ]},
+            {"id": "pm_trig", "title": "Preventative Maintenance Triggers", "fields": [
+                _f("cycle_trigger", "Cycle Count Trigger (# of Cycles)", "numeric"),
+                _f("elapsed_trigger", "Elapsed Time Trigger (hrs / days)", "text"),
+                _f("param_name", "Monitored Parameter", "text"),
+                _f("param_lsl", "Parameter LSL", "numeric"),
+                _f("param_usl", "Parameter USL", "numeric"),
+                _f("how_measured", "How Measured & Reported", "text"),
+            ]},
+        ]),
+        _form("true_north_metrics", "True North Metrics", cat3, "Enterprise Kaizen True North alignment across Human Development, Quality, Delivery/Lead Time & Cost/Productivity.", [
+            {"id": "tn_grid", "title": "True North Pillars (Current vs. Target)", "fields": [
+                _f("rows", "True North Metrics", "repeating_table", columns=[
+                    _col("pillar", "True North Pillar", "dropdown", options=["Human Development", "Quality", "Delivery / Lead Time", "Cost / Productivity"]),
+                    _col("metric", "Metric", "text"),
+                    _col("current", "Current", "numeric"),
+                    _col("target", "Target", "numeric"),
+                    _col("units", "Units", "text"),
+                ]),
+            ]},
+        ]),
+        _form("line_balancing_process_map", "Line Balancing - Process Map", cat3, "Balance Process Map operation cycle times against Takt Time with What-If simulation.", [
+            {"id": "lbp", "title": "Line Balance vs Takt Time", "fields": [
+                _f("takt_time", "Takt Time (sec)", "numeric"),
+                _f("rows", "Operations (Activities)", "repeating_table", columns=[
+                    _col("operation", "Operation / Step", "text"),
+                    _col("cycle_time", "Cycle Time (sec)", "numeric"),
+                    _col("what_if_ct", "What-If Cycle Time (sec)", "numeric"),
+                    _col("daily_prod", "Daily Production", "numeric"),
+                ]),
+            ]},
+        ]),
+        _form("line_balancing_vsm", "Line Balancing - VSM", cat3, "Balance Value Stream Map operation cycle times against Takt Time with What-If modeling.", [
+            {"id": "lbv", "title": "VSM Line Balance vs Takt Time", "fields": [
+                _f("takt_time", "Takt Time (sec)", "numeric"),
+                _f("rows", "Operations (VSM Shape Data)", "repeating_table", columns=[
+                    _col("operation", "VSM Process Step", "text"),
+                    _col("cycle_time", "Cycle Time (sec)", "numeric"),
+                    _col("what_if_ct", "What-If Cycle Time (sec)", "numeric"),
+                    _col("daily_prod", "Daily Production", "numeric"),
+                ]),
+            ]},
+        ]),
+        _form("value_scoping", "Value Scoping", cat3, "Define value stream boundaries, customer demand, baseline financials & Kaizen scope.", [
+            {"id": "vs", "title": "Value Stream Scoping", "fields": [
+                _f("product_family", "Product Family", "text", connectedFieldId="project_title"),
+                _f("customer_demand", "Customer Demand / Period", "text"),
+                _f("start_end", "Door-to-Door Boundaries", "memo"),
+                _f("target_impact", "Target Lead Time / Cost Improvement", "memo"),
+            ]},
+        ]),
+        _std_capture_form("doe_planning", "DOE Planning", "doe-create", [
+            _f("design_type", "Design Type", "dropdown", options=["2k Full Factorial", "2k Fractional Factorial", "Split-Plot Factorial", "Plackett-Burman Factorial", "General Full Factorial", "Central Composite Response Surface", "Box-Behnken Response Surface", "Simplex Centroid Mixture", "Simplex Lattice Mixture", "Extreme Vertices Mixture", "Taguchi", "Other"]),
+            _f("runs_per_rep", "# Runs per Full Replication", "numeric", defaultValue=8),
+            _f("replicates", "Number of Replicates", "numeric", defaultValue=1),
+            _f("factors_tbl", "Experimental Factors", "repeating_table", columns=[
+                _col("factor", "Factor Description", "text"),
+                _col("ftype", "Type", "dropdown", options=["Continuous", "Categorical"]),
+                _col("n_levels", "# of Levels", "numeric"),
+                _col("levels", "Levels (Low / High)", "text"),
+            ]),
+            _f("readiness_notes", "Randomization, Blocking & Safety Notes", "memo"),
+            _f("approved_by", "Approved By", "text"),
+        ]),
+        _std_capture_form("kruskal_wallis_capture", "Kruskal-Wallis Test", "kruskal-wallis", [_f("h_stat", "H Statistic / Medians Compared", "text")]),
+        _std_capture_form("equal_variances_capture", "Equal Variances Test", "equal-variances", [_f("levene_p", "Multiple Comparisons / Levene P-Value", "numeric")]),
+        _std_capture_form("gage_linearity_capture", "Gage Linearity & Bias Study", "gage-linearity", [
+            _f("n_standards", "# Qualified Standards", "numeric"),
+            _f("n_repeats", "# Repeat Measurements", "numeric"),
+            _f("pct_linearity", "% Linearity", "numeric"),
+            _f("avg_bias", "Average Bias / % Bias", "text"),
+        ]),
+        _std_capture_form("graph_your_data_capture", "Graph Your Data", "descriptive", [_f("graph_type", "Plot Type & Variable Grouping Description", "memo")]),
     ]
     return forms
 

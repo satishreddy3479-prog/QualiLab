@@ -1,17 +1,17 @@
 import { test, expect, attachRuntimeErrorTracker, enterWorkspace, openBackstage, assertActiveWorkbenchNonEmpty } from "./pw";
 
-test.describe("Phase 2 — 136 Workspace Tools & 9 Structured Roadmaps", () => {
+test.describe("Phase 2 — 160 Workspace Tools & 11 Structured Roadmaps", () => {
   test("Backstage modal entrypoints (button + Ctrl+K), category filter pills, pinned filter & search", async ({ page }) => {
     const tracker = attachRuntimeErrorTracker(page);
     await enterWorkspace(page);
 
-    // 1. Open Backstage via "+ New Tool / Template (136)"
+    // 1. Open Backstage via "+ New Tool / Template (160)"
     await openBackstage(page);
-    await expect(page.locator(".ws-new-modal .mt-dialog-header")).toContainText("136 Tools");
-    await expect(page.locator(".ws-new-modal .mt-dialog-header")).toContainText("9 Roadmaps");
+    await expect(page.locator(".ws-new-modal .mt-dialog-header")).toContainText("160 Tools");
+    await expect(page.locator(".ws-new-modal .mt-dialog-header")).toContainText("11 Roadmaps");
 
     const tileCountAll = await page.locator(".ws-new-modal .ws-tool-tile").count();
-    expect(tileCountAll).toBe(136);
+    expect(tileCountAll).toBe(160);
 
     // Close modal
     await page.locator(".ws-new-modal .mt-dialog-header button").click();
@@ -41,7 +41,7 @@ test.describe("Phase 2 — 136 Workspace Tools & 9 Structured Roadmaps", () => {
 
     // Return to All before testing search
     await pills.filter({ hasText: /^All$/ }).click();
-    await expect(page.locator(".ws-new-modal .ws-tool-tile")).toHaveCount(136);
+    await expect(page.locator(".ws-new-modal .ws-tool-tile")).toHaveCount(160);
 
     // 4. Live Search queries
     const searchInput = page.locator(".ws-new-search-bar input");
@@ -73,7 +73,7 @@ test.describe("Phase 2 — 136 Workspace Tools & 9 Structured Roadmaps", () => {
     expect(catalogRes.ok()).toBeTruthy();
     const catalog = await catalogRes.json();
     const totalExpected = catalog.diagrams.length + catalog.forms.length + 1;
-    expect(totalExpected).toBe(136);
+    expect(totalExpected).toBe(160);
 
     // Start cleanly in a Tools-Only Project
     await openBackstage(page);
@@ -100,18 +100,18 @@ test.describe("Phase 2 — 136 Workspace Tools & 9 Structured Roadmaps", () => {
       await assertActiveWorkbenchNonEmpty(page);
     }
 
-    expect(new Set(launchedNames).size).toBe(136);
+    expect(new Set(launchedNames).size).toBe(160);
     tracker.assertClean();
   });
 
-  test("Create Tools-Only Project & all 9 Structured Roadmaps and open every recommended phase tool", async ({ page }) => {
+  test("Create Tools-Only Project & all 11 Structured Roadmaps and open every recommended phase tool", async ({ page }) => {
     const tracker = attachRuntimeErrorTracker(page);
     await enterWorkspace(page);
 
     const catalogRes = await page.request.get("/api/workspace/catalog");
     expect(catalogRes.ok()).toBeTruthy();
     const catalog = await catalogRes.json();
-    expect(catalog.roadmaps.length).toBe(9);
+    expect(catalog.roadmaps.length).toBe(11);
 
     // Verify Tools-Only mode hides phase blocks
     await openBackstage(page);

@@ -103,3 +103,11 @@ export async function assertActiveWorkbenchNonEmpty(page: Page): Promise<"diagra
   expect(titleVal.trim().length).toBeGreaterThan(0);
   return "form";
 }
+
+export async function launchToolByName(page: Page, name: string): Promise<void> {
+  await openBackstage(page);
+  await page.locator(".ws-new-search-bar input").fill(name);
+  await page.locator(".ws-new-modal .ws-tool-tile", { hasText: name }).first().click();
+  await expect(page.locator(".ws-new-modal")).toBeHidden();
+  await page.waitForLoadState("networkidle");
+}
